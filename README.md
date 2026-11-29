@@ -9,7 +9,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2%2B-7F52FF?logo=kotlin&logoColor=white)](#技术栈)
 [![CameraX](https://img.shields.io/badge/CameraX-1.7-4285F4?logo=android&logoColor=white)](#技术栈)
 [![Compose](https://img.shields.io/badge/Compose-Material%203-4285F4)](#技术栈)
-[![Status](https://img.shields.io/badge/status-M1%20脚手架-orange)](#路线图)
+[![Status](https://img.shields.io/badge/status-M1%E2%80%93M7%20%E5%B7%B2%E5%AE%9E%E7%8E%B0-4ade80)](#路线图)
 
 > 一台 Android 手机，同时打开前后摄像头，把两个世界叠进同一张照片——外加一套 iPhone 味道的调色。
 
@@ -21,7 +21,7 @@
 它不是 Apple 产品的移植，也不包含 Apple 的任何私有参数或 LUT。
 
 > [!NOTE]
-> 项目正处于 **M1 脚手架**阶段，相机功能尚未落地。路线图与验收标准全部公开，第一张双摄样张会在 M3 补齐。想追进度就点个 Star。
+> M1–M7 的功能已全部实现并通过静态校验与 55 项单元测试；本仓库不含真机样张，第一张双摄成片需要你在自己手机上按下快门。构建与自检命令见 [QUICK_START](docs/QUICK_START.md)，验证记录见 [VERIFICATION](docs/VERIFICATION.md)。
 
 ## 为什么又造一个相机 App
 
@@ -41,11 +41,11 @@ UltraCam 补的就是这块空白：把**照片级**的前后同框做成可复�
 
 ### 一次快门，两个世界
 
-按下快门，前后两路同时曝光，GPU 合成一张成品。前置画面带圆角、描边和轻微阴影，不是生硬的矩形贴图。
+按下快门，前后两路同时曝光，应用内合成一张成品。副画面带圆角、描边和可选叠化，不是生硬的矩形贴图。
 
 ### iPhone 风格，不叫 iPhone 的名字
 
-10 款自研风格走的是同一套参数模型：色调曲线 + 3D LUT + 质感（柔肤/光晕/底片）+ 颗粒，再按强度混合。拍摄时是所见即所得，拍完还能改。
+10 款自研风格走的是同一套参数模型：色调曲线 + 3D LUT + 质感（柔肤/光晕/底片）+ 颗粒，再按强度混合。取景时实时预览色彩走向，风格条里每一格都是把你此刻的画面真的渲染一遍——成片用的就是同一套像素运算，拍完还能改。
 
 ### 拍坏了，还能改
 
@@ -97,7 +97,7 @@ UltraCam 补的就是这块空白：把**照片级**的前后同框做成可复�
 所以 UltraCam 的降级路径是产品的一部分：
 
 ```text
-双摄并发 + 实时风格  →  双摄并发 + 拍照后处理  →  顺序拍摄合成  →  单摄 + 说明原因
+双摄并发  →  顺序拍摄合成  →  单摄 + 说明原因
 ```
 
 任何一级不可用，都会明确告诉你原因，而不是悄悄拍出一张糊图。
@@ -115,7 +115,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 没有 adb？把 `app-debug.apk` 拷进手机，用文件管理器点击安装。
 
-首启会进入「设备能力」页，显示本机是否支持前后并发、可用分辨率与实时滤镜能力——这是双摄能否工作的唯一依据。
+首启会请求相机权限，随后进入取景页；右上角那个九宫格按钮是「设备能力报告」，显示本机是否支持前后并发、并发可用分辨率、RAW/HDR/HEIF 支持情况——这是双摄能否工作的唯一依据。
 
 ## 技术栈
 
@@ -123,21 +123,23 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 |---|---|
 | 语言 / UI | Kotlin · Jetpack Compose · Material 3 |
 | 相机 | CameraX 1.7（并发相机、合成模式、Camera2Interop） |
-| 渲染 | OpenGL ES 3.0（实时风格）· AGSL RuntimeShader（相册再编辑） |
-| 存储 | MediaStore + `IS_PENDING`，写入 `DCIM/UltraCam` |
-| DI / 构建 | Hilt · AGP 9.5 · Gradle 9.6 · minSdk 33 / compileSdk 37 |
+| 渲染 | 自建像素管线（Kotlin，含 3D LUT 四面体插值）· RenderEffect 色彩矩阵取景近似 |
+| 存储 | MediaStore + `IS_PENDING`，成片写 `Pictures/UltraCam`，RAW 写 `DCIM/UltraCam` |
+| 依赖 / 构建 | 显式依赖图 `AppGraph` · AGP 9.5.3 · Gradle 9.9.3 · Kotlin 2.4.21 · minSdk 33 / compileSdk 37 |
 
 ## 路线图
 
 | 里程碑 | 内容 | 状态 |
 |---|---|---|
-| M1 | 脚手架、Hilt、导航、权限、**设备能力报告页** | 进行中 |
-| M2 | 单摄拍照 + MediaStore 落盘 | 计划 |
-| M3 | 双摄并发拍摄 + GPU 画中画合成 + 顺序降级 | 计划 |
-| M4 | 风格系统：GL 效果、10 款风格、质感与颗粒 | 计划 |
-| M5 | 相册与再编辑（sidecar + AGSL 重渲染） | 计划 |
-| M6 | 双摄录像（合成模式 + 拖动画中画） | 计划 |
-| M7 | 手动参数、RAW/HDR/HEIF、水印、`.cube` 导入 | 计划 |
+| M1 | 工程脚手架、导航、权限、**设备能力报告页** | 已完成 |
+| M2 | 单摄拍照 + MediaStore 落盘 | 已完成 |
+| M3 | 双摄并发拍摄 + 应用内画中画合成 + 顺序降级 | 已完成 |
+| M4 | 风格系统：10 款风格、曲线/LUT、质感与颗粒 | 已完成 |
+| M5 | 相册与再编辑（sidecar + 原图重渲染） | 已完成 |
+| M6 | 双摄录像（合成模式 + 拖动画中画） | 已完成 |
+| M7 | RAW（DNG）、Ultra HDR、HEIF 导出、水印、`.cube` 导入 | 已完成 |
+
+> 「已完成」= 代码与静态校验、单元测试通过；真机行为需按 [VERIFICATION](docs/VERIFICATION.md) 的清单验收。
 
 ## 常见问题
 
@@ -174,6 +176,7 @@ AOSP 相机逻辑、CameraX 等依赖均为 Apache-2.0，与 AGPL-3.0 兼容。�
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块划分、双摄管线、降级阶梯、路线图 |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 平台能力边界、社区方案盘点、设备覆盖数据 |
 | [docs/API.md](docs/API.md) | 模块间接口契约 |
+| [docs/VERIFICATION.md](docs/VERIFICATION.md) | 验证记录：做了什么、怎么复现、哪些必须真机验 |
 | [design/quetzalcoatl/](design/quetzalcoatl/) | 设计系统快照（tokens、组件、图法、字体） |
 | [AGENTS.md](AGENTS.md) | 项目开发流程规范 |
 
@@ -182,8 +185,8 @@ AOSP 相机逻辑、CameraX 等依赖均为 Apache-2.0，与 AGPL-3.0 兼容。�
 ## 参与
 
 - 有设备兼容性情报（尤其是「支持双摄」或「双摄崩溃」的机型）：开 issue，附上「设备能力」页的截图。
-- 想贡献代码：先读 [AGENTS.md](AGENTS.md)，再按 M1–M7 的粒度提 PR。
-- 只想要双摄样张：Star 一下，M3 见。
+- 想贡献代码：先读 [AGENTS.md](AGENTS.md) 与 [docs/API.md](docs/API.md)，再按模块提 PR。
+- 只想要双摄样张：自己拍一张，比看别人的样张更可信。
 
 ---
 

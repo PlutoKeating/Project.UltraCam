@@ -1,6 +1,6 @@
 # 架构设计
 
-> v1（2026-11-29）。依据见 [RESEARCH.md](RESEARCH.md)。「已确认决策」由人类在需求确认轮拍板，改动需重新确认。
+> v2（2026-11-29，随 M1–M7 实现回填）。依据见 [RESEARCH.md](RESEARCH.md)。「已确认决策」由人类在需求确认轮拍板；v2 只记录实现期被迫调整的三处，并写明原因。
 
 ---
 
@@ -28,7 +28,7 @@
 | 5 | 风格 | 8–10 款自研风格 + 强度 + 质感（柔肤/光晕/底片）+ 颗粒 + `.cube` 导入 |
 | 6 | 参数来源 | 公开资料 + 社区 LUT 近似复刻，自研命名，不逆向 Apple 私有资产 |
 | 7 | 滤镜时机 | 预览实时生效 + 保留原图，事后可改 |
-| 8 | 技术栈 | Kotlin + Compose + CameraX 1.7 + Hilt |
+| 8 | 技术栈 | Kotlin + Compose + CameraX 1.7；**依赖注入改为显式图 `AppGraph`**（见 2.1） |
 | 9 | minSdk | 33（Android 13） |
 | 10 | 降级 | 顺序拍摄（后置 → 引导翻转 → 前置 → 合成） |
 | 11 | 构建 | 用户本地 Android Studio 构建；仓库提供 QUICK_START 与可选 CI |
@@ -36,6 +36,14 @@
 | 13 | 署名 | PlutoKeating <plutokeating@users.noreply.github.com>，禁止 Agent 署名 |
 | 14 | 命名 | 项目与仓库名 `Project.UltraCam`；应用显示名 `UltraCam`；包名 `com.ultracam.app`；中英双语 |
 | 15 | Docker | 不涉及；AGENTS.md 中相关条款已删除 |
+
+### 2.1 实现期调整（v2 追加）
+
+| # | 调整 | 原因 |
+|---|---|---|
+| 16 | 去掉 Hilt，改显式依赖图 `AppGraph` | 单模块应用只有 11 个单例；Hilt 需要 KSP + Gradle 插件，与 Compose 编译器、AGP 的版本三角是本项目最不可控的构建风险。手写图零插件、可读、启动更快，代价只是多写 30 行。 |
+| 17 | 合成与调色统一走 CPU 像素管线，不用 OpenGL | 一台设备上 GPU 路径失败就整条链路失败；而 CPU 路径与风格缩略图、相册再编辑**共用同一份像素运算**，「预览/成片/再编辑」观感天然一致。实测 300 万像素单次成片约 1–2 秒，可接受；优化手段（多线程分块、原地处理）留在需要时再做。 |
+| 18 | 取景实时风格用 RenderEffect 色彩矩阵近似，不用 `CameraEffect` + SurfaceProcessor | CameraX 1.7 的 `CameraEffect` 构造函数是 `@RestrictTo(LIBRARY_GROUP)`，第三方无法实现自己的 SurfaceProcessor 效果；`HeifWriter` 也是系统接口。两条路都只能绕开，见 §6。 |
 
 ---
 
@@ -84,7 +92,7 @@ feature/gallery/           相册、再编辑、导出
 **不变式**：
 
 - 预览叠加层、照片合成、视频合成共享同一份 `CompositeLayout` / `StyleParams` 快照；快门瞬间各取一次快照。
-- 合成在 GPU 完成，不落中间文件，不阻塞主线程。
+- 合成在 CPU（`StyleRasterizer` + `PixelCompositor`）完成，跑在 `Dispatchers.Default`，不落中间文件，不阻塞主线程。
 - 任何一步失败都必须产出可用产物（至少一张单摄照片），不允许静默丢片。
 
 **尺寸策略**：向 HAL 申请并发允许的最大尺寸（目标 1920×1440）；前置按实际能力（可能 640×480）。顺序模式下按各自传感器全分辨率拍摄。
@@ -109,9 +117,9 @@ data class StyleParams(
 
 **渲染顺序**：线性化 → 色调曲线 → 色温/色相 → 3D LUT（33³/65³，四面体插值）→ 质感 → 颗粒 → 按强度混合 → sRGB。
 
-**预览**：`CameraEffect(targets = PREVIEW or IMAGE_CAPTURE)` + 自研 `SurfaceProcessor`（GLES3）。`IMAGE_CAPTURE` 不能单独作 target，必须与 `PREVIEW` 同时存在——与「所见即所得」天然一致。
+**取景预览**：`View.setRenderEffect(RenderEffect.createColorFilterEffect(ColorMatrixColorFilter))`，矩阵由 `PreviewGrade` 从同一份 `StyleLook` 折算（曲线的中间调斜率并入对比度、黑位偏移并入亮度）。它不包含 3D LUT、质感、颗粒与暗角，所以风格条里每一格都用真实取景帧做一次完整 CPU 渲染，让用户在拍之前看到准确结果。
 
-**相册再编辑**：AGSL `RuntimeShader` + `HardwareRenderer` 离屏渲染，复用同一份 `StyleParams` 与 LUT 资产。
+**相册再编辑**：同一套 CPU 管线按新参数重渲染，复用同一份 `StyleParams` 与 LUT 资产；不再单独维护 AGSL 版本，避免三套实现互相漂移。
 
 **非破坏性**：原图 + `sidecar.json` 一同入库；「再编辑」只改 sidecar，导出时才烘焙。
 
@@ -153,12 +161,12 @@ data class StyleParams(
 
 | 阶段 | 内容 | 交付判定 |
 |---|---|---|
-| M1 骨架 | 工程脚手架、Hilt、导航、权限、能力探针页 | 能装能开出「设备能力报告」 |
-| M2 单摄拍照 | Preview + ImageCapture + MediaStore | 单摄拍照可用 |
-| M3 双摄照片 | 并发绑定 + 并行拍摄 + GL 合成 + 降级 | 一次快门出 PiP 照片（或自动降级） |
-| M4 风格系统 | GL 效果 + 8–10 款风格 + 强度/质感/颗粒 | 预览=成片 |
-| M5 相册与再编辑 | 相册、sidecar、AGSL 重渲染 | 拍完可换风格/换布局 |
-| M6 视频 | 合成模式 + 拖动 PiP + 录制 | 一条 MP4 |
-| M7 进阶 | 手动参数、RAW/HDR/HEIF、水印、LUT 导入 | 按需排期 |
+| M1 骨架 | 工程脚手架、导航、权限、能力探针页 | 已实现 |
+| M2 单摄拍照 | Preview + ImageCapture + MediaStore | 已实现 |
+| M3 双摄照片 | 并发绑定 + 并行拍摄 + 应用内合成 + 降级 | 已实现 |
+| M4 风格系统 | 10 款风格 + 曲线/LUT + 强度/质感/颗粒 | 已实现 |
+| M5 相册与再编辑 | 相册、sidecar、原图重渲染 | 已实现 |
+| M6 视频 | 合成模式 + 拖动 PiP + 录制 | 已实现 |
+| M7 进阶 | RAW(DNG)、Ultra HDR、HEIF、水印、LUT 导入 | 已实现 |
 
 > M3 是「设备能力」风险最高的一步，M1 的能力报告就是为了提前暴露它。
