@@ -265,6 +265,7 @@ def main() -> int:
         os.path.join(root, "core/model/src/main/java"),
         os.path.join(root, "core/style/src/main/java"),
         os.path.join(root, "core/gallery/src/main/java"),
+        os.path.join(root, "core/camera/src/main/java"),
     ]
     for source_root in source_roots:
         for base, _, files in os.walk(source_root):
