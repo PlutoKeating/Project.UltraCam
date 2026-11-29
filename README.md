@@ -1,52 +1,188 @@
+[English](#english) · 简体中文
+
 # Project.UltraCam
 
-[github.com/PlutoKeating/Project.UltraCam](https://github.com/PlutoKeating/Project.UltraCam) · AGPL-3.0
+![Project.UltraCam](docs/assets/banner.svg)
 
-应用名：**UltraCam** · 包名：`com.ultracam.app`
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![Android](https://img.shields.io/badge/Android-13%2B-3DDC84?logo=android&logoColor=white)](#设备兼容性)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.2%2B-7F52FF?logo=kotlin&logoColor=white)](#技术栈)
+[![CameraX](https://img.shields.io/badge/CameraX-1.7-4285F4?logo=android&logoColor=white)](#技术栈)
+[![Compose](https://img.shields.io/badge/Compose-Material%203-4285F4)](#技术栈)
+[![Status](https://img.shields.io/badge/status-M1%20脚手架-orange)](#路线图)
 
-Android 原生（Kotlin）相机应用：复刻 iPhone 18 的**前后双摄画中画**拍摄与**摄影风格**调色。
+> 一台 Android 手机，同时打开前后摄像头，把两个世界叠进同一张照片——外加一套 iPhone 味道的调色。
 
-- **双摄照片**：前置 + 后置同时取景，一次快门产出一张画中画合成照片；原图与风格参数一并保留，可事后重排布局、重调风格。
-- **双摄视频**：前后画面实时合成为一条 MP4（第二里程碑）。
-- **摄影风格**：接近 iPhone「摄影风格」的调色系统——色调/色温/强度 + 柔肤、光晕、底片、颗粒，并支持 `.cube` LUT 导入。
+**UltraCam** 是一个原生 Android 相机 App（Kotlin + Compose + CameraX），做两件 Android 上一直没人好好做的事：
 
-> 本项目不是 Apple 产品的移植，也不分发 Apple 的私有参数或 LUT。风格为公开资料基础上的独立实现，使用自有命名。
+1. **前后同框**：后置主画面 + 前置画中画，一次快门出一张合成照片，两个人都能入画。
+2. **摄影风格**：接近 iPhone「摄影风格」的调色系统——色调、色温、强度，外加柔肤、光晕、底片和颗粒。
 
-## 当前状态
+它不是 Apple 产品的移植，也不包含 Apple 的任何私有参数或 LUT。
 
-| 阶段 | 状态 |
+> [!NOTE]
+> 项目正处于 **M1 脚手架**阶段，相机功能尚未落地。路线图与验收标准全部公开，第一张双摄样张会在 M3 补齐。想追进度就点个 Star。
+
+## 为什么又造一个相机 App
+
+| 现状 | 问题 |
 |---|---|
-| 需求调研与方案选型 | ✅ [docs/RESEARCH.md](docs/RESEARCH.md) |
-| 架构与决策确认 | ✅ [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| 工程脚手架（M1） | 🟡 进行中 |
-| 双摄照片（M3） | ⬜ 待开始 |
+| iPhone 的 Dual Capture | 只有**视频**形态（FaceTime 场景），相机里拍不出一张前后合成照片 |
+| 国产 ROM 的「双景录像」 | 是厂商相机 App 的私有功能，不对外开放 API，第三方 App 用不上 |
+| Android 开源相机 | 要么只做单摄，要么只做 LUT 播放器，没有「照片画中画 + 调色」的完整链路 |
 
-路线图见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#11-路线图)。
+UltraCam 补的就是这块空白：把**照片级**的前后同框做成可复用的开源实现，并在同一套渲染管线里接上风格系统。
+
+## 能做什么
+
+### 让两个人同时入画
+
+后置拍风景、前置拍自己。画中画小窗可以拖动、缩放、一键换主次——不再需要"先拍一张、再翻转拍一张、回来手动 P 图"。
+
+### 一次快门，两个世界
+
+按下快门，前后两路同时曝光，GPU 合成一张成品。前置画面带圆角、描边和轻微阴影，不是生硬的矩形贴图。
+
+### iPhone 风格，不叫 iPhone 的名字
+
+10 款自研风格走的是同一套参数模型：色调曲线 + 3D LUT + 质感（柔肤/光晕/底片）+ 颗粒，再按强度混合。拍摄时是所见即所得，拍完还能改。
+
+### 拍坏了，还能改
+
+原图和参数分开存：相册里换版式、换风格、调强度，都只是重新渲染一遍，不损失原始像素。
+
+## 四种版式
+
+| 版式 | 适用场景 |
+|---|---|
+| 角落画中画 | 默认形态，最接近 iPhone 的观感 |
+| 上下分屏 | 双人对话、Vlog 站位 |
+| 左右分屏 | 前后面平行叙事 |
+| 预设模板 | 杂志框、拍立得、胶片边，适合直接发社交平台 |
+
+## 它是怎么工作的
+
+```mermaid
+flowchart LR
+    A[能力探测] -->|支持并发| B[双摄并发会话]
+    A -->|不支持| C[顺序拍摄<br/>引导翻转]
+    B --> D[前后两路 JPEG]
+    C --> D
+    D --> E[GPU 合成<br/>圆角·描边·阴影]
+    E --> F[风格烘焙<br/>LUT + 曲线 + 颗粒]
+    F --> G[MediaStore]
+    G --> H["原图 + 参数<br/>可再编辑"]
+```
+
+关键取舍：**照片与视频走两条不同的管线**。照片必须两路拍摄后由应用侧合成——因为 CameraX 的官方合成模式只支持预览和视频，不支持静态拍照。视频才直接使用官方的 `CompositionSettings` 出单条 MP4。
+
+## 设备兼容性
+
+前后并发是 Android 的**可选**能力，不是平台标配：
+
+- 平台只保证并发时 720p 预览 + 1440p 拍照，单张并发照片上限约 **2.7MP**。
+- 存量设备中约 **23%** 真正支持前后并发（样本约 12 万台，多数为三星）。
+- 存在「声明支持却崩溃」和「能拍但 API 返回空」两类反例。
+
+所以 UltraCam 的降级路径是产品的一部分：
+
+```text
+双摄并发 + 实时风格  →  双摄并发 + 拍照后处理  →  顺序拍摄合成  →  单摄 + 说明原因
+```
+
+任何一级不可用，都会明确告诉你原因，而不是悄悄拍出一张糊图。
+
+## 安装
+
+目前没有发布 Release，请从源码构建（需要 JDK 17 与 Android Studio）：
+
+```bash
+git clone https://github.com/PlutoKeating/Project.UltraCam.git
+cd Project.UltraCam
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+没有 adb？把 `app-debug.apk` 拷进手机，用文件管理器点击安装。
+
+首启会进入「设备能力」页，显示本机是否支持前后并发、可用分辨率与实时滤镜能力——这是双摄能否工作的唯一依据。
+
+## 技术栈
+
+| 层 | 选型 |
+|---|---|
+| 语言 / UI | Kotlin · Jetpack Compose · Material 3 |
+| 相机 | CameraX 1.7（并发相机、合成模式、Camera2Interop） |
+| 渲染 | OpenGL ES 3.0（实时风格）· AGSL RuntimeShader（相册再编辑） |
+| 存储 | MediaStore + `IS_PENDING`，写入 `DCIM/UltraCam` |
+| DI / 构建 | Hilt · AGP 9.5 · Gradle 9.6 · minSdk 33 / compileSdk 37 |
+
+## 路线图
+
+| 里程碑 | 内容 | 状态 |
+|---|---|---|
+| M1 | 脚手架、Hilt、导航、权限、**设备能力报告页** | 进行中 |
+| M2 | 单摄拍照 + MediaStore 落盘 | 计划 |
+| M3 | 双摄并发拍摄 + GPU 画中画合成 + 顺序降级 | 计划 |
+| M4 | 风格系统：GL 效果、10 款风格、质感与颗粒 | 计划 |
+| M5 | 相册与再编辑（sidecar + AGSL 重渲染） | 计划 |
+| M6 | 双摄录像（合成模式 + 拖动画中画） | 计划 |
+| M7 | 手动参数、RAW/HDR/HEIF、水印、`.cube` 导入 | 计划 |
+
+## 常见问题
+
+<details>
+<summary>为什么我的手机没有双摄入口？</summary>
+
+你的设备没有向系统声明前后并发能力。App 会自动切到「顺序拍摄」：先拍后置，引导你翻转，再拍前置，最后合成。效果一致，代价是两次快门。
+</details>
+
+<details>
+<summary>双摄照片为什么只有约 2.7MP？</summary>
+
+这是 Android 平台的并发流上限，由相机 HAL 决定，任何第三方 App 都绕不过。想要全分辨率，请用顺序拍摄模式。
+</details>
+
+<details>
+<summary>会不会提取 iPhone 的滤镜参数？</summary>
+
+不会。风格基于公开资料与自建 LUT 独立实现，命名也是自研的。我们只追求观感接近，不做像素级宣称，也不分发 Apple 的任何资产。
+</details>
+
+<details>
+<summary>为什么用 AGPL-3.0？</summary>
+
+AOSP 相机逻辑、CameraX 等依赖均为 Apache-2.0，与 AGPL-3.0 兼容。选择强 copyleft 是为了保证任何基于 UltraCam 的服务端或衍生产品都回馈社区。
+</details>
 
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
-| [AGENTS.md](AGENTS.md) | 开发流程规范（强制阅读） |
+| [docs/QUICK_START.md](docs/QUICK_START.md) | 构建、安装、首启验收与排障 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块划分、双摄管线、降级阶梯、路线图 |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 平台能力边界、社区方案盘点、设备覆盖数据 |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块划分、管线设计、降级阶梯、路线图 |
 | [docs/API.md](docs/API.md) | 模块间接口契约 |
-| [docs/QUICK_START.md](docs/QUICK_START.md) | 构建、安装、首启验收步骤 |
+| [AGENTS.md](AGENTS.md) | 项目开发流程规范 |
 
-## 技术栈
+## 参与
 
-Kotlin · Jetpack Compose · CameraX 1.7 · Hilt · GLES 3.0 / AGSL · MediaStore
-minSdk 33 / compileSdk 37 / JDK 17
+- 有设备兼容性情报（尤其是「支持双摄」或「双摄崩溃」的机型）：开 issue，附上「设备能力」页的截图。
+- 想贡献代码：先读 [AGENTS.md](AGENTS.md)，再按 M1–M7 的粒度提 PR。
+- 只想要双摄样张：Star 一下，M3 见。
 
-## 构建
+---
 
-本仓库的开发环境是手机 proot（aarch64），无法承载 Gradle 依赖下载，**构建在本地 Android Studio 完成**。完整步骤见 [docs/QUICK_START.md](docs/QUICK_START.md)。仓库另附 GitHub Actions 构建模板（`docs/ci/android.yml`）作为可选云端通道，启用方式见文件头部说明。
+## English
 
-## 已知限制
+**Project.UltraCam** is a native Android camera app (Kotlin, Jetpack Compose, CameraX 1.7) that captures the front and rear cameras simultaneously and composites them into a single picture-in-picture photo, then applies an iPhone-style photographic-look pipeline (tone curve, 3D LUT, skin-softening, glow, film grain).
 
-- 前后并发是设备可选能力，约四分之一的存量设备支持；不支持时自动切换为「顺序拍摄 + 合成」。
-- 并发状态下单张照片受平台限制约 1920×1440（约 2.7MP）；顺序模式不受此限。
+The iPhone's Dual Capture is video-only, and OEM "dual view" modes are private to their own camera apps. UltraCam builds the missing piece in the open: photo-grade front+back compositing, with a truthful capability probe and a sequential-capture fallback for devices that lack concurrent streaming.
 
-## 许可证
+Licensed under AGPL-3.0. Not affiliated with Apple; no Apple assets or parameters are used.
 
-[AGPL-3.0](LICENSE)。
+<div align="center">
+
+**[⬆ 回到顶部](#projectultracam)**
+
+</div>
