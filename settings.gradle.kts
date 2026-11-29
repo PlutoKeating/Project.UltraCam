@@ -21,4 +21,16 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Project.UltraCam"
+
 include(":app")
+include(":core:model")
+include(":core:style")
+include(":core:gallery")
+include(":core:camera")
+include(":core:render")
+include(":core:storage")
+include(":core:ui")
+include(":feature:capture")
+include(":feature:gallery")
+include(":feature:settings")
+include(":feature:capabilities")
