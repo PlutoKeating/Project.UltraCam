@@ -56,6 +56,8 @@ dependencies {
     implementation(project(":core:style"))
     implementation(project(":core:gallery"))
     implementation(project(":core:camera"))
+    implementation(project(":core:render"))
+    implementation(project(":core:storage"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
