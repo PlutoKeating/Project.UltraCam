@@ -80,6 +80,12 @@ UltraCam 补的就是这块空白：把**照片级**的前后同框做成可复�
 
 <sub>五个职责边界清晰的阶段，加一条明确的降级阶梯。</sub>
 
+## 设计语言
+
+界面遵循 **Quetzalcoatl design system**：纯黑画布、几乎看不见的冰蓝与琥珀光、1px 发丝线分组、白色是唯一的实心。颜色只承载两种含义——冰蓝是「自动、已验证、已完成」，琥珀是「需要人」。
+
+系统本体完整记录在 [`design/quetzalcoatl/`](design/quetzalcoatl/)，落地规则见 [docs/DESIGN.md](docs/DESIGN.md)。
+
 ## 设备兼容性
 
 前后并发是 Android 的**可选**能力，不是平台标配：
@@ -164,9 +170,11 @@ AOSP 相机逻辑、CameraX 等依赖均为 Apache-2.0，与 AGPL-3.0 兼容。�
 | 文档 | 内容 |
 |---|---|
 | [docs/QUICK_START.md](docs/QUICK_START.md) | 构建、安装、首启验收与排障 |
+| [docs/DESIGN.md](docs/DESIGN.md) | Quetzalcoatl 在本项目的落地：令牌映射、相机页规则、图示规范 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块划分、双摄管线、降级阶梯、路线图 |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 平台能力边界、社区方案盘点、设备覆盖数据 |
 | [docs/API.md](docs/API.md) | 模块间接口契约 |
+| [design/quetzalcoatl/](design/quetzalcoatl/) | 设计系统快照（tokens、组件、图法、字体） |
 | [AGENTS.md](AGENTS.md) | 项目开发流程规范 |
 
 > 文中图示均为手写 SVG，由 [tools/gen_assets.py](tools/gen_assets.py) 生成；改图后跑一次脚本即可，无需设计工具。
