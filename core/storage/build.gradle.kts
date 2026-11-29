@@ -4,7 +4,11 @@ plugins {
 
 android {
     namespace = "com.ultracam.app.core.storage"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = 33

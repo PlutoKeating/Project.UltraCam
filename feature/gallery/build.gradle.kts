@@ -5,7 +5,11 @@ plugins {
 
 android {
     namespace = "com.ultracam.app.feature.gallery"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = 33
