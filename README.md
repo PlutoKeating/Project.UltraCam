@@ -1,6 +1,8 @@
-# UltraCam
+# Project.UltraCam
 
-[github.com/PlutoKeating/UltraCam](https://github.com/PlutoKeating/UltraCam) · AGPL-3.0
+[github.com/PlutoKeating/Project.UltraCam](https://github.com/PlutoKeating/Project.UltraCam) · AGPL-3.0
+
+应用名：**UltraCam** · 包名：`com.ultracam.app`
 
 Android 原生（Kotlin）相机应用：复刻 iPhone 18 的**前后双摄画中画**拍摄与**摄影风格**调色。
 

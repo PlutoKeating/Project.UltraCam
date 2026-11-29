@@ -34,7 +34,7 @@
 | 11 | 构建 | 用户本地 Android Studio 构建；仓库提供 QUICK_START 与可选 CI |
 | 12 | 托管与许可 | 新建 GitHub 开源仓库，**AGPL-3.0** |
 | 13 | 署名 | PlutoKeating <plutokeating@users.noreply.github.com>，禁止 Agent 署名 |
-| 14 | 命名 | UltraCam / `com.ultracam.app` / 中英双语 |
+| 14 | 命名 | 项目与仓库名 `Project.UltraCam`；应用显示名 `UltraCam`；包名 `com.ultracam.app`；中英双语 |
 | 15 | Docker | 不涉及；AGENTS.md 中相关条款已删除 |
 
 ---

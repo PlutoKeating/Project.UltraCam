@@ -22,9 +22,8 @@
 ## 2. 首次构建
 
 ```bash
-git clone https://github.com/PlutoKeating/UltraCam.git
-cd UltraCam
-cd UltraCam
+git clone https://github.com/PlutoKeating/Project.UltraCam.git
+cd Project.UltraCam
 # 用 Android Studio 打开，等待 Gradle Sync 完成
 ./gradlew :app:assembleDebug
 ```
