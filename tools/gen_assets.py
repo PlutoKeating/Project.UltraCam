@@ -44,7 +44,7 @@ AMBER = "#E5A03D"
 AMBER_RGB = "229,160,61"
 DEVIATE = "#737373"
 
-SPECTRUM = ["#69DD4A", "#F9D343", "#FFAC61", "#FF8D88", "#DE87FE", "#2FC4FF"]
+SPECTRUM = ["#8FD3F4", "#BAE6FD", "#FFFFFF", "#F0C98A", "#E5A03D"]
 
 SANS = ("Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', "
         "'Microsoft YaHei', sans-serif")
@@ -196,8 +196,6 @@ def canvas(w, h, body, style=""):
 def build_banner() -> str:
     W, H = 1000, 340
     b = [
-        f'<ellipse cx="320" cy="197" rx="480" ry="82" fill="url(#iceBloom)"/>',
-        f'<ellipse cx="700" cy="197" rx="420" ry="75" fill="url(#amberBloom)"/>',
         hair(0, 0, W, "rgba(255,255,255,0.08)"),
         hair(H - 1, 0, W, "rgba(255,255,255,0.08)"),
     ]
@@ -225,9 +223,9 @@ def build_banner() -> str:
     # 右侧：两个线框，小的那个是被验证的画中画
     b.append(box(660, 86, 258, 152, LINE_CONTROL, "none", 6))
     b.append(box(690, 150, 120, 84, BORDER_STRONG, NODE_FILL, 4))
-    for cx, cy, dx, dy in [(690, 150, 1, 1), (810, 150, -1, 1), (690, 234, 1, -1), (810, 234, -1, -1)]:
-        b.append(path(f"M{cx + dx * 12} {cy} L{cx} {cy} L{cx} {cy + dy * 12}", ICE, 1.2))
-    b.append(led(760, 120, 3))
+    for cx, cy, dx, dy in [(682, 142, 1, 1), (818, 142, -1, 1), (682, 242, 1, -1), (818, 242, -1, -1)]:
+        b.append(path(f"M{cx + dx * 10} {cy} L{cx} {cy} L{cx} {cy + dy * 10}", ICE, 1.2))
+    b.append(led(824, 138, 3))
 
     # 字标裁剪路径需要字形本身，放在 defs 之后追加
     body = "\n".join(b)
@@ -246,7 +244,7 @@ def build_architecture() -> str:
         ("02", "会话编排", ["双摄 / 单摄", "生命周期 owner"]),
         ("03", "采集", ["Preview ×2", "ImageCapture ×2"]),
         ("04", "合成与风格", ["画中画合成", "3D LUT · 颗粒"]),
-        ("05", "落盘与再编辑", ["原图 + 参数", "AGSL 重渲染"]),
+        ("05", "落盘与再编辑", ["原图 + 参数", "像素管线重渲染"]),
     ]
     b = [hair(0, 0, W, "rgba(255,255,255,0.08)"),
          hair(H - 1, 0, W, "rgba(255,255,255,0.08)")]
@@ -265,7 +263,7 @@ def build_architecture() -> str:
         b.append(text(x + 16, top + 58, title, 15, INK, 500))
         check("arch-title", title, 15, bw - 32, bold=True)
         for j, line in enumerate(lines):
-            mono = "ImageCapture" in line or "Preview" in line or "AGSL" in line or "LUT" in line
+            mono = "ImageCapture" in line or "Preview" in line or "LUT" in line
             b.append(text(x + 16, top + 84 + j * 21, line,
                           11.5 if mono else 12.5, INK_SUPPORT, family="mono" if mono else "sans"))
             check("arch-line", line, 12.5, bw - 30)
@@ -278,10 +276,10 @@ def build_architecture() -> str:
     # 降级阶梯：一行文字，不用盒子
     b.append(hair(334, 57, 943))
     b.append(text(57, 366, "降级阶梯", 11, INK_QUIET, 500, family="mono", tracking="1.2"))
-    steps = [("01", "双摄并发 · 实时风格", False), ("02", "双摄并发 · 后处理", False),
-             ("03", "顺序拍摄 · 合成", True), ("04", "单摄 · 说明原因", False)]
+    steps = [("01", "双摄并发", False), ("02", "顺序拍摄 · 两次快门", True),
+             ("03", "单摄 · 说明原因", False)]
     for i, (idx, label, amber) in enumerate(steps):
-        x = 149 + i * 205
+        x = 149 + i * 260
         if amber:
             b.append(f'<circle cx="{x - 12}" cy="{362}" r="2.5" fill="{AMBER}"/>')
         b.append(text(x, 366, idx, 10.5, INK_MUTED, 500, family="mono", tracking="1.2"))
@@ -303,7 +301,7 @@ def build_flow() -> str:
 
     y = 168
     xs = [96, 300, 520, 720, 904]
-    labels = ["按下快门", "能力探测", "双摄并发", "GPU 合成", "已保存"]
+    labels = ["按下快门", "能力探测", "双摄并发", "合成与调色", "已保存"]
     anchors = ["start", "middle", "middle", "middle", "end"]
 
     b.append(path(f"M{xs[0]} {y} L{xs[-1]} {y}", INK, 1.8))
@@ -394,7 +392,7 @@ def build_ui() -> str:
     callouts = [
         ("01", "状态 · 双摄 / 焦段 / 实测分辨率", 296, 200, sx + 14, sy + 21, "end"),
         ("02", "画中画 · 可拖动 / 圆角 / 描边", 648, 372, ix + iw, iy + 16, "start"),
-        ("03", "风格条 · 十款预设 / 强度记忆", 296, 492, sx + 14, bar + 62, "end"),
+        ("03", "风格条 · 十款预设 · 实时缩略图", 268, 492, sx + 14, bar + 62, "end"),
         ("04", "快门 · 唯一的实心", 648, 486, shut[0] + 18, shut[1], "start"),
     ]
     for idx, label, tx, ty, lx, ly, anchor in callouts:

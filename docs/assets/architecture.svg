@@ -46,18 +46,16 @@
 <text x="809" y="202" font-family="'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500" fill="#525252" letter-spacing="1.2">05</text>
 <text x="809" y="230" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="500" fill="#FFFFFF">落盘与再编辑</text>
 <text x="809" y="256" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="400" fill="#B5B5B5">原图 + 参数</text>
-<text x="809" y="277" font-family="'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" fill="#B5B5B5">AGSL 重渲染</text>
+<text x="809" y="277" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="400" fill="#B5B5B5">像素管线重渲染</text>
 <path d="M57 334.5 L943 334.5" stroke="rgba(255,255,255,0.075)" stroke-width="1"/>
 <text x="57" y="366" font-family="'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="500" fill="#666666" letter-spacing="1.2">降级阶梯</text>
 <text x="149" y="366" font-family="'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500" fill="#525252" letter-spacing="1.2">01</text>
-<text x="171" y="366" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="400" fill="#B5B5B5">双摄并发 · 实时风格</text>
-<text x="354" y="366" font-family="'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500" fill="#525252" letter-spacing="1.2">02</text>
-<text x="376" y="366" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="400" fill="#B5B5B5">双摄并发 · 后处理</text>
-<circle cx="547" cy="362" r="2.5" fill="#E5A03D"/>
-<text x="559" y="366" font-family="'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500" fill="#525252" letter-spacing="1.2">03</text>
-<text x="581" y="366" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="400" fill="#E5A03D">顺序拍摄 · 合成</text>
-<text x="764" y="366" font-family="'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500" fill="#525252" letter-spacing="1.2">04</text>
-<text x="786" y="366" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="400" fill="#B5B5B5">单摄 · 说明原因</text>
+<text x="171" y="366" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="400" fill="#B5B5B5">双摄并发</text>
+<circle cx="397" cy="362" r="2.5" fill="#E5A03D"/>
+<text x="409" y="366" font-family="'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500" fill="#525252" letter-spacing="1.2">02</text>
+<text x="431" y="366" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="400" fill="#E5A03D">顺序拍摄 · 两次快门</text>
+<text x="669" y="366" font-family="'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500" fill="#525252" letter-spacing="1.2">03</text>
+<text x="691" y="366" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="400" fill="#B5B5B5">单摄 · 说明原因</text>
 <path d="M53 334 L61 334" stroke="rgba(255,255,255,0.28)" stroke-width="1"/><path d="M57 330 L57 338" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>
 <path d="M939 334 L947 334" stroke="rgba(255,255,255,0.28)" stroke-width="1"/><path d="M943 330 L943 338" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>
 </svg>

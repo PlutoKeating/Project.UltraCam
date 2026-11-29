@@ -9,29 +9,26 @@
   <linearGradient id="seam" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="rgba(186,230,253,0)"/><stop offset="0.3" stop-color="rgba(186,230,253,0.45)"/><stop offset="0.5" stop-color="rgba(255,255,255,0.85)"/><stop offset="0.7" stop-color="rgba(229,160,61,0.42)"/><stop offset="1" stop-color="rgba(229,160,61,0)"/></linearGradient>
 </defs>
 <rect width="1000" height="340" fill="#000000"/>
-<ellipse cx="320" cy="197" rx="480" ry="82" fill="url(#iceBloom)"/>
-<ellipse cx="700" cy="197" rx="420" ry="75" fill="url(#amberBloom)"/>
 <path d="M0 0.5 L1000 0.5" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
 <path d="M0 339.5 L1000 339.5" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
 <text x="72" y="84" font-family="'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500" fill="#525252" letter-spacing="1.6">ANDROID · DUAL CAPTURE</text>
 <text x="72" y="112" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="13" font-weight="400" fill="#A3A3A3">原生 Kotlin · 前后同框 · 摄影风格</text>
 <text x="72" y="188" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="56" font-weight="600" fill="#FFFFFF" letter-spacing="-1.4">Project.UltraCam</text>
 <g clip-path="url(#wmClip)">
-<rect x="60" y="144.3" width="560" height="8.2" fill="#69DD4A"/>
-<rect x="60" y="153.9" width="560" height="8.2" fill="#F9D343"/>
-<rect x="60" y="163.5" width="560" height="8.2" fill="#FFAC61"/>
-<rect x="60" y="173.0" width="560" height="8.2" fill="#FF8D88"/>
-<rect x="60" y="182.6" width="560" height="8.2" fill="#DE87FE"/>
-<rect x="60" y="192.2" width="560" height="8.2" fill="#2FC4FF"/>
+<rect x="60" y="144.3" width="560" height="8.2" fill="#8FD3F4"/>
+<rect x="60" y="153.9" width="560" height="8.2" fill="#BAE6FD"/>
+<rect x="60" y="163.5" width="560" height="8.2" fill="#FFFFFF"/>
+<rect x="60" y="173.0" width="560" height="8.2" fill="#F0C98A"/>
+<rect x="60" y="182.6" width="560" height="8.2" fill="#E5A03D"/>
 </g>
 <text x="72" y="242" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="16.5" font-weight="400" fill="#B5B5B5">前后同框拍一张 · iPhone 味调色 · 原生 Android</text>
 <rect x="72" y="266" width="856" height="1" fill="url(#seam)"/>
 <text x="72" y="294" font-family="'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500" fill="#666666" letter-spacing="1.4">AGPL-3.0 · ANDROID 13+ · CAMERAX 1.7</text>
 <rect x="660" y="86" width="258" height="152" rx="6" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
 <rect x="690" y="150" width="120" height="84" rx="4" fill="rgba(255,255,255,0.03)" stroke="rgba(255,255,255,0.18)" stroke-width="1"/>
-<path d="M702 150 L690 150 L690 162" fill="none" stroke="#BAE6FD" stroke-width="1.2" stroke-linecap="round"/>
-<path d="M798 150 L810 150 L810 162" fill="none" stroke="#BAE6FD" stroke-width="1.2" stroke-linecap="round"/>
-<path d="M702 234 L690 234 L690 222" fill="none" stroke="#BAE6FD" stroke-width="1.2" stroke-linecap="round"/>
-<path d="M798 234 L810 234 L810 222" fill="none" stroke="#BAE6FD" stroke-width="1.2" stroke-linecap="round"/>
-<circle cx="760" cy="120" r="3" fill="#BAE6FD"/><circle cx="760" cy="120" r="3" fill="#BAE6FD" filter="url(#soft)"/>
+<path d="M692 142 L682 142 L682 152" fill="none" stroke="#BAE6FD" stroke-width="1.2" stroke-linecap="round"/>
+<path d="M808 142 L818 142 L818 152" fill="none" stroke="#BAE6FD" stroke-width="1.2" stroke-linecap="round"/>
+<path d="M692 242 L682 242 L682 232" fill="none" stroke="#BAE6FD" stroke-width="1.2" stroke-linecap="round"/>
+<path d="M808 242 L818 242 L818 232" fill="none" stroke="#BAE6FD" stroke-width="1.2" stroke-linecap="round"/>
+<circle cx="824" cy="138" r="3" fill="#BAE6FD"/><circle cx="824" cy="138" r="3" fill="#BAE6FD" filter="url(#soft)"/>
 </svg>

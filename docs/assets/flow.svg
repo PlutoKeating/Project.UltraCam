@@ -22,7 +22,7 @@
 <circle cx="520" cy="168" r="3" fill="#BAE6FD"/><circle cx="520" cy="168" r="3" fill="#BAE6FD" filter="url(#soft)"/>
 <text x="520" y="146" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="500" fill="#FFFFFF" text-anchor="middle">双摄并发</text>
 <circle cx="720" cy="168" r="5" fill="#000000" stroke="#FFFFFF" stroke-width="1.8"/>
-<text x="720" y="146" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="500" fill="#FFFFFF" text-anchor="middle">GPU 合成</text>
+<text x="720" y="146" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="500" fill="#FFFFFF" text-anchor="middle">合成与调色</text>
 <circle cx="904" cy="168" r="11" fill="none" stroke="#BAE6FD" stroke-opacity="0.45" stroke-width="1"/><circle cx="904" cy="168" r="6" fill="#FFFFFF"/>
 <text x="904" y="146" font-family="Sora, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="500" fill="#FFFFFF" text-anchor="end">已保存</text>
 <path d="M300 174 L300 286" fill="none" stroke="#737373" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="4 4"/>
