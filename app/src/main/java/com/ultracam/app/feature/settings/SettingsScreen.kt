@@ -18,8 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.ultracam.app.BuildConfig
 import com.ultracam.app.R
+import com.ultracam.app.core.model.SettingsSnapshot
 import com.ultracam.app.core.storage.AppSettings
-import com.ultracam.app.core.storage.SettingsSnapshot
 import com.ultracam.app.ui.components.Hairline
 import com.ultracam.app.ui.components.Mono
 import com.ultracam.app.ui.components.ScreenHeader

@@ -43,10 +43,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ultracam.app.R
 import com.ultracam.app.core.camera.CameraPreviewHost
-import com.ultracam.app.core.camera.CaptureHint
-import com.ultracam.app.core.camera.CaptureMode
 import com.ultracam.app.core.camera.FlashSetting
 import com.ultracam.app.core.camera.PreviewSlot
+import com.ultracam.app.core.model.CaptureHint
+import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.PipCorner

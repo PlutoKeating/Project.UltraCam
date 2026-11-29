@@ -31,10 +31,15 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.CompositeLayout
+import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.ImageSize
+import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.PipCorner
+import com.ultracam.app.core.model.RawCapturePair
+import com.ultracam.app.core.model.Shot
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -55,16 +60,6 @@ enum class PreviewSlot { MAIN, PIP, COMPOSITE }
 
 interface CameraPreviewHost {
     fun previewView(slot: PreviewSlot): PreviewView
-}
-
-data class Shot(val jpeg: ByteArray, val size: ImageSize, val role: LensRole)
-
-data class RawCapturePair(
-    val primary: Shot,
-    val secondary: Shot?,
-    val capturedAtMillis: Long,
-) {
-    val primaryIsBack: Boolean get() = primary.role == LensRole.BACK
 }
 
 class CaptureFailure(

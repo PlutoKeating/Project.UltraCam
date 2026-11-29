@@ -1,0 +1,77 @@
+package com.ultracam.app.core.model
+
+/** 一次取景实际使用的模式。 */
+enum class CaptureMode {
+    /** 前后摄同时出流，一次快门得到两张原图。 */
+    CONCURRENT,
+
+    /** 顺序拍摄：先拍主画面，引导用户翻转手机后再拍副画面。 */
+    SEQUENTIAL,
+
+    /** 只有后置可用（无前置或前置被占用）。 */
+    SINGLE_BACK,
+}
+
+/** 取景框下沿那行状态文案的语义，界面据此选择具体措辞。 */
+enum class CaptureHint { DUAL_READY, SEQUENTIAL, SINGLE_ONLY, NO_CAMERA }
+
+enum class LensRole { BACK, FRONT }
+
+enum class DegradeReason { CAMERA_DEVICE_ERROR, PROVIDER_RESTART, FRAME_STALL, BIND_FAILED }
+
+data class CameraSummary(
+    val cameraId: String,
+    val lensFacing: String,
+    val maxJpegSize: ImageSize,
+    val focalLengthsMm: List<Float>,
+    val hardwareLevel: String,
+)
+
+data class ConcurrentPair(
+    val backId: String,
+    val frontId: String,
+    val backMaxJpeg: ImageSize,
+    val frontMaxJpeg: ImageSize,
+)
+
+data class CameraCapabilities(
+    val hasBack: Boolean,
+    val hasFront: Boolean,
+    val concurrentPair: ConcurrentPair?,
+    val supportsRealtimeEffect: Boolean,
+    val supportsUltraHdr: Boolean,
+    val supportsRaw: Boolean,
+    val supportsHeif: Boolean,
+    val cameras: List<CameraSummary>,
+    val probeError: String? = null,
+) {
+    companion object {
+        val EMPTY = CameraCapabilities(
+            hasBack = false,
+            hasFront = false,
+            concurrentPair = null,
+            supportsRealtimeEffect = false,
+            supportsUltraHdr = false,
+            supportsRaw = false,
+            supportsHeif = false,
+            cameras = emptyList(),
+        )
+    }
+}
+
+data class Negotiation(
+    val mode: CaptureMode,
+    val hint: CaptureHint,
+    /** 用户要求双摄但本机做不到时为 true，界面必须说明原因。 */
+    val degradedFromConcurrent: Boolean,
+)
+
+data class Shot(val jpeg: ByteArray, val size: ImageSize, val role: LensRole)
+
+data class RawCapturePair(
+    val primary: Shot,
+    val secondary: Shot?,
+    val capturedAtMillis: Long,
+) {
+    val primaryIsBack: Boolean get() = primary.role == LensRole.BACK
+}

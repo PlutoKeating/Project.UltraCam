@@ -260,10 +260,15 @@ def main() -> int:
     classpath = ":".join(resolver.jars)
     root = root_dir
     sources = []
-    for base, _, files in os.walk(os.path.join(root, "app/src/main/java")):
-        for name in files:
-            if name.endswith(".kt"):
-                sources.append(os.path.join(base, name))
+    source_roots = [
+        os.path.join(root, "app/src/main/java"),
+        os.path.join(root, "core/model/src/main/java"),
+    ]
+    for source_root in source_roots:
+        for base, _, files in os.walk(source_root):
+            for name in files:
+                if name.endswith(".kt"):
+                    sources.append(os.path.join(base, name))
     sources.sort()
 
     r_stub = subprocess.run(

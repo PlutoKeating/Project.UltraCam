@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraState
 import androidx.lifecycle.Observer
+import com.ultracam.app.core.model.DegradeReason
 
 /**
  * 会话看门狗：监听 CameraX 的相机状态，把「设备级失败」翻译成降级原因。

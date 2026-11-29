@@ -23,8 +23,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.ultracam.app.R
 import com.ultracam.app.core.camera.CameraCapabilityProbe
-import com.ultracam.app.core.camera.CameraCapabilities
-import com.ultracam.app.core.camera.CameraSummary
+import com.ultracam.app.core.model.CameraCapabilities
+import com.ultracam.app.core.model.CameraSummary
 import com.ultracam.app.ui.components.Hairline
 import com.ultracam.app.ui.components.Index
 import com.ultracam.app.ui.components.ScreenHeader

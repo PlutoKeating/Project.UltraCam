@@ -2,22 +2,10 @@ package com.ultracam.app.core.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.ultracam.app.core.model.SettingsSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-
-/** 一次读取的设置快照，界面只消费不可变快照。 */
-data class SettingsSnapshot(
-    val dualCaptureEnabled: Boolean = true,
-    val mirrorFront: Boolean = true,
-    val gridEnabled: Boolean = false,
-    val watermarkEnabled: Boolean = false,
-    val watermarkText: String = "UltraCam",
-    val exportHeif: Boolean = false,
-    val ultraHdrPreferred: Boolean = false,
-    val keepOriginals: Boolean = true,
-    val flashMode: String = "OFF",
-)
 
 /** SharedPreferences 包装：写入后立即广播新快照，界面不用轮询。 */
 class AppSettings(context: Context) {

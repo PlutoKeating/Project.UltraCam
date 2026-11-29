@@ -4,23 +4,25 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ultracam.app.core.camera.CameraCapabilityProbe
-import com.ultracam.app.core.camera.CameraCapabilities
 import com.ultracam.app.core.camera.CameraController
 import com.ultracam.app.core.camera.CameraPreviewHost
 import com.ultracam.app.core.camera.CaptureFailure
-import com.ultracam.app.core.camera.CaptureHint
-import com.ultracam.app.core.camera.CaptureMode
 import com.ultracam.app.core.camera.CaptureModeNegotiator
-import com.ultracam.app.core.camera.ConcurrentPair
 import com.ultracam.app.core.camera.FlashSetting
-import com.ultracam.app.core.camera.LensRole
-import com.ultracam.app.core.camera.Negotiation
 import com.ultracam.app.core.camera.RawCapturer
-import com.ultracam.app.core.camera.RawCapturePair
 import com.ultracam.app.core.camera.SessionWatchdog
-import com.ultracam.app.core.camera.Shot
+import com.ultracam.app.core.model.CameraCapabilities
+import com.ultracam.app.core.model.CaptureHint
+import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.CompositeLayout
+import com.ultracam.app.core.model.ConcurrentPair
+import com.ultracam.app.core.model.DegradeReason
 import com.ultracam.app.core.model.LayoutPreset
+import com.ultracam.app.core.model.LensRole
+import com.ultracam.app.core.model.Negotiation
+import com.ultracam.app.core.model.RawCapturePair
+import com.ultracam.app.core.model.SettingsSnapshot
+import com.ultracam.app.core.model.Shot
 import com.ultracam.app.core.model.StyleParams
 import com.ultracam.app.core.model.StylePresets
 import com.ultracam.app.core.model.TextureChoice
@@ -31,7 +33,6 @@ import com.ultracam.app.core.storage.AppSettings
 import com.ultracam.app.core.storage.CaptureStorage
 import com.ultracam.app.core.storage.HeifExporter
 import com.ultracam.app.core.storage.MediaStoreGallery
-import com.ultracam.app.core.storage.SettingsSnapshot
 import com.ultracam.app.core.style.StyleRepository
 import com.ultracam.app.core.style.StyleComposer
 import com.ultracam.app.core.style.StyleStripEntries
@@ -215,14 +216,14 @@ class CaptureViewModel(
         )
     }
 
-    private fun onDegrade(reason: com.ultracam.app.core.camera.DegradeReason) {
+    private fun onDegrade(reason: DegradeReason) {
         val capabilities = mutableState.value.capabilities ?: return
         if (!capabilities.hasFront) return
         val note = when (reason) {
-            com.ultracam.app.core.camera.DegradeReason.CAMERA_DEVICE_ERROR -> "相机设备报错，已切换到顺序拍摄"
-            com.ultracam.app.core.camera.DegradeReason.PROVIDER_RESTART -> "相机会话被系统重启，已切换到顺序拍摄"
-            com.ultracam.app.core.camera.DegradeReason.BIND_FAILED -> "相机被占用，已切换到顺序拍摄"
-            com.ultracam.app.core.camera.DegradeReason.FRAME_STALL -> "取景卡住，已切换到顺序拍摄"
+            DegradeReason.CAMERA_DEVICE_ERROR -> "相机设备报错，已切换到顺序拍摄"
+            DegradeReason.PROVIDER_RESTART -> "相机会话被系统重启，已切换到顺序拍摄"
+            DegradeReason.BIND_FAILED -> "相机被占用，已切换到顺序拍摄"
+            DegradeReason.FRAME_STALL -> "取景卡住，已切换到顺序拍摄"
         }
         mutableState.value = mutableState.value.copy(
             mode = CaptureMode.SEQUENTIAL,

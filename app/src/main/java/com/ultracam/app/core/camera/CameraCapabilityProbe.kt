@@ -11,6 +11,9 @@ import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
+import com.ultracam.app.core.model.CameraCapabilities
+import com.ultracam.app.core.model.CameraSummary
+import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.ImageSize
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers

@@ -1,5 +1,9 @@
 package com.ultracam.app.core.camera
 
+import com.ultracam.app.core.model.CameraCapabilities
+import com.ultracam.app.core.model.CaptureHint
+import com.ultracam.app.core.model.CaptureMode
+import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.ImageSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

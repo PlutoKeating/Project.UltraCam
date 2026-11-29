@@ -1,72 +1,10 @@
 package com.ultracam.app.core.camera
 
-import com.ultracam.app.core.model.ImageSize
-
-/** 一次取景实际使用的模式。 */
-enum class CaptureMode {
-    /** 前后摄同时出流，一次快门得到两张原图。 */
-    CONCURRENT,
-
-    /** 顺序拍摄：先拍主画面，引导用户翻转手机后再拍副画面。 */
-    SEQUENTIAL,
-
-    /** 只有后置可用（无前置或前置被占用）。 */
-    SINGLE_BACK,
-}
-
-enum class LensRole { BACK, FRONT }
-
-enum class DegradeReason { CAMERA_DEVICE_ERROR, PROVIDER_RESTART, FRAME_STALL, BIND_FAILED }
-
-/** 取景框下沿那行状态文案的语义，界面据此选择具体措辞。 */
-enum class CaptureHint { DUAL_READY, SEQUENTIAL, SINGLE_ONLY, NO_CAMERA }
-
-data class CameraSummary(
-    val cameraId: String,
-    val lensFacing: String,
-    val maxJpegSize: ImageSize,
-    val focalLengthsMm: List<Float>,
-    val hardwareLevel: String,
-)
-
-data class ConcurrentPair(
-    val backId: String,
-    val frontId: String,
-    val backMaxJpeg: ImageSize,
-    val frontMaxJpeg: ImageSize,
-)
-
-data class CameraCapabilities(
-    val hasBack: Boolean,
-    val hasFront: Boolean,
-    val concurrentPair: ConcurrentPair?,
-    val supportsRealtimeEffect: Boolean,
-    val supportsUltraHdr: Boolean,
-    val supportsRaw: Boolean,
-    val supportsHeif: Boolean,
-    val cameras: List<CameraSummary>,
-    val probeError: String? = null,
-) {
-    companion object {
-        val EMPTY = CameraCapabilities(
-            hasBack = false,
-            hasFront = false,
-            concurrentPair = null,
-            supportsRealtimeEffect = false,
-            supportsUltraHdr = false,
-            supportsRaw = false,
-            supportsHeif = false,
-            cameras = emptyList(),
-        )
-    }
-}
-
-data class Negotiation(
-    val mode: CaptureMode,
-    val hint: CaptureHint,
-    /** 用户要求双摄但本机做不到时为 true，界面必须说明原因。 */
-    val degradedFromConcurrent: Boolean,
-)
+import com.ultracam.app.core.model.CameraCapabilities
+import com.ultracam.app.core.model.CaptureHint
+import com.ultracam.app.core.model.CaptureMode
+import com.ultracam.app.core.model.ConcurrentPair
+import com.ultracam.app.core.model.Negotiation
 
 /**
  * 降级阶梯的唯一裁决点：
