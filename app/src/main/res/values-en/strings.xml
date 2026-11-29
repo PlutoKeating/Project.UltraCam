@@ -35,6 +35,17 @@
     <string name="permission_settings_hint">Access was denied and the system will not ask again. Turn it on in settings.</string>
     <string name="permission_note">Photos and originals stay on this device. Nothing is uploaded.</string>
 
+    <!-- Manual -->
+    <string name="manual_title">Manual</string>
+    <string name="manual_auto">Auto</string>
+    <string name="manual_on">Manual</string>
+    <string name="manual_unsupported">This device does not expose manual exposure ranges</string>
+    <string name="manual_hint">Manual turns AE and AF off: ISO and shutter drive the exposure.</string>
+    <string name="manual_iso">ISO</string>
+    <string name="manual_shutter">Shutter</string>
+    <string name="manual_focus">Focus</string>
+    <string name="manual_focus_infinity">Infinity</string>
+
     <!-- Capabilities -->
     <string name="capability_title">Device capability report</string>
     <string name="capability_probing">Probing cameras</string>
@@ -67,7 +78,12 @@
     <string name="settings_title">Settings</string>
     <string name="settings_section_capture">Capture</string>
     <string name="settings_section_export">Export</string>
+    <string name="settings_section_styles">Style assets</string>
     <string name="settings_section_device">Device</string>
+    <string name="settings_lut_import">Import a .cube style</string>
+    <string name="settings_lut_import_desc">A 33³ or 65³ 3D LUT; imported LUTs appear at the end of the style strip</string>
+    <string name="settings_lut_importing">Parsing</string>
+    <string name="settings_lut_remove">Remove</string>
     <string name="settings_dual">Front and back together</string>
     <string name="settings_dual_desc">Turn off to use the back camera alone: simplest and most stable</string>
     <string name="settings_mirror">Mirror the front camera</string>

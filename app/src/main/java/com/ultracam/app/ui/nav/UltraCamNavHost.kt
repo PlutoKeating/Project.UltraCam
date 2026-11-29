@@ -23,7 +23,9 @@ import com.ultracam.app.feature.gallery.DetailScreen
 import com.ultracam.app.feature.gallery.DetailViewModel
 import com.ultracam.app.feature.gallery.GalleryScreen
 import com.ultracam.app.feature.gallery.GalleryViewModel
+import com.ultracam.app.feature.settings.LutViewModel
 import com.ultracam.app.feature.settings.SettingsScreen
+import com.ultracam.app.core.storage.FileStyleRepository
 
 object Routes {
     const val CAPTURE = "capture"
@@ -118,9 +120,23 @@ fun UltraCamNavHost(graph: AppGraph) {
 
         composable(Routes.SETTINGS) {
             val settings by graph.settings.snapshot.collectAsStateWithLifecycle()
+            val lutViewModel: LutViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        LutViewModel(
+                            context.applicationContext,
+                            graph.styleRepository as FileStyleRepository,
+                        )
+                    }
+                },
+            )
+            val lutState by lutViewModel.state.collectAsStateWithLifecycle()
             SettingsScreen(
                 settings = settings,
+                lutState = lutState,
                 onChange = { transform -> graph.settings.update(transform) },
+                onImportLut = lutViewModel::import,
+                onDeleteLut = lutViewModel::delete,
                 onBack = { navController.popBackStack() },
                 onOpenCapabilities = { navController.navigate(Routes.CAPABILITIES) },
             )

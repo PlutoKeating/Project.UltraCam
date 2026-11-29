@@ -15,7 +15,6 @@ data class SettingsSnapshot(
     val watermarkText: String = "UltraCam",
     val exportHeif: Boolean = false,
     val ultraHdrPreferred: Boolean = false,
-    val rawEnabled: Boolean = false,
     val keepOriginals: Boolean = true,
     val flashMode: String = "OFF",
 )
@@ -48,7 +47,6 @@ class AppSettings(context: Context) {
             .putString(KEY_WATERMARK_TEXT, next.watermarkText)
             .putBoolean(KEY_HEIF, next.exportHeif)
             .putBoolean(KEY_ULTRA_HDR, next.ultraHdrPreferred)
-            .putBoolean(KEY_RAW, next.rawEnabled)
             .putBoolean(KEY_KEEP_ORIGINALS, next.keepOriginals)
             .putString(KEY_FLASH, next.flashMode)
             .apply()
@@ -63,7 +61,6 @@ class AppSettings(context: Context) {
         watermarkText = preferences.getString(KEY_WATERMARK_TEXT, "UltraCam") ?: "UltraCam",
         exportHeif = preferences.getBoolean(KEY_HEIF, false),
         ultraHdrPreferred = preferences.getBoolean(KEY_ULTRA_HDR, false),
-        rawEnabled = preferences.getBoolean(KEY_RAW, false),
         keepOriginals = preferences.getBoolean(KEY_KEEP_ORIGINALS, true),
         flashMode = preferences.getString(KEY_FLASH, "OFF") ?: "OFF",
     )
@@ -76,7 +73,6 @@ class AppSettings(context: Context) {
         private const val KEY_WATERMARK_TEXT = "watermark_text"
         private const val KEY_HEIF = "export_heif"
         private const val KEY_ULTRA_HDR = "ultra_hdr"
-        private const val KEY_RAW = "raw_capture"
         private const val KEY_KEEP_ORIGINALS = "keep_originals"
         private const val KEY_FLASH = "flash_mode"
     }

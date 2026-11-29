@@ -10,7 +10,7 @@
 | 层 | 手段 | 覆盖内容 |
 |---|---|---|
 | A 构建配置 | Gradle 9.9.3 + AGP 9.5.3 真实执行 `projects` / `dependencies` | 构建脚本语法、插件组合、版本目录、全部依赖解析 |
-| B 类型检查 | kotlinc 2.4.21 + Compose 编译器插件 + 真实依赖类库 + Android API 37 类库 | 全部 46 个源文件的类型正确性、API 签名、资源引用 |
+| B 类型检查 | kotlinc 2.4.21 + Compose 编译器插件 + 真实依赖类库 + Android API 37 类库 | 全部 49 个源文件的类型正确性、API 签名、资源引用 |
 | C 单元测试 | JUnit 4 + 纯 JVM 源文件 | 几何、曲线、矩阵、LUT、合成、sidecar、降级裁决 |
 
 ## 2. 结果
@@ -19,14 +19,14 @@
 |---|---|---|
 | 工程可配置 | `gradle projects` | 通过，输出 `Project 'Project.UltraCam'` + `:app` |
 | 依赖可解析 | `gradle :app:dependencies --configuration debugCompileClasspath` | 通过，`FAILED` 计数 0 |
-| 全量类型检查 | `python3 tools/typecheck.py` | **0 error**，编译 46 个源文件 |
+| 全量类型检查 | `python3 tools/typecheck.py` | **0 error**，编译 49 个源文件 |
 | 单元测试 | `bash tools/jvm_tests.sh` | **55 项全通过** |
 | 资源引用 | 由 `tools/gen_rstub.py` 从 `res/` 生成 R 桩后编译 | 通过；代码引用不存在的资源会直接编译失败 |
 | 清单与 XML | `aapt` 不在本机，改用 `xml.etree` 全量解析 | 全部 `res/**/*.xml` 与 `AndroidManifest.xml` 格式合法 |
 
 依赖解析到的关键版本（与 `gradle/libs.versions.toml` 一致）：CameraX 1.7.0（core / camera2 / lifecycle / view / video / effects）、Compose BOM 2026.11.01 → compose-ui 1.13.0、Material3 1.5.0、activity-compose 1.13.0、navigation-compose 2.10.2、lifecycle 2.11.1、coroutines 1.11.0、exifinterface 1.4.2。
 
-代码规模：46 个源文件 / 7078 行 Kotlin；8 个测试文件；86 个资源（74 条字符串、5 个字体、2 个 mipmap、1 个 drawable、2 个 xml、1 个 style、1 个 color）。
+代码规模：49 个源文件 / 7588 行 Kotlin；8 个测试文件 / 788 行；100 个资源（88 条字符串、5 个字体、2 个 mipmap、1 个 drawable、2 个 xml、1 个 style、1 个 color）。
 
 ## 3. 验证中抓到的真实问题
 

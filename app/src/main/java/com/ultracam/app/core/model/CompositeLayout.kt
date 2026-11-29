@@ -36,8 +36,6 @@ data class CompositeLayout(
         blendOpacity = blendOpacity.coerceIn(0f, 1f),
     )
 
-    fun withPreset(preset: LayoutPreset): CompositeLayout = copy(preset = preset)
-
     companion object {
         val DEFAULT = CompositeLayout()
 

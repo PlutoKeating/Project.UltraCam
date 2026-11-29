@@ -41,6 +41,7 @@ import com.ultracam.app.core.render.JpegIo
 import com.ultracam.app.core.storage.CaptureStorage
 import com.ultracam.app.core.storage.MediaStoreGallery
 import com.ultracam.app.core.style.StyleRepository
+import com.ultracam.app.core.style.StyleStripEntries
 import com.ultracam.app.ui.components.CircleButton
 import com.ultracam.app.ui.components.Glyph
 import com.ultracam.app.ui.components.GlyphIcon
@@ -70,6 +71,8 @@ data class DetailUiState(
     val error: String? = null,
     val removed: Boolean = false,
     val shareUri: Uri? = null,
+    val styleEntries: List<com.ultracam.app.core.model.StylePreset> = StylePresets.ALL,
+    val selectedEntryId: String = StylePresets.NATURAL_ID,
 )
 
 /**
@@ -118,12 +121,19 @@ class DetailViewModel(
                 canReEdit = originals != null,
                 error = if (originals == null) "这张照片没有留下原图，只能查看不能重改" else null,
                 shareUri = uri,
+                styleEntries = StyleStripEntries.build(styleRepository),
+                selectedEntryId = StyleStripEntries.entryIdOf(style),
             )
         }
     }
 
-    fun setPreset(presetId: String) {
-        update(style = mutableState.value.style.copy(presetId = presetId))
+    fun setPreset(entryId: String) {
+        val style = StyleStripEntries.paramsFor(entryId, mutableState.value.style)
+        update(
+            style = style,
+            selectedEntryId = entryId,
+            styleEntries = StyleStripEntries.build(styleRepository),
+        )
     }
 
     fun setIntensity(value: Float) {
@@ -138,10 +148,21 @@ class DetailViewModel(
         update(layout = mutableState.value.layout.copy(primaryIsBack = !mutableState.value.layout.primaryIsBack))
     }
 
-    private fun update(style: StyleParams? = null, layout: CompositeLayout? = null) {
+    private fun update(
+        style: StyleParams? = null,
+        layout: CompositeLayout? = null,
+        selectedEntryId: String? = null,
+        styleEntries: List<com.ultracam.app.core.model.StylePreset>? = null,
+    ) {
         val nextStyle = (style ?: mutableState.value.style).sanitized()
         val nextLayout = layout ?: mutableState.value.layout
-        mutableState.value = mutableState.value.copy(style = nextStyle, layout = nextLayout, error = null)
+        mutableState.value = mutableState.value.copy(
+            style = nextStyle,
+            layout = nextLayout,
+            error = null,
+            selectedEntryId = selectedEntryId ?: StyleStripEntries.entryIdOf(nextStyle),
+            styleEntries = styleEntries ?: mutableState.value.styleEntries,
+        )
         val originals = originals ?: return
         previewJob?.cancel()
         previewJob = viewModelScope.launch {
@@ -294,8 +315,8 @@ fun DetailScreen(
 
         Hairline()
         StyleStrip(
-            presets = StylePresets.ALL,
-            selectedId = state.style.presetId,
+            presets = state.styleEntries,
+            selectedId = state.selectedEntryId,
             chinese = true,
             onSelect = { viewModel.setPreset(it.id) },
             modifier = Modifier.padding(vertical = Qz.Space.xs),

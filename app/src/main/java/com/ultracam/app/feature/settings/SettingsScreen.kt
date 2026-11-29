@@ -30,10 +30,16 @@ import com.ultracam.app.ui.theme.UltraCamTypography
 @Composable
 fun SettingsScreen(
     settings: SettingsSnapshot,
+    lutState: LutUiState,
     onChange: ((SettingsSnapshot) -> SettingsSnapshot) -> Unit,
+    onImportLut: (android.net.Uri) -> Unit,
+    onDeleteLut: (String) -> Unit,
     onBack: () -> Unit,
     onOpenCapabilities: () -> Unit,
 ) {
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) onImportLut(uri) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -97,6 +103,65 @@ fun SettingsScreen(
                 onCheckedChange = { enabled -> onChange { it.copy(ultraHdrPreferred = enabled) } },
             )
             Hairline()
+
+            Spacer(Modifier.height(Qz.Space.xl))
+            SectionTitle(stringResource(R.string.settings_section_styles))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !lutState.importing) { picker.launch(arrayOf("*/*")) }
+                    .padding(vertical = Qz.Space.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (lutState.importing) {
+                            stringResource(R.string.settings_lut_importing)
+                        } else {
+                            stringResource(R.string.settings_lut_import)
+                        },
+                        color = Qz.Ink,
+                        style = UltraCamTypography.bodyLarge,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_lut_import_desc),
+                        color = Qz.InkQuiet,
+                        style = UltraCamTypography.bodyMedium,
+                        modifier = Modifier.padding(top = Qz.Space.xxs),
+                    )
+                }
+                Mono(text = "→", color = Qz.InkQuiet, size = Qz.TypeScale.monoLarge)
+            }
+            Hairline()
+            for (entry in lutState.entries) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = Qz.Space.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = entry.displayName, color = Qz.InkSoft, style = UltraCamTypography.bodyMedium)
+                        Mono(text = "LUT ${entry.size}³", color = Qz.InkQuiet)
+                    }
+                    Mono(
+                        text = stringResource(R.string.settings_lut_remove),
+                        color = Qz.Amber,
+                        modifier = Modifier.clickable { onDeleteLut(entry.id) },
+                    )
+                }
+                Hairline()
+            }
+            if (lutState.message != null) {
+                Mono(text = lutState.message, color = Qz.Ice, modifier = Modifier.padding(top = Qz.Space.xs))
+            }
+            if (lutState.error != null) {
+                Text(
+                    text = lutState.error,
+                    color = Qz.Amber,
+                    style = UltraCamTypography.bodyMedium,
+                )
+            }
 
             Spacer(Modifier.height(Qz.Space.xl))
             SectionTitle(stringResource(R.string.settings_section_device))

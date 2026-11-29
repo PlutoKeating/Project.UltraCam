@@ -103,6 +103,14 @@ class SessionWatchdog { fun watch(camera: Camera, onDegrade: (DegradeReason) -> 
 enum class DegradeReason { CAMERA_DEVICE_ERROR, PROVIDER_RESTART, FRAME_STALL, BIND_FAILED }
 
 class RawCapturer { suspend fun captureDng(): ByteArray }   // Camera2Interop 抓 TotalCaptureResult → DngCreator
+
+data class ManualRanges(isoMin, isoMax, shutterMinNanos, shutterMaxNanos, focusMaxDiopters, supported)
+data class ManualSettings(enabled, iso, shutterNanos, focusDiopters)
+
+class ManualController(context) {
+    fun ranges(camera: Camera?): ManualRanges?                 // 从 CameraCharacteristics 读范围
+    suspend fun apply(camera: Camera?, settings: ManualSettings)  // AE/AF 关闭，写 ISO/曝光/焦距
+}
 ```
 
 ---
@@ -204,6 +212,11 @@ class MediaStoreGallery(context) {
 
 class AppSettings(context) { val snapshot: StateFlow<SettingsSnapshot>; fun update(transform) }
 class FileStyleRepository(context) : StyleRepository
+object StyleStripEntries {                                   // 风格条 = 10 款内置 + 导入的 .cube
+    fun build(repository: StyleRepository): List<StylePreset>
+    fun paramsFor(entryId: String, current: StyleParams): StyleParams
+    fun entryIdOf(params: StyleParams): String
+}
 class HeifExporter(context) { suspend fun export(bitmap: Bitmap): Uri }   // HEVC + MediaMuxer(HEIF)
 ```
 

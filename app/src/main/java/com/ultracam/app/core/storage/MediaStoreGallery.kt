@@ -163,11 +163,6 @@ class MediaStoreGallery(private val context: Context) {
         }
     }
 
-    suspend fun sidecarOf(uri: Uri): CaptureSidecar? {
-        val captureId = captureIdOf(uri) ?: return null
-        return CaptureStorage(context).loadSidecar(captureId)
-    }
-
     private fun writeExif(uri: Uri, captureId: String) {
         try {
             resolver.openFileDescriptor(uri, "rw")?.use { descriptor ->

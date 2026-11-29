@@ -21,9 +21,6 @@ class StyleLook(
     val lut: CubeLut?,
     val lutStrength: Float,
 ) {
-    companion object {
-        val NEUTRAL: StyleLook = StyleComposer.compose(StyleParams.NEUTRAL, null)
-    }
 }
 
 object StyleComposer {

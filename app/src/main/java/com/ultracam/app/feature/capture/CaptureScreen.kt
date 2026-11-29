@@ -50,7 +50,6 @@ import com.ultracam.app.core.camera.PreviewSlot
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.PipCorner
-import com.ultracam.app.core.model.StylePresets
 import com.ultracam.app.core.render.PreviewGrade
 import com.ultracam.app.core.style.StyleComposer
 import com.ultracam.app.core.style.StyleLook
@@ -63,6 +62,7 @@ import com.ultracam.app.ui.components.Led
 import com.ultracam.app.ui.components.Mono
 import com.ultracam.app.ui.components.SegmentedRow
 import com.ultracam.app.ui.components.ShutterButton
+import com.ultracam.app.ui.components.SliderRow
 import com.ultracam.app.ui.components.StyleStrip
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
@@ -132,6 +132,11 @@ fun CaptureRoute(
         onOpenCapabilities = onOpenCapabilities,
         onDismissError = viewModel::clearError,
         onDismissNote = viewModel::clearDegradeNote,
+        onToggleManual = viewModel::toggleManual,
+        onManualEnabled = viewModel::setManualEnabled,
+        onManualIso = viewModel::setIsoPosition,
+        onManualShutter = viewModel::setShutterPosition,
+        onManualFocus = viewModel::setFocusPosition,
     )
 }
 
@@ -154,6 +159,11 @@ private fun CaptureContent(
     onOpenCapabilities: () -> Unit,
     onDismissError: () -> Unit,
     onDismissNote: () -> Unit,
+    onToggleManual: () -> Unit,
+    onManualEnabled: (Boolean) -> Unit,
+    onManualIso: (Float) -> Unit,
+    onManualShutter: (Float) -> Unit,
+    onManualFocus: (Float) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -166,6 +176,7 @@ private fun CaptureContent(
             onOpenGallery = onOpenGallery,
             onOpenSettings = onOpenSettings,
             onOpenCapabilities = onOpenCapabilities,
+            onToggleManual = onToggleManual,
         )
 
         Box(modifier = Modifier.weight(1f)) {
@@ -191,10 +202,19 @@ private fun CaptureContent(
         }
 
         StatusLine(state = state, onDismissError = onDismissError, onDismissNote = onDismissNote)
+        if (state.manualOpen) {
+            ManualPanel(
+                state = state,
+                onEnabled = onManualEnabled,
+                onIso = onManualIso,
+                onShutter = onManualShutter,
+                onFocus = onManualFocus,
+            )
+        }
         Hairline()
         StyleStrip(
-            presets = StylePresets.ALL,
-            selectedId = state.style.presetId,
+            presets = state.styleEntries,
+            selectedId = state.selectedEntryId,
             chinese = true,
             onSelect = onPreset,
             thumbnails = state.thumbnails,
@@ -218,6 +238,7 @@ private fun CaptureTopBar(
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenCapabilities: () -> Unit,
+    onToggleManual: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -254,6 +275,14 @@ private fun CaptureTopBar(
             )
         }
         Spacer(Modifier.weight(1f))
+        Mono(
+            text = "M",
+            color = if (state.manual.enabled) Qz.Amber else Qz.InkSecondary,
+            size = Qz.TypeScale.monoLarge,
+            modifier = Modifier
+                .size(38.dp)
+                .pointerInput(Unit) { detectTapGestures { onToggleManual() } },
+        )
         CircleButton(onClick = onFlash, size = 38) {
             GlyphIcon(Glyph.FLASH, color = if (state.flash == FlashSetting.OFF) Qz.InkSupport else Qz.Ice)
         }
@@ -339,6 +368,92 @@ private fun hintText(hint: CaptureHint): String = stringResource(
         CaptureHint.NO_CAMERA -> R.string.hint_no_camera
     },
 )
+
+@Composable
+private fun ManualPanel(
+    state: CaptureUiState,
+    onEnabled: (Boolean) -> Unit,
+    onIso: (Float) -> Unit,
+    onShutter: (Float) -> Unit,
+    onFocus: (Float) -> Unit,
+) {
+    val ranges = state.manualRanges
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Qz.Well)
+            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.sm),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Mono(
+                text = stringResource(R.string.manual_title),
+                color = if (state.manual.enabled) Qz.Amber else Qz.InkSecondary,
+                size = Qz.TypeScale.monoLarge,
+            )
+            Spacer(Modifier.weight(1f))
+            SegmentedRow(
+                options = listOf(stringResource(R.string.manual_auto), stringResource(R.string.manual_on)),
+                selectedIndex = if (state.manual.enabled) 1 else 0,
+                onSelect = { index -> onEnabled(index == 1) },
+            )
+        }
+        if (ranges == null || !ranges.supported) {
+            Text(
+                text = stringResource(R.string.manual_unsupported),
+                color = Qz.InkQuiet,
+                style = UltraCamTypography.bodyMedium,
+                modifier = Modifier.padding(top = Qz.Space.xs),
+            )
+            return@Column
+        }
+        if (!state.manual.enabled) {
+            Text(
+                text = stringResource(R.string.manual_hint),
+                color = Qz.InkQuiet,
+                style = UltraCamTypography.bodyMedium,
+                modifier = Modifier.padding(top = Qz.Space.xs),
+            )
+            return@Column
+        }
+        val isoPosition = if (ranges.isoMax > ranges.isoMin) {
+            (state.manual.iso - ranges.isoMin).toFloat() / (ranges.isoMax - ranges.isoMin)
+        } else {
+            0f
+        }
+        SliderRow(
+            label = stringResource(R.string.manual_iso),
+            value = isoPosition,
+            formatted = state.manual.iso.toString(),
+            onValueChange = onIso,
+        )
+        SliderRow(
+            label = stringResource(R.string.manual_shutter),
+            value = com.ultracam.app.core.camera.ManualController.positionForShutter(
+                state.manual.shutterNanos,
+                ranges,
+            ),
+            formatted = com.ultracam.app.core.camera.ManualController.formatShutter(
+                state.manual.shutterNanos,
+            ),
+            onValueChange = onShutter,
+        )
+        if (ranges.focusMaxDiopters > 0f) {
+            SliderRow(
+                label = stringResource(R.string.manual_focus),
+                value = 1f - (state.manual.focusDiopters / ranges.focusMaxDiopters).coerceIn(0f, 1f),
+                formatted = if (state.manual.focusDiopters <= 0.01f) {
+                    stringResource(R.string.manual_focus_infinity)
+                } else {
+                    "%.2f".format(state.manual.focusDiopters)
+                },
+                onValueChange = onFocus,
+            )
+        }
+    }
+}
 
 @Composable
 private fun LayoutRow(

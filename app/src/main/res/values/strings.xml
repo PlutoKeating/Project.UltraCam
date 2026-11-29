@@ -37,6 +37,16 @@
     <string name="permission_settings_hint">权限已被拒绝。系统不再弹窗，只能到设置里手动打开。</string>
     <string name="permission_note">照片与原图只写在本机，不会上传。</string>
 
+    <string name="manual_title">手动参数</string>
+    <string name="manual_auto">自动</string>
+    <string name="manual_on">手动</string>
+    <string name="manual_unsupported">本机没有开放手动曝光范围</string>
+    <string name="manual_hint">切到手动后 AE/AF 关闭，由下面的 ISO 与快门决定曝光。</string>
+    <string name="manual_iso">ISO</string>
+    <string name="manual_shutter">快门</string>
+    <string name="manual_focus">对焦</string>
+    <string name="manual_focus_infinity">无限远</string>
+
     <!-- 设备报告 -->
     <string name="capability_title">设备能力报告</string>
     <string name="capability_probing">正在探测相机能力</string>
@@ -69,7 +79,12 @@
     <string name="settings_title">设置</string>
     <string name="settings_section_capture">拍摄</string>
     <string name="settings_section_export">导出</string>
+    <string name="settings_section_styles">风格资产</string>
     <string name="settings_section_device">设备</string>
+    <string name="settings_lut_import">导入 .cube 风格</string>
+    <string name="settings_lut_import_desc">33³ 或 65³ 的三维 LUT，导入后出现在风格条末尾</string>
+    <string name="settings_lut_importing">正在解析</string>
+    <string name="settings_lut_remove">移除</string>
     <string name="settings_dual">前后同拍</string>
     <string name="settings_dual_desc">关闭后只用后置单摄，最省电也最稳</string>
     <string name="settings_mirror">前置镜像</string>

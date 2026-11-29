@@ -87,6 +87,7 @@ class CameraController(
 ) {
 
     private val mainExecutor: Executor = ContextCompat.getMainExecutor(context)
+    private val manualController = ManualController(context)
 
     private var provider: ProcessCameraProvider? = null
     private var concurrentCamera: ConcurrentCamera? = null
@@ -490,6 +491,12 @@ class CameraController(
     }
 
     // ---------------------------------------------------------------- 交互
+
+    fun manualRanges(): ManualRanges? = manualController.ranges(activeCamera)
+
+    suspend fun applyManual(settings: ManualSettings) {
+        manualController.apply(activeCamera, settings)
+    }
 
     fun setTorch(enabled: Boolean) {
         activeCamera?.cameraControl?.enableTorch(enabled)

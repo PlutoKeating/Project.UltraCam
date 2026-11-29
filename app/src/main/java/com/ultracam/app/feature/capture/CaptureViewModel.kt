@@ -34,6 +34,7 @@ import com.ultracam.app.core.storage.MediaStoreGallery
 import com.ultracam.app.core.storage.SettingsSnapshot
 import com.ultracam.app.core.style.StyleRepository
 import com.ultracam.app.core.style.StyleComposer
+import com.ultracam.app.core.style.StyleStripEntries
 import com.ultracam.app.core.style.StyleLook
 import com.ultracam.app.core.style.StyleRasterizer
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +66,11 @@ data class CaptureUiState(
     val error: String? = null,
     val thumbnails: Map<String, Bitmap> = emptyMap(),
     val settings: SettingsSnapshot = SettingsSnapshot(),
+    val styleEntries: List<com.ultracam.app.core.model.StylePreset> = StylePresets.ALL,
+    val selectedEntryId: String = StylePresets.NATURAL_ID,
+    val manualOpen: Boolean = false,
+    val manualRanges: com.ultracam.app.core.camera.ManualRanges? = null,
+    val manual: com.ultracam.app.core.camera.ManualSettings = com.ultracam.app.core.camera.ManualSettings.AUTO,
 ) {
     val dualActive: Boolean get() = mode == CaptureMode.CONCURRENT
     val canShoot: Boolean get() = !busy && hint != CaptureHint.NO_CAMERA
@@ -232,9 +238,13 @@ class CaptureViewModel(
         refreshThumbnails()
     }
 
-    fun setPreset(presetId: String) {
-        val style = mutableState.value.style.copy(presetId = presetId)
-        mutableState.value = mutableState.value.copy(style = style)
+    fun setPreset(entryId: String) {
+        val style = StyleStripEntries.paramsFor(entryId, mutableState.value.style)
+        mutableState.value = mutableState.value.copy(
+            style = style,
+            selectedEntryId = entryId,
+            styleEntries = StyleStripEntries.build(styleRepository),
+        )
         refreshThumbnails()
     }
 
@@ -249,7 +259,11 @@ class CaptureViewModel(
     fun setWarmth(value: Float) = updateStyle { it.copy(warmth = value) }
 
     private fun updateStyle(transform: (StyleParams) -> StyleParams) {
-        mutableState.value = mutableState.value.copy(style = transform(mutableState.value.style).sanitized())
+        val style = transform(mutableState.value.style).sanitized()
+        mutableState.value = mutableState.value.copy(
+            style = style,
+            selectedEntryId = StyleStripEntries.entryIdOf(style),
+        )
         refreshThumbnails()
     }
 
@@ -534,13 +548,63 @@ class CaptureViewModel(
         }
     }
 
+    // ------------------------------------------------------------------ 手动参数
+
+    fun toggleManual() {
+        val open = !mutableState.value.manualOpen
+        val ranges = if (open) controller.manualRanges() else mutableState.value.manualRanges
+        mutableState.value = mutableState.value.copy(manualOpen = open, manualRanges = ranges)
+    }
+
+    fun setManualEnabled(enabled: Boolean) {
+        val ranges = mutableState.value.manualRanges
+        val current = mutableState.value.manual
+        val next = if (enabled && ranges != null) {
+            current.copy(
+                enabled = true,
+                iso = if (current.iso == 0) (ranges.isoMin + ranges.isoMax) / 2 else current.iso,
+                shutterNanos = if (current.shutterNanos == 0L) {
+                    com.ultracam.app.core.camera.ManualController.shutterFor(0.35f, ranges)
+                } else {
+                    current.shutterNanos
+                },
+            )
+        } else {
+            current.copy(enabled = false)
+        }
+        applyManual(next)
+    }
+
+    fun setIsoPosition(position: Float) {
+        val ranges = mutableState.value.manualRanges ?: return
+        val iso = (ranges.isoMin + (ranges.isoMax - ranges.isoMin) * position.coerceIn(0f, 1f)).toInt()
+        applyManual(mutableState.value.manual.copy(iso = iso))
+    }
+
+    fun setShutterPosition(position: Float) {
+        val ranges = mutableState.value.manualRanges ?: return
+        val nanos = com.ultracam.app.core.camera.ManualController.shutterFor(position, ranges)
+        applyManual(mutableState.value.manual.copy(shutterNanos = nanos))
+    }
+
+    fun setFocusPosition(position: Float) {
+        val ranges = mutableState.value.manualRanges ?: return
+        val diopters = ranges.focusMaxDiopters * (1f - position.coerceIn(0f, 1f))
+        applyManual(mutableState.value.manual.copy(focusDiopters = diopters))
+    }
+
+    private fun applyManual(settings: com.ultracam.app.core.camera.ManualSettings) {
+        mutableState.value = mutableState.value.copy(manual = settings)
+        viewModelScope.launch { controller.applyManual(settings) }
+    }
+
     // ------------------------------------------------------------------ 缩略图
 
     fun refreshThumbnails() {
         val view = host?.previewView(com.ultracam.app.core.camera.PreviewSlot.MAIN) ?: return
         if (thumbnailJob?.isActive == true) return
         val style = mutableState.value.style
-        val lut = styleRepository.lut(style.lutId)
+        val entries = StyleStripEntries.build(styleRepository)
         thumbnailJob = viewModelScope.launch {
             val bitmap = try {
                 view.bitmap
@@ -553,9 +617,13 @@ class CaptureViewModel(
                 val pixels = IntArray(size * size)
                 scaled.getPixels(pixels, 0, size, 0, 0, size, size)
                 scaled.recycle()
-                StylePresets.ALL.associate { preset ->
-                    val look: StyleLook = StyleComposer.compose(style.copy(presetId = preset.id), lut)
-                    preset.id to Bitmap.createBitmap(
+                entries.associate { entry ->
+                    val params = StyleStripEntries.paramsFor(entry.id, style)
+                    val look: StyleLook = StyleComposer.compose(
+                        params,
+                        styleRepository.lut(params.lutId),
+                    )
+                    entry.id to Bitmap.createBitmap(
                         StyleRasterizer.apply(pixels, size, size, look),
                         size,
                         size,
@@ -564,7 +632,11 @@ class CaptureViewModel(
                 }
             }
             mutableState.value.thumbnails.values.forEach { it.recycle() }
-            mutableState.value = mutableState.value.copy(thumbnails = thumbnails)
+            mutableState.value = mutableState.value.copy(
+                thumbnails = thumbnails,
+                styleEntries = entries,
+                selectedEntryId = StyleStripEntries.entryIdOf(style),
+            )
         }
     }
 

@@ -2,7 +2,6 @@ package com.ultracam.app.core.storage
 
 import android.content.Context
 import android.net.Uri
-import com.ultracam.app.core.style.CubeFormatException
 import com.ultracam.app.core.style.CubeLut
 import com.ultracam.app.core.style.CubeParser
 import com.ultracam.app.core.style.CubeSource
@@ -133,12 +132,5 @@ class FileStyleRepository(private val context: Context) : StyleRepository {
     companion object {
         private const val CACHE_SIZE = 4
 
-        fun ensureReadable(text: String): CubeLut = CubeParser.parse(text)
-
-        fun validateExtension(displayName: String) {
-            if (!displayName.lowercase().endsWith(".cube")) {
-                throw CubeFormatException("请选择 .cube 文件")
-            }
-        }
     }
 }
