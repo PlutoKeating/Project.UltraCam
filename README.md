@@ -60,21 +60,25 @@ UltraCam 补的就是这块空白：把**照片级**的前后同框做成可复�
 | 左右分屏 | 前后面平行叙事 |
 | 预设模板 | 杂志框、拍立得、胶片边，适合直接发社交平台 |
 
+## 界面长什么样
+
+![拍摄界面示意](docs/assets/ui.svg)
+
+<sub>取景、风格条、版式开关同屏完成，不需要进二级菜单。</sub>
+
 ## 它是怎么工作的
 
-```mermaid
-flowchart LR
-    A[能力探测] -->|支持并发| B[双摄并发会话]
-    A -->|不支持| C[顺序拍摄<br/>引导翻转]
-    B --> D[前后两路 JPEG]
-    C --> D
-    D --> E[GPU 合成<br/>圆角·描边·阴影]
-    E --> F[风格烘焙<br/>LUT + 曲线 + 颗粒]
-    F --> G[MediaStore]
-    G --> H["原图 + 参数<br/>可再编辑"]
-```
+![一次快门的完整旅程](docs/assets/flow.svg)
+
+<sub>照片走两路采集再合成；视频才使用官方合成模式。</sub>
 
 关键取舍：**照片与视频走两条不同的管线**。照片必须两路拍摄后由应用侧合成——因为 CameraX 的官方合成模式只支持预览和视频，不支持静态拍照。视频才直接使用官方的 `CompositionSettings` 出单条 MP4。
+
+## 架构全景
+
+![UltraCam 架构全景](docs/assets/architecture.svg)
+
+<sub>五个职责边界清晰的阶段，加一条明确的降级阶梯。</sub>
 
 ## 设备兼容性
 
@@ -164,6 +168,8 @@ AOSP 相机逻辑、CameraX 等依赖均为 Apache-2.0，与 AGPL-3.0 兼容。�
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 平台能力边界、社区方案盘点、设备覆盖数据 |
 | [docs/API.md](docs/API.md) | 模块间接口契约 |
 | [AGENTS.md](AGENTS.md) | 项目开发流程规范 |
+
+> 文中图示均为手写 SVG，由 [tools/gen_assets.py](tools/gen_assets.py) 生成；改图后跑一次脚本即可，无需设计工具。
 
 ## 参与
 

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 720" width="1440" height="720" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0A0F1E"/><stop offset="0.6" stop-color="#0C1220"/><stop offset="1" stop-color="#141126"/></linearGradient>
+  <radialGradient id="glowA" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#5AA9FF" stop-opacity="0.20"/><stop offset="1" stop-color="#5AA9FF" stop-opacity="0"/></radialGradient>
+  <radialGradient id="glowB" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#9B7BFF" stop-opacity="0.18"/><stop offset="1" stop-color="#9B7BFF" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1440" height="720" fill="url(#bg)"/>
+<circle cx="220" cy="170" r="280" fill="url(#glowA)"/>
+<circle cx="1260" cy="600" r="260" fill="url(#glowB)"/>
+<text x="80" y="96" font-size="32" fill="#E8EEF9" font-weight="700" letter-spacing="-0.4">一次快门的完整旅程</text>
+<text x="80" y="130" font-size="17" fill="#8FA1BF">照片走两路采集再合成；视频才使用官方合成模式</text>
+<rect x="124.0" y="232" width="176" height="120" rx="20" fill="#111A2C" stroke="#1E2B45" stroke-width="1.2"/>
+<rect x="124.0" y="232" width="176" height="2.5" rx="1.2" fill="#5AA9FF" opacity="0.85"/>
+<text x="212.0" y="288" font-size="19" fill="#E8EEF9" font-weight="700" text-anchor="middle">按下快门</text>
+<text x="212.0" y="316" font-size="14.5" fill="#8FA1BF" text-anchor="middle">一次曝光编组</text>
+<path d="M310.0 292.0 L346.0 292.0" stroke="#5AA9FF" stroke-width="1.6" stroke-linecap="round"/><path d="M346.0 292.0 l-7 -4 l0 8 z" fill="#5AA9FF"/>
+<rect x="356.0" y="232" width="196" height="120" rx="20" fill="#111A2C" stroke="#1E2B45" stroke-width="1.2"/>
+<rect x="356.0" y="232" width="196" height="2.5" rx="1.2" fill="#5AA9FF" opacity="0.85"/>
+<text x="454.0" y="288" font-size="19" fill="#E8EEF9" font-weight="700" text-anchor="middle">能力探测</text>
+<text x="454.0" y="316" font-size="14.5" fill="#8FA1BF" text-anchor="middle">并发 + 分辨率</text>
+<path d="M562.0 292.0 L598.0 292.0" stroke="#5AA9FF" stroke-width="1.6" stroke-linecap="round"/><path d="M598.0 292.0 l-7 -4 l0 8 z" fill="#5AA9FF"/>
+<rect x="608.0" y="232" width="214" height="120" rx="20" fill="#111A2C" stroke="#1E2B45" stroke-width="1.2"/>
+<rect x="608.0" y="232" width="214" height="2.5" rx="1.2" fill="#5AA9FF" opacity="0.85"/>
+<text x="715.0" y="288" font-size="19" fill="#E8EEF9" font-weight="700" text-anchor="middle">双摄并发拍摄</text>
+<text x="715.0" y="316" font-size="14.5" fill="#8FA1BF" text-anchor="middle">两路 ImageCapture</text>
+<path d="M832.0 292.0 L868.0 292.0" stroke="#5AA9FF" stroke-width="1.6" stroke-linecap="round"/><path d="M868.0 292.0 l-7 -4 l0 8 z" fill="#5AA9FF"/>
+<rect x="878.0" y="232" width="186" height="120" rx="20" fill="#111A2C" stroke="#1E2B45" stroke-width="1.2"/>
+<rect x="878.0" y="232" width="186" height="2.5" rx="1.2" fill="#FF8FA3" opacity="0.85"/>
+<text x="971.0" y="288" font-size="19" fill="#E8EEF9" font-weight="700" text-anchor="middle">GPU 合成</text>
+<text x="971.0" y="316" font-size="14.5" fill="#8FA1BF" text-anchor="middle">圆角 · 描边</text>
+<path d="M1074.0 292.0 L1110.0 292.0" stroke="#5AA9FF" stroke-width="1.6" stroke-linecap="round"/><path d="M1110.0 292.0 l-7 -4 l0 8 z" fill="#5AA9FF"/>
+<rect x="1120.0" y="232" width="196" height="120" rx="20" fill="#111A2C" stroke="#1E2B45" stroke-width="1.2"/>
+<rect x="1120.0" y="232" width="196" height="2.5" rx="1.2" fill="#FF8FA3" opacity="0.85"/>
+<text x="1218.0" y="288" font-size="19" fill="#E8EEF9" font-weight="700" text-anchor="middle">写入相册</text>
+<text x="1218.0" y="316" font-size="14.5" fill="#8FA1BF" text-anchor="middle">原图 + sidecar</text>
+<path d="M454.0 356 L454.0 470" stroke="#FF8FA3" stroke-width="1.6" stroke-dasharray="5 6"/>
+<path d="M454.0 470 l-4 -7 l8 0 z" fill="#FF8FA3"/>
+<text x="466.0" y="384" font-size="14" fill="#FF8FA3">不支持</text>
+<rect x="274.0" y="470" width="360" height="104" rx="20" fill="#0E1626" stroke="#FF8FA366" stroke-width="1.2"/>
+<text x="454.0" y="514" font-size="19" fill="#E8EEF9" font-weight="700" text-anchor="middle">顺序拍摄 · 引导翻转</text>
+<text x="454.0" y="542" font-size="14.5" fill="#8FA1BF" text-anchor="middle">两次快门 · 同一合成器</text>
+<path d="M634.0 522.0 L971.0 522.0 L971.0 358" stroke="#FF8FA3" stroke-width="1.6" stroke-dasharray="5 6" fill="none"/>
+<path d="M971.0 356 l-4 7 l8 0 z" fill="#FF8FA3"/>
+<path d="M80 628 L1360 628" stroke="#1E2B45" stroke-width="1"/>
+<circle cx="84" cy="662" r="4" fill="#5AA9FF"/>
+<text x="98" y="667" font-size="15" fill="#5AA9FF" font-weight="700">并发上限</text>
+<text x="172" y="667" font-size="15" fill="#8FA1BF">单张约 2.7MP，由 HAL 决定</text>
+<circle cx="564" cy="662" r="4" fill="#FF8FA3"/>
+<text x="578" y="667" font-size="15" fill="#FF8FA3" font-weight="700">顺序模式</text>
+<text x="652" y="667" font-size="15" fill="#8FA1BF">全画幅，代价是两次快门</text>
+<circle cx="1004" cy="662" r="4" fill="#9B7BFF"/>
+<text x="1018" y="667" font-size="15" fill="#9B7BFF" font-weight="700">失败处理</text>
+<text x="1092" y="667" font-size="15" fill="#8FA1BF">看门狗自动降级并留痕</text>
+</svg>

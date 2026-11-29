@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0A0F1E"/><stop offset="0.6" stop-color="#0C1220"/><stop offset="1" stop-color="#141126"/></linearGradient>
+  <radialGradient id="glowA" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#5AA9FF" stop-opacity="0.20"/><stop offset="1" stop-color="#5AA9FF" stop-opacity="0"/></radialGradient>
+  <radialGradient id="glowB" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#9B7BFF" stop-opacity="0.18"/><stop offset="1" stop-color="#9B7BFF" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1200" height="900" fill="url(#bg)"/>
+<circle cx="230" cy="170" r="300" fill="url(#glowA)"/>
+<circle cx="1010" cy="720" r="280" fill="url(#glowB)"/>
+<text x="84" y="96" font-size="32" fill="#E8EEF9" font-weight="700" letter-spacing="-0.4">拍摄界面示意</text>
+<text x="84" y="130" font-size="17" fill="#8FA1BF">取景、风格、版式一屏完成</text>
+<rect x="444" y="142" width="356" height="716" rx="52" fill="#080D16" stroke="#1E2B45" stroke-width="1.5"/>
+<rect x="452" y="150" width="340" height="700" rx="44" fill="#0A1120" stroke="#26344F" stroke-width="1"/>
+<clipPath id="screen"><rect x="464" y="162" width="316" height="676" rx="34"/></clipPath>
+<g clip-path="url(#screen)">
+<rect x="464" y="162" width="316" height="676" fill="#0B1526"/>
+<path d="M464 462 Q584 352 622.0 412 T780 352 L780 838 L464 838 Z" fill="#132744" opacity="0.85"/>
+<path d="M464 522 Q614 442 780 502 L780 838 L464 838 Z" fill="#0E1B2F" opacity="0.9"/>
+<rect x="622" y="528" width="140" height="104" rx="18" fill="#101A2E" stroke="#FF8FA3" stroke-width="2.2"/>
+<path d="M632 612 Q660 570 692 600 T752 586 L752 622 L632 622 Z" fill="#1B2C48" opacity="0.9"/>
+<circle cx="668" cy="564" r="13" fill="#24344F"/>
+<rect x="480" y="180" width="58" height="26" rx="13" fill="#1A2436" stroke="#2C3B58" stroke-width="1.2"/>
+<text x="509" y="198" font-size="13" fill="#5AA9FF" font-weight="700" text-anchor="middle">双摄</text>
+<rect x="548" y="180" width="46" height="26" rx="13" fill="#1A2436" stroke="#2C3B58" stroke-width="1.2"/>
+<text x="571" y="198" font-size="13" fill="#E8EEF9" text-anchor="middle">1×</text>
+<rect x="604" y="180" width="82" height="26" rx="13" fill="#1A2436" stroke="#2C3B58" stroke-width="1.2"/>
+<text x="645" y="198" font-size="12" fill="#8FA1BF" text-anchor="middle">2.7 MP</text>
+<rect x="464" y="648" width="316" height="190" fill="#070C16" opacity="0.72"/>
+<rect x="492" y="664" width="60" height="30" rx="15" fill="#22304A" stroke="#33456A" stroke-width="1.2"/>
+<text x="522" y="684" font-size="14" fill="#E8EEF9" text-anchor="middle">照片</text>
+<text x="590" y="684" font-size="14" fill="#5D6E8C" text-anchor="middle">视频</text>
+<circle cx="504" cy="732" r="15" fill="#E9C46A" opacity="1"/>
+<circle cx="504" cy="732" r="20" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+<circle cx="548" cy="732" r="15" fill="#E76F51" opacity="0.55"/>
+<circle cx="592" cy="732" r="15" fill="#8AB17D" opacity="0.55"/>
+<circle cx="636" cy="732" r="15" fill="#6D9DC5" opacity="0.55"/>
+<circle cx="680" cy="732" r="15" fill="#B5838D" opacity="0.55"/>
+<circle cx="622.0" cy="796" r="34" fill="none" stroke="#FFFFFF" stroke-width="2.4"/>
+<circle cx="622.0" cy="796" r="26" fill="#FFFFFF" opacity="0.94"/>
+<rect x="706" y="778" width="52" height="34" rx="12" fill="#16233A" stroke="#2C3B58" stroke-width="1.2"/>
+<rect x="718" y="788" width="18" height="14" rx="3" fill="none" stroke="#5AA9FF" stroke-width="1.4"/>
+<rect x="730" y="794" width="12" height="9" rx="2" fill="#5AA9FF" opacity="0.85"/>
+</g>
+<circle cx="462" cy="192" r="3.4" fill="#5AA9FF"/>
+<path d="M462 192 L236 232" stroke="#5AA9FF" stroke-width="1" opacity="0.45"/>
+<text x="236" y="226" font-size="16" fill="#E8EEF9" font-weight="700" text-anchor="end">状态栏</text>
+<text x="236" y="248" font-size="13.5" fill="#8FA1BF" text-anchor="end">双摄 / 焦段 / 实际分辨率</text>
+<circle cx="618" cy="558" r="3.4" fill="#FF8FA3"/>
+<path d="M618 558 L236 558" stroke="#FF8FA3" stroke-width="1" opacity="0.45"/>
+<text x="236" y="552" font-size="16" fill="#E8EEF9" font-weight="700" text-anchor="end">可拖动画中画</text>
+<text x="236" y="574" font-size="13.5" fill="#8FA1BF" text-anchor="end">圆角 · 描边 · 阴影</text>
+<circle cx="504" cy="732" r="3.4" fill="#9B7BFF"/>
+<path d="M504 732 L236 738" stroke="#9B7BFF" stroke-width="1" opacity="0.45"/>
+<text x="236" y="732" font-size="16" fill="#E8EEF9" font-weight="700" text-anchor="end">风格条</text>
+<text x="236" y="754" font-size="13.5" fill="#8FA1BF" text-anchor="end">10 款预设 · 强度记忆</text>
+<circle cx="766" cy="558" r="3.4" fill="#5AA9FF"/>
+<path d="M766 558 L914 558" stroke="#5AA9FF" stroke-width="1" opacity="0.45"/>
+<text x="914" y="552" font-size="16" fill="#E8EEF9" font-weight="700">一键换主次</text>
+<text x="914" y="574" font-size="13.5" fill="#8FA1BF">点小窗即可互换</text>
+<circle cx="724" cy="796" r="3.4" fill="#FF8FA3"/>
+<path d="M724 796 L914 796" stroke="#FF8FA3" stroke-width="1" opacity="0.45"/>
+<text x="914" y="790" font-size="16" fill="#E8EEF9" font-weight="700">版式切换</text>
+<text x="914" y="812" font-size="13.5" fill="#8FA1BF">角落/上下/左右/模板</text>
+</svg>
