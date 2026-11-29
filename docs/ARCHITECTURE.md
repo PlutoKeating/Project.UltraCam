@@ -50,7 +50,7 @@
 ## 3. 分层与模块
 
 ```
-app/                       组装层：Application、导航、主题、Hilt 图
+app/                       组装层：Application、导航、主题、依赖图 AppGraph
 core/camera/               能力探测、会话编排（单摄 / 双摄非合成 / 双摄合成）、看门狗
 core/imaging/              EGL、SurfaceProcessor、PiP 合成器、编码
 core/style/                风格模型、sidecar 编解码、内置 LUT/曲线资产
