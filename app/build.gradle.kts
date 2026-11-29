@@ -53,6 +53,8 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:style"))
+    implementation(project(":core:gallery"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
