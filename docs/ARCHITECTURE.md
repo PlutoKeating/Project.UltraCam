@@ -1,165 +1,164 @@
-# 架构设计（v0 提案）
+# 架构设计
 
-> 本文档随实现演进；v0 为待人类确认的提案。决策依据见 [RESEARCH.md](RESEARCH.md)。
-> 「待决策」章节列出所有需要人类拍板的点，确认后本节会被替换为最终结论。
+> v1（2026-11-29）。依据见 [RESEARCH.md](RESEARCH.md)。「已确认决策」由人类在需求确认轮拍板，改动需重新确认。
 
 ---
 
-## 1. 设计目标与约束
+## 1. 设计目标与硬约束
 
-**目标**：一次快门 / 一次录制的成本内，得到「后置为主、前置为画中画」的成品，并且预览、成片、成片后的再编辑三者观感一致。
+**目标**：一次快门 / 一次录制的成本内，得到「后置为主、前置为画中画」的成品；预览、成片、成片后的再编辑三者观感一致。
 
-**硬约束**（来自平台，不可绕过）：
+**平台硬约束**（不可绕过）：
 
 1. 并发双摄是设备可选能力，AOSP 只保证 720p 预览 + 1440p 拍照级别的并发流。
-2. CameraX 合成模式（`CompositionSettings`）输出绑定 `VideoCapture`，照片不能走合成模式。
-3. 每台相机在并发会话中最多两个 UseCase。
-4. 并发前后摄已出现过 HAL 崩溃（Pixel 11 Pro XL），必须视为常态风险而非异常。
+2. CameraX 合成模式只支持 `Preview + VideoCapture`，**不支持 `ImageCapture`** → 照片必须应用侧合成。
+3. 并发会话中每台相机最多 2 个 UseCase。
+4. 并发前后摄存在 HAL 崩溃先例（Pixel 11 Pro XL），必须当作常态风险处理。
 
 ---
 
-## 2. 分层与模块
+## 2. 已确认决策
+
+| # | 决策 | 结论 |
+|---|---|---|
+| 1 | 设备范围 | 通用探测 + 重点机型优化；不支持时降级 |
+| 2 | 照片产物 | 合成图 + 后台保留两张原图 + sidecar，可事后重排/换风格 |
+| 3 | 版式 | 角落小窗（可拖动/缩放/换主次）、上下/左右分屏、圆角描边阴影、预设模板 |
+| 4 | 首版范围 | 照片 PiP + 风格 + 相册；录像、手动参数、RAW/HDR/HEIF、水印、LUT 导入均纳入路线 |
+| 5 | 风格 | 8–10 款自研风格 + 强度 + 质感（柔肤/光晕/底片）+ 颗粒 + `.cube` 导入 |
+| 6 | 参数来源 | 公开资料 + 社区 LUT 近似复刻，自研命名，不逆向 Apple 私有资产 |
+| 7 | 滤镜时机 | 预览实时生效 + 保留原图，事后可改 |
+| 8 | 技术栈 | Kotlin + Compose + CameraX 1.7 + Hilt |
+| 9 | minSdk | 33（Android 13） |
+| 10 | 降级 | 顺序拍摄（后置 → 引导翻转 → 前置 → 合成） |
+| 11 | 构建 | 用户本地 Android Studio 构建；仓库提供 QUICK_START 与可选 CI |
+| 12 | 托管与许可 | 新建 GitHub 开源仓库，**AGPL-3.0** |
+| 13 | 署名 | PlutoKeating <plutokeating@users.noreply.github.com>，禁止 Agent 署名 |
+| 14 | 命名 | UltraCam / `com.ultracam.app` / 中英双语 |
+| 15 | Docker | 不涉及；AGENTS.md 中相关条款已删除 |
+
+---
+
+## 3. 分层与模块
 
 ```
-app/                       组装层：Application、导航、主题、DI 图
-core/camera/               相机域
-  capability/              能力探测与缓存（并发组合、分辨率、Feature Group）
-  session/                 会话编排：单摄 / 双摄并发 / 顺序降级
-  watchdog/                运行期健康监控与自动降级
-  capture/                 拍照：并行双路 capture 编组
-core/imaging/              成像域
-  gl/                      EGL 环境、SurfaceProcessor、shader
-  composite/               画中画合成器（几何/圆角/描边/阴影）
-  style/                   风格渲染（LUT + 曲线 + 颗粒）
-  encode/                  JPEG/HEIF 编码、EXIF
-core/gallery/              相册域：MediaStore、缩略图、删除
-core/style/                风格模型、sidecar 编解码、内置风格资产
-feature/capture/           相机界面：取景、快门、版式切换、手势
-feature/styles/            风格选择、强度调节、LUT 导入
+app/                       组装层：Application、导航、主题、Hilt 图
+core/camera/               能力探测、会话编排（单摄 / 双摄非合成 / 双摄合成）、看门狗
+core/imaging/              EGL、SurfaceProcessor、PiP 合成器、编码
+core/style/                风格模型、sidecar 编解码、内置 LUT/曲线资产
+core/gallery/              MediaStore 读写、缩略图、删除
+feature/capture/           取景、快门、版式切换、手势
+feature/styles/            风格选择、调参、.cube 导入
 feature/gallery/           相册、再编辑、导出
 ```
 
-**依赖方向**：`feature/* → core/*`，`core/*` 之间只允许 `camera → imaging`、`imaging → style`、`gallery → style`；`app` 依赖全部。
+**依赖方向**：`feature/* → core/*`；`core/imaging → core/style`；`core/camera` 不依赖任何 `feature`。`app` 依赖全部。
 
-**首版落地形态**：单 Gradle 模块 `app`，按上面的包名分层；当 `core/imaging` 的 GL 代码超过 ~2000 行或需要被 `feature` 独立测试时，拆成多模块（拆分标准写死在这里，避免争论）。
+**落地形态**：首版单 Gradle 模块 `app`，按上述包名分层。拆分触发条件（写死，避免反复讨论）：`core/imaging` 超过 2000 行，或需要独立 golden test，或 `feature/gallery` 需要复用渲染管线做批量导出。
 
----
-
-## 3. 双摄拍照管线
+## 4. 双摄拍照管线
 
 ```
-┌─────────────┐     ┌──────────────────┐     ┌───────────────┐
-│ Capability  │────>│ ConcurrentSession│────>│ ParallelCapture│
-│  Probe      │     │  (Preview + IC×2)│     │  (await both)  │
-└─────────────┘     └──────────────────┘     └───────┬───────┘
-        │ 不支持 / 崩溃                              │ Bitmap×2
-        v                                            v
-┌─────────────┐                              ┌───────────────┐
-│ Sequential  │─────────────────────────────>│  Compositor   │
-│  (翻转引导)  │                              │ (GL: 主+PiP)   │
-└─────────────┘                              └───────┬───────┘
+┌─────────────┐    ┌───────────────────┐    ┌────────────────┐
+│ Capability  │──>│ ConcurrentSession  │──>│ ParallelCapture │
+│  Probe      │    │ 后置 Preview+IC    │    │  (await both)   │
+└─────────────┘    │ 前置 Preview+IC    │    └───────┬────────┘
+      │ 不支持      └───────────────────┘            │ 两路 JPEG
+      v                                              v
+┌─────────────┐                              ┌────────────────┐
+│ Sequential  │─────────────────────────────>│   Compositor   │
+│ (翻转引导)   │                              │ GL：满幅 + PiP  │
+└─────────────┘                              └───────┬────────┘
                                                      │
-                                             ┌───────v───────┐
-                                             │  StyleEngine  │
-                                             │ (与预览同参)   │
-                                             └───────┬───────┘
+                                             ┌───────v────────┐
+                                             │  StyleEngine   │
+                                             │ 与预览同参数     │
+                                             └───────┬────────┘
                                                      │
-                                        ┌────────────v────────────┐
-                                        │ Encoder → MediaStore    │
-                                        │ + sidecar(风格参数)      │
-                                        └─────────────────────────┘
+                                        ┌────────────v─────────────┐
+                                        │ MediaStore(IS_PENDING)   │
+                                        │ + 原图 + sidecar.json    │
+                                        └──────────────────────────┘
 ```
 
 **不变式**：
 
-- 预览叠加层、照片合成、视频合成共享同一份 `CompositeLayout` 与 `StyleParams` 快照；快门瞬间对二者各取一次快照，保证「看到的」与「拍到的」一致。
-- 合成在 GPU 上完成，不落中间文件；全过程不阻塞主线程。
-- 任何一步失败都必须产出**可用产物**（至少一张单摄照片），不允许静默丢片。
+- 预览叠加层、照片合成、视频合成共享同一份 `CompositeLayout` / `StyleParams` 快照；快门瞬间各取一次快照。
+- 合成在 GPU 完成，不落中间文件，不阻塞主线程。
+- 任何一步失败都必须产出可用产物（至少一张单摄照片），不允许静默丢片。
 
-**分辨率策略**：向 HAL 申请并发组合允许的最大尺寸（目标 1920×1440），前置按实际能力（可能仅 640×480）。UI 明确标注当前拍摄尺寸，不制造画质预期落差。
+**尺寸策略**：向 HAL 申请并发允许的最大尺寸（目标 1920×1440）；前置按实际能力（可能 640×480）。顺序模式下按各自传感器全分辨率拍摄。
 
-## 4. 双摄视频管线
+## 5. 双摄视频管线
 
-单会话：两路 `Preview` + 一个 `VideoCapture`，`ConcurrentCamera` 合成模式 + `CompositionSettings`（主画面 scale=1，副画面 scale≈0.35 + 角落 offset + 圆角/描边）。拖动/缩放只调 `setCompositionSettings()`，不重建会话；主次互换 = 交换两者 scale/offset/zOrder。
+单会话合成模式：两个 `SingleCameraConfig` 共享 `Preview` + `VideoCapture`，`CompositionSettings` 控制 PiP。拖动/缩放只调 `setCompositionSettings()`，不重建会话；主次互换 = 交换 scale/offset/zOrder。音频单轨 AAC。
 
-录音：CameraX `Recorder`（AAC），默认不混入两路音频（单麦克风）。
-
-## 5. 风格系统
-
-**模型**（对齐 iOS 的可再编辑语义）：
+## 6. 风格系统
 
 ```kotlin
 data class StyleParams(
-    val presetId: String,      // 内置风格 id，或 "custom"
-    val tone: Float,           // -1..1  色调
-    val warmth: Float,         // -1..1  色温/颜色
-    val intensity: Float,      // 0..1   强度
-    val texture: Texture?,     // SOFT_SKIN / GLOW / FILM / null
+    val presetId: String,      // 内置风格 id 或 "custom"
+    val tone: Float,           // -1..1 色调
+    val warmth: Float,         // -1..1 色温/颜色
+    val intensity: Float,      // 0..1 强度
+    val texture: Texture?,     // SOFT_SKIN / GLOW / FILM
     val grain: Float,          // 0..1
-    val lutId: String?,        // 可选外部 .cube
+    val lutId: String?,        // 可选 .cube
 )
 ```
 
-**渲染顺序**：解码 → 色调曲线 → 色温/色相偏移 → 3D LUT → 质感（柔肤=局部低通混合 / 光晕=高光 bloom / 底片=抬黑+轻微偏色）→ 颗粒 → 强度混合 → 输出。
+**渲染顺序**：线性化 → 色调曲线 → 色温/色相 → 3D LUT（33³/65³，四面体插值）→ 质感 → 颗粒 → 按强度混合 → sRGB。
 
-**语义化近似**：用 YCbCr 肤色掩膜保护肤色、亮度分区分别调整高光/中间调/阴影，逼近 Apple「按区域调色」的观感，但不引入分割模型（实时性与功耗优先）。
+**预览**：`CameraEffect(targets = PREVIEW or IMAGE_CAPTURE)` + 自研 `SurfaceProcessor`（GLES3）。`IMAGE_CAPTURE` 不能单独作 target，必须与 `PREVIEW` 同时存在——与「所见即所得」天然一致。
 
-**非破坏性**：原图 + `sidecar.json`（`StyleParams` + `CompositeLayout`）同时入库；相册里的「再编辑」只改 sidecar，导出时才烘焙。导出默认 HEIF（API 30+），可选 JPEG。
+**相册再编辑**：AGSL `RuntimeShader` + `HardwareRenderer` 离屏渲染，复用同一份 `StyleParams` 与 LUT 资产。
 
-## 6. 能力探测与降级
+**非破坏性**：原图 + `sidecar.json` 一同入库；「再编辑」只改 sidecar，导出时才烘焙。
 
-| 探测项 | 来源 | 用途 |
-|---|---|---|
-| 并发组合 | `getAvailableConcurrentCameraInfos()` | 是否展示双摄入口 |
-| 并发流尺寸 | `StreamConfigurationMap` / CameraX 解析 | UI 标注、Shutter 尺寸 |
-| Feature Group | `CameraInfo.isFeatureGroupSupported()` | HDR/60fps 等开关灰度 |
-| GLES 版本 | `ActivityManager.deviceConfigurationInfo` | 实时滤镜可用性 |
-| 运行期健康 | 帧间隔、`ERROR_CAMERA_DEVICE`、provider 重启 | 自动降级 |
+## 7. 能力探测与降级阶梯
 
-**降级阶梯**（从上到下逐级回退，任一级可用即停）：
+探测：`FEATURE_CAMERA_CONCURRENT` **且** `availableConcurrentCameraInfos` 含 FRONT+BACK 对，**且** `bindToLifecycle` 成功。
+
+降级阶梯（逐级回退，任一级可用即停）：
 
 1. 双摄并发 + 实时风格
 2. 双摄并发 + 仅拍照后处理风格
-3. 顺序拍摄合成（引导翻转，2 次快门）
+3. 顺序拍摄合成（引导翻转，两次快门）
 4. 单摄 + 明确提示「本机不支持前后同拍」
 
-降级发生时必须：Toast/Snackbar 说明原因、写诊断日志、记住本次选择（同会话不反复试探）。
+降级必须：说明原因、写诊断日志、同会话内记住选择不反复试探。
 
-## 7. 线程与生命周期
+## 8. 线程与生命周期
 
-- 相机操作统一在 CameraX 的 executor；GL 渲染自带 EGL 线程；编码在 `Dispatchers.Default` 的受控池（并发度 = 1，避免多张大图 OOM）。
-- `ViewModel` 持有会话状态，`LifecycleOwner` 用 `LocalLifecycleOwner`；页面切换必须显式 `unbindAll()`，避免相机被占。
-- 进程被杀后恢复：以 MediaStore 中的半成品 + sidecar 状态判定，未完成项标记为「待完成」而非丢弃。
+- 相机操作走 CameraX executor；GL 自带 EGL 线程；编码在并发度 1 的受控池（避免大图 OOM）。
+- `CameraSession` 持有 `ProcessCameraProvider`（`@ActivityRetainedScoped`），**不放进 ViewModel**；ViewModel 只持设置与风格 id。
+- `unbindAll()` 是进程级操作，全局唯一 owner。
+- 页面切换必须显式 `unbind()`；相机资源在离开页面时释放。
 
-## 8. 错误处理
+## 9. 错误处理
 
-- 硬失败（权限拒绝、无相机、并发绑定抛 `IllegalArgumentException`）→ 面向用户的明确说明 + 可操作建议。
+- 硬失败（权限拒绝、无相机、并发绑定抛 `IllegalArgumentException`/`UnsupportedOperationException`）→ 明确文案 + 可操作建议。
 - 软失败（对焦失败、单帧掉帧）→ 不打断拍摄。
-- HAL 崩溃（`ERROR_CAMERA_DEVICE` / provider 重启）→ watchdog 捕获 → 自动切降级阶梯下一级 → 记录设备指纹用于后续黑名单。
-- 不做静默兜底：不允许「拍失败但仍显示成功」。
+- HAL 崩溃（`ERROR_CAMERA_DEVICE` 4 / provider 重启）→ 看门狗捕获 → 切降级下一级 → 记录设备指纹。
+- 禁止「拍失败仍显示成功」。
 
-## 9. 构建与验证
+## 10. 构建与验证
 
-- 开发者环境为手机 proot（aarch64），实测依赖下载 9–30 KB/s，无法本地跑 Gradle。
-- 构建：GitHub Actions（`assembleDebug` / `assembleRelease`），产物上传 artifact；本机下载 APK 安装验收。
-- 验证分三层：单元测试（风格参数编解码、布局几何、降级决策状态机）、仪器测试（相机能力探针在真机的输出快照）、人工验收（真机拍摄样张对比）。
-- 每次改动必须更新文档 + 本地提交（见 AGENTS.md §3、§5）。
+- 构建：用户在本地 Android Studio（AGP 9.5.x / Gradle 9.6+ / JDK 17 / Kotlin 2.2.10+ / Compose BOM 2026.11.01 / CameraX 1.7.0 / compileSdk 37 / minSdk 33）。见 [QUICK_START.md](QUICK_START.md)。
+- 可选：`.github/workflows/android.yml` 在远端出 APK。
+- 验证分层：单元测试（风格参数编解码、布局几何、降级状态机）→ 真机手动验收（能力探针输出 + 拍摄样张）→ 仪器测试（仅在有设备时）。
+- 本机无法编译，因此每次交付必须显式列出「用户侧验证步骤」。
 
-## 10. 待决策（人类确认后固化为结论）
+## 11. 路线图
 
-1. 目标设备范围与重点验证机型。
-2. 双摄照片产物形态（合成 / 合成+原图 / 是否可事后重排）。
-3. PiP 版式集合与交互（拖动、缩放、主次互换、模板）。
-4. 是否首版包含双摄录像。
-5. 风格数量与是否支持 `.cube` 导入。
-6. 风格参数来源与合规边界。
-7. 滤镜是否实时作用于预览。
-8. 技术栈确认（Compose + CameraX 1.7 + Hilt）。
-9. minSdk 选择。
-10. 无并发设备时的降级策略。
-11. 构建与分发方式。
-12. 代码托管与推送授权。
-13. 仓库署名身份。
-14. 界面语言与视觉方向。
-15. 是否涉 Docker（AGENTS.md 要求确认）。
-16. 首版 MVP 的边界。
+| 阶段 | 内容 | 交付判定 |
+|---|---|---|
+| M1 骨架 | 工程脚手架、Hilt、导航、权限、能力探针页 | 能装能开出「设备能力报告」 |
+| M2 单摄拍照 | Preview + ImageCapture + MediaStore | 单摄拍照可用 |
+| M3 双摄照片 | 并发绑定 + 并行拍摄 + GL 合成 + 降级 | 一次快门出 PiP 照片（或自动降级） |
+| M4 风格系统 | GL 效果 + 8–10 款风格 + 强度/质感/颗粒 | 预览=成片 |
+| M5 相册与再编辑 | 相册、sidecar、AGSL 重渲染 | 拍完可换风格/换布局 |
+| M6 视频 | 合成模式 + 拖动 PiP + 录制 | 一条 MP4 |
+| M7 进阶 | 手动参数、RAW/HDR/HEIF、水印、LUT 导入 | 按需排期 |
+
+> M3 是「设备能力」风险最高的一步，M1 的能力报告就是为了提前暴露它。
