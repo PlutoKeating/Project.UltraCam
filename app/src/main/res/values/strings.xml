@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">UltraCam</string>
+
+    <!-- 通用 -->
+    <string name="action_dismiss">点此关闭</string>
+    <string name="busy_working">处理中</string>
+    <string name="swap_back">主画面：后置</string>
+    <string name="swap_front">主画面：前置</string>
+
+    <!-- 拍摄页 -->
+    <string name="capture_mode_dual">前后同拍 · 双流</string>
+    <string name="capture_mode_sequential">顺序拍摄 · 两次快门</string>
+    <string name="capture_mode_single">单摄 · 仅后置</string>
+    <string name="capture_mode_video">录制 · 合成输出</string>
+    <string name="capture_saved">已保存</string>
+    <string name="hint_dual_ready">双摄并发就绪</string>
+    <string name="hint_sequential">本机不支持并发，已切换到顺序拍摄</string>
+    <string name="hint_single_only">单摄模式：本机没有前置或前置不可用</string>
+    <string name="hint_no_camera">没有可用的相机</string>
+    <string name="flip_title">请翻转手机</string>
+    <string name="flip_body">后置画面已经拍下。翻到正面，再按一次快门补前置画面。</string>
+    <string name="flip_action">已翻转，继续</string>
+    <string name="layout_pip">小窗</string>
+    <string name="layout_top_bottom">上下</string>
+    <string name="layout_left_right">左右</string>
+    <string name="layout_blend">叠化</string>
+    <string name="mode_photo">照片</string>
+    <string name="mode_video">视频</string>
+    <string name="style_intensity">强度</string>
+
+    <!-- 权限 -->
+    <string name="permission_title">需要相机权限</string>
+    <string name="permission_body">取景、快门、前后同拍都依赖相机权限。录音权限只用于录制视频的声音，不授予也能拍照。</string>
+    <string name="permission_action">授予权限</string>
+    <string name="permission_open_settings">去系统设置开启</string>
+    <string name="permission_settings_hint">权限已被拒绝。系统不再弹窗，只能到设置里手动打开。</string>
+    <string name="permission_note">照片与原图只写在本机，不会上传。</string>
+
+    <!-- 设备报告 -->
+    <string name="capability_title">设备能力报告</string>
+    <string name="capability_probing">正在探测相机能力</string>
+    <string name="capability_concurrent">前后摄并发</string>
+    <string name="capability_pair">并发组合</string>
+    <string name="capability_realtime_style">实时风格效果</string>
+    <string name="capability_ultra_hdr">Ultra HDR</string>
+    <string name="capability_raw">RAW 输出</string>
+    <string name="capability_heif">HEIF 导出</string>
+    <string name="capability_supported">支持</string>
+    <string name="capability_unsupported">不支持</string>
+    <string name="capability_probe_failed">探测失败</string>
+    <string name="capability_cameras">相机列表</string>
+    <string name="capability_platform_note">前后摄并发是设备可选能力。AOSP 只承诺 720p 预览 + 1440p 拍照级别的并发流，厂商可以不实现；报告里的数值来自本机相机服务，不是应用推断。</string>
+
+    <!-- 相册 -->
+    <string name="gallery_title">相册</string>
+    <string name="gallery_loading">正在读取</string>
+    <string name="gallery_empty_title">还没有照片</string>
+    <string name="gallery_empty_body">拍下的成片会出现在这里</string>
+    <string name="detail_title">照片</string>
+    <string name="detail_loading">正在载入</string>
+    <string name="detail_missing">照片已不可读</string>
+    <string name="detail_no_original">这张照片缺少原图，只能查看</string>
+    <string name="detail_save_as_new">保存为新照片</string>
+    <string name="detail_saving">正在导出</string>
+    <string name="detail_saved">已保存为新照片</string>
+
+    <!-- 设置 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_section_capture">拍摄</string>
+    <string name="settings_section_export">导出</string>
+    <string name="settings_section_device">设备</string>
+    <string name="settings_dual">前后同拍</string>
+    <string name="settings_dual_desc">关闭后只用后置单摄，最省电也最稳</string>
+    <string name="settings_mirror">前置镜像</string>
+    <string name="settings_mirror_desc">让成片里的自拍和取景时看到的一致</string>
+    <string name="settings_grid">构图网格</string>
+    <string name="settings_grid_desc">在取景画面上叠三分线</string>
+    <string name="settings_keep_originals">保留原图</string>
+    <string name="settings_keep_originals_desc">原图存在应用私有目录，用于事后改风格与改版式</string>
+    <string name="settings_watermark">方形水印</string>
+    <string name="settings_watermark_desc">在成片左下角加一行等宽小字</string>
+    <string name="settings_heif">同时导出 HEIF</string>
+    <string name="settings_heif_desc">用设备的 HEVC 编码器再输出一份 .heic；失败不影响 JPEG</string>
+    <string name="settings_ultra_hdr">HDR 优先</string>
+    <string name="settings_ultra_hdr_desc">保留相机原生 HDR 增益图，这一档不做调色</string>
+    <string name="settings_open_capabilities">查看设备能力报告</string>
+    <string name="settings_about_body">UltraCam 是本地应用：照片、原图与参数都留在设备上，没有账号，没有上传。</string>
+</resources>

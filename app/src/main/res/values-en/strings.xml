@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- General -->
+    <string name="action_dismiss">Tap to dismiss</string>
+    <string name="busy_working">Working</string>
+    <string name="swap_back">Main frame: back</string>
+    <string name="swap_front">Main frame: front</string>
+
+    <!-- Capture -->
+    <string name="capture_mode_dual">Dual stream</string>
+    <string name="capture_mode_sequential">Sequential · two shutters</string>
+    <string name="capture_mode_single">Single camera · back only</string>
+    <string name="capture_mode_video">Recording · composited</string>
+    <string name="capture_saved">Saved</string>
+    <string name="hint_dual_ready">Dual camera ready</string>
+    <string name="hint_sequential">Concurrency not available, using sequential capture</string>
+    <string name="hint_single_only">Single camera: no usable front camera</string>
+    <string name="hint_no_camera">No camera available</string>
+    <string name="flip_title">Turn the phone around</string>
+    <string name="flip_body">The back frame is captured. Flip to the front and press the shutter once more.</string>
+    <string name="flip_action">Flipped, continue</string>
+    <string name="layout_pip">Corner</string>
+    <string name="layout_top_bottom">Stacked</string>
+    <string name="layout_left_right">Side by side</string>
+    <string name="layout_blend">Blend</string>
+    <string name="mode_photo">Photo</string>
+    <string name="mode_video">Video</string>
+    <string name="style_intensity">Intensity</string>
+
+    <!-- Permission -->
+    <string name="permission_title">Camera access needed</string>
+    <string name="permission_body">Preview, the shutter and dual capture all need the camera. The microphone is only used for video sound; photos work without it.</string>
+    <string name="permission_action">Grant access</string>
+    <string name="permission_open_settings">Open system settings</string>
+    <string name="permission_settings_hint">Access was denied and the system will not ask again. Turn it on in settings.</string>
+    <string name="permission_note">Photos and originals stay on this device. Nothing is uploaded.</string>
+
+    <!-- Capabilities -->
+    <string name="capability_title">Device capability report</string>
+    <string name="capability_probing">Probing cameras</string>
+    <string name="capability_concurrent">Front + back concurrent</string>
+    <string name="capability_pair">Concurrent pair</string>
+    <string name="capability_realtime_style">Live style effect</string>
+    <string name="capability_ultra_hdr">Ultra HDR</string>
+    <string name="capability_raw">RAW output</string>
+    <string name="capability_heif">HEIF export</string>
+    <string name="capability_supported">Yes</string>
+    <string name="capability_unsupported">No</string>
+    <string name="capability_probe_failed">Probe failed</string>
+    <string name="capability_cameras">Cameras</string>
+    <string name="capability_platform_note">Concurrent front and back capture is optional for devices. AOSP only guarantees 720p preview plus 1440p stills for concurrent streams, and vendors may skip it entirely. These values come from the camera service on this device, not from app guesses.</string>
+
+    <!-- Gallery -->
+    <string name="gallery_title">Gallery</string>
+    <string name="gallery_loading">Loading</string>
+    <string name="gallery_empty_title">No photos yet</string>
+    <string name="gallery_empty_body">Finished photos show up here</string>
+    <string name="detail_title">Photo</string>
+    <string name="detail_loading">Loading</string>
+    <string name="detail_missing">Photo is no longer readable</string>
+    <string name="detail_no_original">No original frames kept for this photo, view only</string>
+    <string name="detail_save_as_new">Save as new photo</string>
+    <string name="detail_saving">Exporting</string>
+    <string name="detail_saved">Saved as a new photo</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_capture">Capture</string>
+    <string name="settings_section_export">Export</string>
+    <string name="settings_section_device">Device</string>
+    <string name="settings_dual">Front and back together</string>
+    <string name="settings_dual_desc">Turn off to use the back camera alone: simplest and most stable</string>
+    <string name="settings_mirror">Mirror the front camera</string>
+    <string name="settings_mirror_desc">Make selfies look the way they did in the viewfinder</string>
+    <string name="settings_grid">Composition grid</string>
+    <string name="settings_grid_desc">Overlay rule-of-thirds lines on the preview</string>
+    <string name="settings_keep_originals">Keep originals</string>
+    <string name="settings_keep_originals_desc">Originals stay in private storage so styles and layouts can be changed later</string>
+    <string name="settings_watermark">Square watermark</string>
+    <string name="settings_watermark_desc">Add one line of monospace text at the lower left</string>
+    <string name="settings_heif">Also export HEIF</string>
+    <string name="settings_heif_desc">Encode an extra .heic with the device HEVC encoder; failures never affect the JPEG</string>
+    <string name="settings_ultra_hdr">Prefer HDR</string>
+    <string name="settings_ultra_hdr_desc">Keep the camera gain map: this mode is not styled</string>
+    <string name="settings_open_capabilities">Open the device capability report</string>
+    <string name="settings_about_body">UltraCam is a local app: photos, originals and parameters stay on the device. No account, no upload.</string>
+</resources>

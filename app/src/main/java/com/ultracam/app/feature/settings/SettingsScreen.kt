@@ -1,0 +1,141 @@
+package com.ultracam.app.feature.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.ultracam.app.BuildConfig
+import com.ultracam.app.R
+import com.ultracam.app.core.storage.AppSettings
+import com.ultracam.app.core.storage.SettingsSnapshot
+import com.ultracam.app.ui.components.Hairline
+import com.ultracam.app.ui.components.Mono
+import com.ultracam.app.ui.components.ScreenHeader
+import com.ultracam.app.ui.components.ToggleRow
+import com.ultracam.app.ui.theme.Qz
+import com.ultracam.app.ui.theme.UltraCamTypography
+
+@Composable
+fun SettingsScreen(
+    settings: SettingsSnapshot,
+    onChange: ((SettingsSnapshot) -> SettingsSnapshot) -> Unit,
+    onBack: () -> Unit,
+    onOpenCapabilities: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Qz.Void)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        ScreenHeader(title = stringResource(R.string.settings_title), onBack = onBack)
+        Column(modifier = Modifier.padding(horizontal = Qz.Space.lg)) {
+            Spacer(Modifier.height(Qz.Space.md))
+
+            SectionTitle(stringResource(R.string.settings_section_capture))
+            ToggleRow(
+                label = stringResource(R.string.settings_dual),
+                description = stringResource(R.string.settings_dual_desc),
+                checked = settings.dualCaptureEnabled,
+                onCheckedChange = { enabled -> onChange { it.copy(dualCaptureEnabled = enabled) } },
+            )
+            Hairline()
+            ToggleRow(
+                label = stringResource(R.string.settings_mirror),
+                description = stringResource(R.string.settings_mirror_desc),
+                checked = settings.mirrorFront,
+                onCheckedChange = { enabled -> onChange { it.copy(mirrorFront = enabled) } },
+            )
+            Hairline()
+            ToggleRow(
+                label = stringResource(R.string.settings_grid),
+                description = stringResource(R.string.settings_grid_desc),
+                checked = settings.gridEnabled,
+                onCheckedChange = { enabled -> onChange { it.copy(gridEnabled = enabled) } },
+            )
+            Hairline()
+            ToggleRow(
+                label = stringResource(R.string.settings_keep_originals),
+                description = stringResource(R.string.settings_keep_originals_desc),
+                checked = settings.keepOriginals,
+                onCheckedChange = { enabled -> onChange { it.copy(keepOriginals = enabled) } },
+            )
+            Hairline()
+
+            Spacer(Modifier.height(Qz.Space.xl))
+            SectionTitle(stringResource(R.string.settings_section_export))
+            ToggleRow(
+                label = stringResource(R.string.settings_watermark),
+                description = stringResource(R.string.settings_watermark_desc),
+                checked = settings.watermarkEnabled,
+                onCheckedChange = { enabled -> onChange { it.copy(watermarkEnabled = enabled) } },
+            )
+            Hairline()
+            ToggleRow(
+                label = stringResource(R.string.settings_heif),
+                description = stringResource(R.string.settings_heif_desc),
+                checked = settings.exportHeif,
+                onCheckedChange = { enabled -> onChange { it.copy(exportHeif = enabled) } },
+            )
+            Hairline()
+            ToggleRow(
+                label = stringResource(R.string.settings_ultra_hdr),
+                description = stringResource(R.string.settings_ultra_hdr_desc),
+                checked = settings.ultraHdrPreferred,
+                onCheckedChange = { enabled -> onChange { it.copy(ultraHdrPreferred = enabled) } },
+            )
+            Hairline()
+
+            Spacer(Modifier.height(Qz.Space.xl))
+            SectionTitle(stringResource(R.string.settings_section_device))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenCapabilities)
+                    .padding(vertical = Qz.Space.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_open_capabilities),
+                    color = Qz.Ink,
+                    style = UltraCamTypography.bodyLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Mono(text = "→", color = Qz.InkQuiet, size = Qz.TypeScale.monoLarge)
+            }
+            Hairline()
+
+            Spacer(Modifier.height(Qz.Space.xl))
+            Text(
+                text = stringResource(R.string.settings_about_body),
+                color = Qz.InkQuiet,
+                style = UltraCamTypography.bodyMedium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Qz.Space.sm))
+            Mono(
+                text = "ULTRACAM ${BuildConfig.VERSION_NAME} · AGPL-3.0",
+                color = Qz.InkQuiet,
+            )
+            Spacer(Modifier.height(Qz.Space.breath))
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Mono(text = text.uppercase(), color = Qz.InkQuiet)
+    Spacer(Modifier.height(Qz.Space.xs))
+}

@@ -1,0 +1,259 @@
+package com.ultracam.app.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import com.ultracam.app.core.model.StylePreset
+import com.ultracam.app.ui.theme.Qz
+import com.ultracam.app.ui.theme.UltraCamTypography
+
+/** 发丝线滑杆：白色 14% 轨道 + 白点，已选段用冰蓝。 */
+@Composable
+fun HairlineSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    activeColor: Color = Qz.Ice,
+) {
+    var widthPx = 0f
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    if (widthPx > 0f) onValueChange((offset.x / widthPx).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    if (widthPx > 0f) onValueChange((change.position.x / widthPx).coerceIn(0f, 1f))
+                }
+            },
+    ) {
+        widthPx = size.width
+        val y = size.height / 2f
+        val x = (size.width * value.coerceIn(0f, 1f)).coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
+        drawLine(
+            color = Qz.LineControl,
+            start = Offset(0f, y),
+            end = Offset(size.width, y),
+            strokeWidth = 1.dp.toPx(),
+        )
+        drawLine(
+            color = activeColor,
+            start = Offset(0f, y),
+            end = Offset(x, y),
+            strokeWidth = 1.dp.toPx(),
+        )
+        drawCircle(color = Qz.Ink, radius = 3.dp.toPx(), center = Offset(x, y))
+    }
+}
+
+/** 带数值的滑杆行。 */
+@Composable
+fun SliderRow(
+    label: String,
+    value: Float,
+    formatted: String,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = label, color = Qz.InkSupport, style = UltraCamTypography.bodyMedium)
+            Mono(text = formatted, color = Qz.Ice, size = Qz.TypeScale.monoLarge)
+        }
+        HairlineSlider(value = value, onValueChange = onValueChange)
+    }
+}
+
+/** 开关行：选中是冰蓝小圆点，未选是白色 18%，没有色块与阴影。 */
+@Composable
+fun ToggleRow(
+    label: String,
+    description: String?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(vertical = Qz.Space.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = if (enabled) Qz.Ink else Qz.InkQuiet,
+                style = UltraCamTypography.bodyLarge,
+            )
+            if (description != null) {
+                Text(
+                    text = description,
+                    color = Qz.InkQuiet,
+                    style = UltraCamTypography.bodyMedium,
+                    modifier = Modifier.padding(top = Qz.Space.xxs),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier.size(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) {
+                Box(
+                    Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Qz.Ice.copy(alpha = 0.16f)),
+                )
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Qz.Ice),
+                )
+            } else {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Qz.Ink.copy(alpha = 0.18f)),
+                )
+            }
+        }
+    }
+}
+
+/** 分段选择：选中项下方一条冰蓝短线。 */
+@Composable
+fun SegmentedRow(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(Qz.Space.lg),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clickable { onSelect(index) },
+            ) {
+                Mono(
+                    text = label,
+                    color = if (selected) Qz.Ink else Qz.InkQuiet,
+                    size = Qz.TypeScale.monoLarge,
+                )
+                Box(
+                    Modifier
+                        .padding(top = Qz.Space.xs)
+                        .width(14.dp)
+                        .height(1.dp)
+                        .background(if (selected) Qz.Ice else Color.Transparent),
+                )
+            }
+        }
+    }
+}
+
+/** 风格条：真实缩略图 + 圆环选中态。 */
+@Composable
+fun StyleStrip(
+    presets: List<StylePreset>,
+    selectedId: String,
+    chinese: Boolean,
+    onSelect: (StylePreset) -> Unit,
+    modifier: Modifier = Modifier,
+    thumbnails: Map<String, android.graphics.Bitmap> = emptyMap(),
+) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Qz.Space.md),
+        contentPadding = PaddingValues(horizontal = Qz.Space.lg),
+    ) {
+        items(presets, key = { it.id }) { preset ->
+            val selected = preset.id == selectedId
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clickable { onSelect(preset) },
+            ) {
+                Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                    val bitmap = thumbnails[preset.id]
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = preset.name(chinese),
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        Box(
+                            Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(Qz.Ink.copy(alpha = if (selected) 0.9f else 0.22f)),
+                        )
+                    }
+                    if (selected) {
+                        Canvas(Modifier.size(32.dp)) {
+                            drawCircle(
+                                color = Qz.Ice,
+                                radius = size.minDimension / 2f - 1f,
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+                        }
+                    }
+                }
+                Mono(
+                    text = preset.name(chinese),
+                    color = if (selected) Qz.Ice else Qz.InkQuiet,
+                    size = Qz.TypeScale.mono,
+                    modifier = Modifier.padding(top = Qz.Space.xxs),
+                )
+            }
+        }
+    }
+}

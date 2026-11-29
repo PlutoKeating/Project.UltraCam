@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 原图与 sidecar 保存在应用私有目录，不参与备份：避免重装后出现无法再编辑的孤儿原图。 -->
+<full-backup-content>
+    <exclude domain="file" path="captures" />
+</full-backup-content>

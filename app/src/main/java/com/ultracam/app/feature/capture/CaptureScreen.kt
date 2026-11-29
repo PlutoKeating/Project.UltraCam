@@ -1,0 +1,628 @@
+package com.ultracam.app.feature.capture
+
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ultracam.app.R
+import com.ultracam.app.core.camera.CameraPreviewHost
+import com.ultracam.app.core.camera.CaptureHint
+import com.ultracam.app.core.camera.CaptureMode
+import com.ultracam.app.core.camera.FlashSetting
+import com.ultracam.app.core.camera.PreviewSlot
+import com.ultracam.app.core.model.CompositeLayout
+import com.ultracam.app.core.model.LayoutPreset
+import com.ultracam.app.core.model.PipCorner
+import com.ultracam.app.core.model.StylePresets
+import com.ultracam.app.core.render.PreviewGrade
+import com.ultracam.app.core.style.StyleComposer
+import com.ultracam.app.core.style.StyleLook
+import com.ultracam.app.core.style.StyleRepository
+import com.ultracam.app.ui.components.CircleButton
+import com.ultracam.app.ui.components.Glyph
+import com.ultracam.app.ui.components.GlyphIcon
+import com.ultracam.app.ui.components.Hairline
+import com.ultracam.app.ui.components.Led
+import com.ultracam.app.ui.components.Mono
+import com.ultracam.app.ui.components.SegmentedRow
+import com.ultracam.app.ui.components.ShutterButton
+import com.ultracam.app.ui.components.StyleStrip
+import com.ultracam.app.ui.theme.Qz
+import com.ultracam.app.ui.theme.UltraCamTypography
+import kotlin.math.roundToInt
+
+/**
+ * 三个取景槽的持有者。视图由它自己创建，Compose 只负责把实例挂进布局，
+ * 这样「先绑定会话、下一帧才显示」的顺序不会踩到空槽。
+ */
+class PreviewHost(private val hostContext: android.content.Context) : CameraPreviewHost {
+    private val slots = mutableMapOf<PreviewSlot, PreviewView>()
+
+    override fun previewView(slot: PreviewSlot): PreviewView = slots.getOrPut(slot) {
+        PreviewView(hostContext).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+}
+
+@Composable
+fun CaptureRoute(
+    viewModel: CaptureViewModel,
+    styleRepository: StyleRepository,
+    onOpenGallery: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenCapabilities: () -> Unit,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val host = remember(context) { PreviewHost(context) }
+    val owner = LocalLifecycleOwner.current
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        viewModel.attach(host, owner)
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { viewModel.detach() }
+    }
+    androidx.compose.runtime.LaunchedEffect(state.lastSaved) {
+        if (state.lastSaved != null) {
+            kotlinx.coroutines.delay(1_800)
+            viewModel.clearSaved()
+        }
+    }
+
+    val look: StyleLook = remember(state.style, state.settings.watermarkEnabled) {
+        val lut = styleRepository.lut(state.style.lutId)
+        StyleComposer.compose(state.style, lut)
+    }
+
+    CaptureContent(
+        state = state,
+        host = host,
+        look = look,
+        onShutter = viewModel::shutter,
+        onFlip = viewModel::requestFlip,
+        onPreset = { viewModel.setPreset(it.id) },
+        onLayoutPreset = viewModel::setLayoutPreset,
+        onLayoutChange = viewModel::setLayout,
+        onFlash = viewModel::cycleFlash,
+        onSwap = viewModel::swapPrimary,
+        onVideoMode = viewModel::setVideoMode,
+        onRaw = viewModel::captureRaw,
+        onOpenGallery = onOpenGallery,
+        onOpenSettings = onOpenSettings,
+        onOpenCapabilities = onOpenCapabilities,
+        onDismissError = viewModel::clearError,
+        onDismissNote = viewModel::clearDegradeNote,
+    )
+}
+
+@Composable
+private fun CaptureContent(
+    state: CaptureUiState,
+    host: PreviewHost,
+    look: StyleLook,
+    onShutter: () -> Unit,
+    onFlip: () -> Unit,
+    onPreset: (com.ultracam.app.core.model.StylePreset) -> Unit,
+    onLayoutPreset: (LayoutPreset) -> Unit,
+    onLayoutChange: (CompositeLayout) -> Unit,
+    onFlash: () -> Unit,
+    onSwap: () -> Unit,
+    onVideoMode: (Boolean) -> Unit,
+    onRaw: () -> Unit,
+    onOpenGallery: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenCapabilities: () -> Unit,
+    onDismissError: () -> Unit,
+    onDismissNote: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Qz.Void),
+    ) {
+        CaptureTopBar(
+            state = state,
+            onFlash = onFlash,
+            onOpenGallery = onOpenGallery,
+            onOpenSettings = onOpenSettings,
+            onOpenCapabilities = onOpenCapabilities,
+        )
+
+        Box(modifier = Modifier.weight(1f)) {
+            if (state.videoMode) {
+                PreviewSlotView(host, PreviewSlot.COMPOSITE, Modifier.fillMaxSize(), look)
+            } else {
+                PreviewSlotView(host, PreviewSlot.MAIN, Modifier.fillMaxSize(), look)
+                if (state.mode == CaptureMode.CONCURRENT) {
+                    PipOverlay(state.layout, onLayoutChange) {
+                        PreviewSlotView(host, PreviewSlot.PIP, Modifier.fillMaxSize(), look)
+                    }
+                }
+            }
+            if (state.settings.gridEnabled) {
+                GridOverlay()
+            }
+            if (state.sequentialStage == SequentialStage.AWAITING_FLIP) {
+                FlipPrompt(onFlip = onFlip)
+            }
+            if (state.busy) {
+                BusyOverlay(state.busyMessage.orEmpty())
+            }
+        }
+
+        StatusLine(state = state, onDismissError = onDismissError, onDismissNote = onDismissNote)
+        Hairline()
+        StyleStrip(
+            presets = StylePresets.ALL,
+            selectedId = state.style.presetId,
+            chinese = true,
+            onSelect = onPreset,
+            thumbnails = state.thumbnails,
+            modifier = Modifier.padding(vertical = Qz.Space.sm),
+        )
+        LayoutRow(state.layout, onLayoutPreset, onSwap)
+        BottomControls(
+            state = state,
+            onShutter = onShutter,
+            onRaw = onRaw,
+            onVideoMode = onVideoMode,
+            onOpenGallery = onOpenGallery,
+        )
+    }
+}
+
+@Composable
+private fun CaptureTopBar(
+    state: CaptureUiState,
+    onFlash: () -> Unit,
+    onOpenGallery: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenCapabilities: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Qz.Space.sm),
+    ) {
+        if (state.dualActive) {
+            Led()
+        } else {
+            Box(
+                Modifier
+                    .size(Qz.led)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(Qz.Amber),
+            )
+        }
+        Spacer(Modifier.width(Qz.Space.xxs))
+        Column {
+            Mono(
+                text = when {
+                    state.videoMode -> stringResource(R.string.capture_mode_video)
+                    state.mode == CaptureMode.CONCURRENT -> stringResource(R.string.capture_mode_dual)
+                    state.mode == CaptureMode.SEQUENTIAL -> stringResource(R.string.capture_mode_sequential)
+                    else -> stringResource(R.string.capture_mode_single)
+                },
+                color = Qz.InkSoft,
+                size = Qz.TypeScale.monoLarge,
+            )
+            Mono(
+                text = resolutionLabel(state),
+                color = Qz.InkQuiet,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        CircleButton(onClick = onFlash, size = 38) {
+            GlyphIcon(Glyph.FLASH, color = if (state.flash == FlashSetting.OFF) Qz.InkSupport else Qz.Ice)
+        }
+        CircleButton(onClick = onOpenCapabilities, size = 38) {
+            GlyphIcon(Glyph.GRID, color = Qz.InkSupport)
+        }
+        CircleButton(onClick = onOpenSettings, size = 38) {
+            GlyphIcon(Glyph.SETTINGS, color = Qz.InkSupport)
+        }
+        CircleButton(onClick = onOpenGallery, size = 38) {
+            GlyphIcon(Glyph.GALLERY, color = Qz.InkSupport)
+        }
+    }
+}
+
+private fun resolutionLabel(state: CaptureUiState): String {
+    val pair = state.capabilities?.concurrentPair
+    return when {
+        state.videoMode -> "FHD · 30"
+        pair != null && state.mode == CaptureMode.CONCURRENT ->
+            "${pair.backMaxJpeg.width}×${pair.backMaxJpeg.height} / ${pair.frontMaxJpeg.width}×${pair.frontMaxJpeg.height}"
+        else -> state.capabilities?.cameras?.firstOrNull()?.maxJpegSize
+            ?.let { "${it.width}×${it.height}" } ?: "—"
+    }
+}
+
+@Composable
+private fun StatusLine(
+    state: CaptureUiState,
+    onDismissError: () -> Unit,
+    onDismissNote: () -> Unit,
+) {
+    val message = state.error ?: state.degradeNote
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Mono(
+                text = hintText(state.hint),
+                color = if (state.hint == CaptureHint.DUAL_READY) Qz.Ice else Qz.Amber,
+                size = Qz.TypeScale.mono,
+            )
+            Spacer(Modifier.width(Qz.Space.sm))
+            if (state.lastSaved != null) {
+                Mono(
+                    text = stringResource(R.string.capture_saved) + " · " + state.lastSaved,
+                    color = Qz.Ice,
+                )
+            }
+        }
+        if (message != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Qz.Space.xxs)
+                    .pointerInput(message) {
+                        detectTapGestures {
+                            if (state.error != null) onDismissError() else onDismissNote()
+                        }
+                    },
+            ) {
+                Text(
+                    text = message,
+                    color = Qz.Amber,
+                    style = UltraCamTypography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Mono(text = stringResource(R.string.action_dismiss), color = Qz.InkQuiet)
+            }
+        }
+    }
+}
+
+@Composable
+private fun hintText(hint: CaptureHint): String = stringResource(
+    when (hint) {
+        CaptureHint.DUAL_READY -> R.string.hint_dual_ready
+        CaptureHint.SEQUENTIAL -> R.string.hint_sequential
+        CaptureHint.SINGLE_ONLY -> R.string.hint_single_only
+        CaptureHint.NO_CAMERA -> R.string.hint_no_camera
+    },
+)
+
+@Composable
+private fun LayoutRow(
+    layout: CompositeLayout,
+    onPreset: (LayoutPreset) -> Unit,
+    onSwap: () -> Unit,
+) {
+    val labels = listOf(
+        stringResource(R.string.layout_pip),
+        stringResource(R.string.layout_top_bottom),
+        stringResource(R.string.layout_left_right),
+        stringResource(R.string.layout_blend),
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        SegmentedRow(
+            options = labels,
+            selectedIndex = CompositeLayout.PRESET_ORDER.indexOf(layout.preset),
+            onSelect = { index -> onPreset(CompositeLayout.PRESET_ORDER[index]) },
+        )
+        Mono(
+            text = if (layout.primaryIsBack) "后置" else "前置",
+            color = Qz.InkSecondary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(Qz.Radius.xs))
+                .padding(horizontal = Qz.Space.xs, vertical = Qz.Space.xxs)
+                .pointerInput(Unit) {
+                    detectTapGestures { onSwap() }
+                },
+        )
+    }
+}
+
+@Composable
+private fun BottomControls(
+    state: CaptureUiState,
+    onShutter: () -> Unit,
+    onRaw: () -> Unit,
+    onVideoMode: (Boolean) -> Unit,
+    onOpenGallery: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = Qz.Space.lg, top = Qz.Space.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SegmentedRow(
+            options = listOf(stringResource(R.string.mode_photo), stringResource(R.string.mode_video)),
+            selectedIndex = if (state.videoMode) 1 else 0,
+            onSelect = { index -> onVideoMode(index == 1) },
+        )
+        Spacer(Modifier.height(Qz.Space.md))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            CircleButton(onClick = onOpenGallery, size = 46) {
+                GlyphIcon(Glyph.GALLERY, color = Qz.InkSupport)
+            }
+            if (state.videoMode) {
+                ShutterButton(
+                    onClick = onShutter,
+                    enabled = state.canShoot || state.recording,
+                    recording = state.recording,
+                )
+            } else {
+                ShutterButton(
+                    onClick = onShutter,
+                    enabled = state.canShoot && state.sequentialStage != SequentialStage.AWAITING_FLIP,
+                )
+            }
+            CircleButton(onClick = onRaw, size = 46, borderColor = Qz.LineControl) {
+                GlyphIcon(Glyph.RAW, color = Qz.InkSupport)
+            }
+        }
+        if (state.recording) {
+            Mono(
+                text = formatDuration(state.recordingSeconds),
+                color = Qz.Amber,
+                size = Qz.TypeScale.monoLarge,
+                modifier = Modifier.padding(top = Qz.Space.xs),
+            )
+        }
+    }
+}
+
+private fun formatDuration(seconds: Int): String {
+    val minutes = seconds / 60
+    val rest = seconds % 60
+    return "%02d:%02d".format(minutes, rest)
+}
+
+@Composable
+private fun PreviewSlotView(
+    host: PreviewHost,
+    slot: PreviewSlot,
+    modifier: Modifier,
+    look: StyleLook,
+) {
+    AndroidView(
+        modifier = modifier,
+        factory = { host.previewView(slot) },
+        update = { view ->
+            val matrix = PreviewGrade.colorMatrix(look)
+            view.setRenderEffect(
+                if (matrix == null) {
+                    null
+                } else {
+                    RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(matrix))
+                },
+            )
+        },
+    )
+}
+
+@Composable
+private fun PipOverlay(
+    layout: CompositeLayout,
+    onLayoutChange: (CompositeLayout) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val widthDp = maxWidth * layout.secondaryScale
+        val heightDp = widthDp * 4f / 3f
+        val margin = maxWidth * layout.marginRatio
+        var dragOffset by remember { mutableStateOf(Offset.Zero) }
+        var scaleFactor by remember { mutableStateOf(1f) }
+        val alignment = when (layout.corner) {
+            PipCorner.TOP_LEFT -> Alignment.TopStart
+            PipCorner.TOP_RIGHT -> Alignment.TopEnd
+            PipCorner.BOTTOM_LEFT -> Alignment.BottomStart
+            PipCorner.BOTTOM_RIGHT -> Alignment.BottomEnd
+        }
+        Box(
+            modifier = Modifier
+                .align(alignment)
+                .padding(margin)
+                .offset { IntOffset(dragOffset.x.roundToInt(), dragOffset.y.roundToInt()) }
+                .size(widthDp * scaleFactor, heightDp * scaleFactor)
+                .pointerInput(layout) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        dragOffset += pan
+                        scaleFactor = (scaleFactor * zoom).coerceIn(0.6f, 2.2f)
+                    }
+                }
+                .clip(RoundedCornerShape((layout.cornerRadiusRatio * 90).dp)),
+        ) {
+            content()
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape((layout.cornerRadiusRatio * 90).dp))
+                    .border(
+                        width = 1.5.dp,
+                        color = Qz.Ink.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape((layout.cornerRadiusRatio * 90).dp),
+                    ),
+            )
+        }
+        androidx.compose.runtime.LaunchedEffect(dragOffset, scaleFactor) {
+            if (dragOffset != Offset.Zero || scaleFactor != 1f) {
+                kotlinx.coroutines.delay(450)
+                val corner = cornerFor(dragOffset, layout.corner)
+                val scale = (layout.secondaryScale * scaleFactor).coerceIn(0.15f, 0.6f)
+                onLayoutChange(layout.copy(corner = corner, secondaryScale = scale))
+                dragOffset = Offset.Zero
+                scaleFactor = 1f
+            }
+        }
+    }
+}
+
+private fun cornerFor(offset: Offset, current: PipCorner): PipCorner {
+    val horizontal = when {
+        offset.x < -40f -> -1
+        offset.x > 40f -> 1
+        else -> 0
+    }
+    val vertical = when {
+        offset.y < -40f -> -1
+        offset.y > 40f -> 1
+        else -> 0
+    }
+    if (horizontal == 0 && vertical == 0) return current
+    val left = if (horizontal < 0) true else if (horizontal > 0) false else {
+        current == PipCorner.BOTTOM_LEFT || current == PipCorner.TOP_LEFT
+    }
+    val top = if (vertical < 0) true else if (vertical > 0) false else {
+        current == PipCorner.TOP_LEFT || current == PipCorner.TOP_RIGHT
+    }
+    return when {
+        top && left -> PipCorner.TOP_LEFT
+        top -> PipCorner.TOP_RIGHT
+        left -> PipCorner.BOTTOM_LEFT
+        else -> PipCorner.BOTTOM_RIGHT
+    }
+}
+
+@Composable
+private fun GridOverlay() {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val third = maxWidth / 3
+        val thirdHeight = maxHeight / 3
+        repeat(2) { index ->
+            Box(
+                Modifier
+                    .offset(x = third * (index + 1))
+                    .width(1.dp)
+                    .height(maxHeight)
+                    .background(Qz.Ink.copy(alpha = 0.12f)),
+            )
+            Box(
+                Modifier
+                    .offset(y = thirdHeight * (index + 1))
+                    .height(1.dp)
+                    .width(maxWidth)
+                    .background(Qz.Ink.copy(alpha = 0.12f)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FlipPrompt(onFlip: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(Qz.Space.lg),
+        verticalArrangement = Arrangement.Bottom,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Hairline(color = Qz.Amber.copy(alpha = 0.4f))
+        Text(
+            text = stringResource(R.string.flip_title),
+            color = Qz.Ink,
+            style = UltraCamTypography.titleLarge,
+            modifier = Modifier.padding(vertical = Qz.Space.sm),
+        )
+        Text(
+            text = stringResource(R.string.flip_body),
+            color = Qz.InkSecondary,
+            style = UltraCamTypography.bodyMedium,
+        )
+        Box(
+            modifier = Modifier
+                .padding(top = Qz.Space.md)
+                .fillMaxWidth()
+                .height(Qz.controlHeight)
+                .background(Qz.Ink.copy(alpha = 0.06f), RoundedCornerShape(Qz.Radius.sm))
+                .clickable(onClick = onFlip),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.flip_action),
+                color = Qz.Ink,
+                style = UltraCamTypography.labelLarge,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BusyOverlay(message: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Qz.Void.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Led()
+            Mono(
+                text = message.ifEmpty { stringResource(R.string.busy_working) },
+                color = Qz.Ink,
+                size = Qz.TypeScale.monoLarge,
+                modifier = Modifier.padding(top = Qz.Space.sm),
+            )
+        }
+    }
+}

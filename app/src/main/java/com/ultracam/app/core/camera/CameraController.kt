@@ -1,0 +1,574 @@
+package com.ultracam.app.core.camera
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.provider.MediaStore
+import android.util.Size
+import android.view.Surface
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.CompositionSettings
+import androidx.camera.core.ConcurrentCamera
+import androidx.camera.core.ConcurrentCamera.SingleCameraConfig
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.core.UseCaseGroup
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import com.ultracam.app.core.model.CompositeLayout
+import com.ultracam.app.core.model.ImageSize
+import com.ultracam.app.core.model.LayoutPreset
+import com.ultracam.app.core.model.PipCorner
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executor
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+
+enum class FlashSetting { AUTO, ON, OFF }
+
+enum class PreviewSlot { MAIN, PIP, COMPOSITE }
+
+interface CameraPreviewHost {
+    fun previewView(slot: PreviewSlot): PreviewView
+}
+
+data class Shot(val jpeg: ByteArray, val size: ImageSize, val role: LensRole)
+
+data class RawCapturePair(
+    val primary: Shot,
+    val secondary: Shot?,
+    val capturedAtMillis: Long,
+) {
+    val primaryIsBack: Boolean get() = primary.role == LensRole.BACK
+}
+
+class CaptureFailure(
+    message: String,
+    cause: Throwable? = null,
+    val recoverable: Boolean = false,
+) : Exception(message, cause)
+
+/**
+ * CameraX 会话编排：单摄 / 双摄并发 / 顺序拍摄 / 合成录制。
+ *
+ * 约定：
+ * - 所有 bind/unbind 都在主线程；
+ * - 拍照回调里的字节拷贝放到 IO；
+ * - 双摄绑定失败一律抛 [CaptureFailure]，由上层按降级阶梯处理，绝不静默降级。
+ */
+class CameraController(
+    private val context: Context,
+    private val session: CameraSession,
+) {
+
+    private val mainExecutor: Executor = ContextCompat.getMainExecutor(context)
+
+    private var provider: ProcessCameraProvider? = null
+    private var concurrentCamera: ConcurrentCamera? = null
+    var activeCamera: Camera? = null
+        private set
+
+    private var mainCapture: ImageCapture? = null
+    private var pipCapture: ImageCapture? = null
+    private var mainRole: LensRole = LensRole.BACK
+    private var pipRole: LensRole = LensRole.FRONT
+    private var boundMode: CaptureMode = CaptureMode.SINGLE_BACK
+
+    private var videoCapture: VideoCapture<Recorder>? = null
+    private var recording: Recording? = null
+    private var recordingResult: CompletableDeferred<Uri>? = null
+
+    private var mainPreviewView: PreviewView? = null
+
+    val mode: CaptureMode get() = boundMode
+    val primaryRole: LensRole get() = mainRole
+
+    // ---------------------------------------------------------------- 照片
+
+    suspend fun openPhoto(
+        owner: androidx.lifecycle.LifecycleOwner,
+        host: CameraPreviewHost,
+        mode: CaptureMode,
+        pair: ConcurrentPair?,
+        layout: CompositeLayout,
+        ultraHdr: Boolean = false,
+    ): CaptureMode = withContext(Dispatchers.Main) {
+        release()
+        val cameraProvider = session.provider()
+        provider = cameraProvider
+        cameraProvider.unbindAll()
+
+        when (mode) {
+            CaptureMode.CONCURRENT -> {
+                if (pair == null) {
+                    throw CaptureFailure("本机没有可用的前后并发行，无法开启双摄", recoverable = true)
+                }
+                bindConcurrent(cameraProvider, owner, host, pair, layout)
+                boundMode = CaptureMode.CONCURRENT
+            }
+
+            CaptureMode.SEQUENTIAL -> {
+                bindSingle(cameraProvider, owner, host, primaryRoleOf(layout), ultraHdr)
+                boundMode = CaptureMode.SEQUENTIAL
+            }
+
+            CaptureMode.SINGLE_BACK -> {
+                bindSingle(cameraProvider, owner, host, LensRole.BACK, ultraHdr)
+                boundMode = CaptureMode.SINGLE_BACK
+            }
+        }
+        boundMode
+    }
+
+    /** 顺序拍摄翻转镜头：解绑重挂，保留当前取景布局。 */
+    suspend fun bindLens(
+        owner: androidx.lifecycle.LifecycleOwner,
+        host: CameraPreviewHost,
+        role: LensRole,
+    ) = withContext(Dispatchers.Main) {
+        val cameraProvider = provider ?: session.provider().also { provider = it }
+        cameraProvider.unbindAll()
+        bindSingle(cameraProvider, owner, host, role)
+    }
+
+    private fun bindSingle(
+        cameraProvider: ProcessCameraProvider,
+        owner: androidx.lifecycle.LifecycleOwner,
+        host: CameraPreviewHost,
+        role: LensRole,
+        ultraHdr: Boolean = false,
+    ) {
+        val preview = Preview.Builder()
+            .setTargetRotation(Surface.ROTATION_0)
+            .build()
+        val captureBuilder = ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setResolutionSelector(captureResolutionSelector())
+            .setTargetRotation(Surface.ROTATION_0)
+        if (ultraHdr) {
+            // JPEG_R：保留相机原生 HDR 增益图。这一档不做应用侧调色，否则增益图会丢。
+            captureBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR)
+        }
+        val capture = captureBuilder.build()
+        val view = host.previewView(PreviewSlot.MAIN)
+        mainPreviewView = view
+        preview.setSurfaceProvider(view.surfaceProvider)
+        val group = UseCaseGroup.Builder()
+            .addUseCase(preview)
+            .addUseCase(capture)
+            .build()
+        activeCamera = cameraProvider.bindToLifecycle(owner, selectorFor(role), group)
+        mainCapture = capture
+        pipCapture = null
+        mainRole = role
+    }
+
+    private fun bindConcurrent(
+        cameraProvider: ProcessCameraProvider,
+        owner: androidx.lifecycle.LifecycleOwner,
+        host: CameraPreviewHost,
+        pair: ConcurrentPair,
+        layout: CompositeLayout,
+    ) {
+        val primary = if (layout.primaryIsBack) LensRole.BACK else LensRole.FRONT
+        val secondary = if (layout.primaryIsBack) LensRole.FRONT else LensRole.BACK
+        val primaryId = if (primary == LensRole.BACK) pair.backId else pair.frontId
+        val secondaryId = if (secondary == LensRole.BACK) pair.backId else pair.frontId
+
+        val mainPreview = Preview.Builder().setTargetRotation(Surface.ROTATION_0).build()
+        val pipPreview = Preview.Builder().setTargetRotation(Surface.ROTATION_0).build()
+        val mainShot = ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setResolutionSelector(captureResolutionSelector())
+            .setTargetRotation(Surface.ROTATION_0)
+            .build()
+        val pipShot = ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setResolutionSelector(captureResolutionSelector())
+            .setTargetRotation(Surface.ROTATION_0)
+            .build()
+
+        val mainView = host.previewView(PreviewSlot.MAIN)
+        mainPreviewView = mainView
+        mainPreview.setSurfaceProvider(mainView.surfaceProvider)
+        pipPreview.setSurfaceProvider(host.previewView(PreviewSlot.PIP).surfaceProvider)
+
+        val mainGroup = UseCaseGroup.Builder()
+            .addUseCase(mainPreview)
+            .addUseCase(mainShot)
+            .build()
+        val pipGroup = UseCaseGroup.Builder()
+            .addUseCase(pipPreview)
+            .addUseCase(pipShot)
+            .build()
+
+        val configs = listOf(
+            SingleCameraConfig(selectorForId(primaryId), mainGroup, owner),
+            SingleCameraConfig(selectorForId(secondaryId), pipGroup, owner),
+        )
+        concurrentCamera = try {
+            cameraProvider.bindToLifecycle(configs)
+        } catch (error: IllegalArgumentException) {
+            throw CaptureFailure(
+                "本机拒绝了前后摄并发绑定：${error.message}",
+                error,
+                recoverable = true,
+            )
+        } catch (error: UnsupportedOperationException) {
+            throw CaptureFailure(
+                "相机正被其他应用占用，暂时无法开启双摄：${error.message}",
+                error,
+                recoverable = true,
+            )
+        }
+        activeCamera = concurrentCamera?.cameras?.firstOrNull()
+        mainCapture = mainShot
+        pipCapture = pipShot
+        mainRole = primary
+        pipRole = secondary
+    }
+
+    suspend fun captureBoth(flash: FlashSetting): RawCapturePair {
+        val main = mainCapture ?: throw CaptureFailure("相机尚未就绪", recoverable = true)
+        val pip = pipCapture ?: throw CaptureFailure("副摄尚未就绪", recoverable = true)
+        applyFlash(main, flash)
+        applyFlash(pip, flash)
+        val (primary, secondary) = coroutineScope {
+            val primaryDeferred = async { take(main, mainRole) }
+            val secondaryDeferred = async { take(pip, pipRole) }
+            primaryDeferred.await() to secondaryDeferred.await()
+        }
+        return RawCapturePair(primary, secondary, System.currentTimeMillis())
+    }
+
+    suspend fun captureOne(flash: FlashSetting): Shot {
+        val capture = mainCapture ?: throw CaptureFailure("相机尚未就绪", recoverable = true)
+        applyFlash(capture, flash)
+        return take(capture, mainRole)
+    }
+
+    private suspend fun take(capture: ImageCapture, role: LensRole): Shot {
+        try {
+            return withTimeout(CAPTURE_TIMEOUT_MS) {
+            suspendCancellableCoroutine { continuation ->
+                capture.takePicture(
+                    mainExecutor,
+                    object : ImageCapture.OnImageCapturedCallback() {
+                        override fun onCaptureSuccess(image: ImageProxy) {
+                            try {
+                                val bytes = copyBytes(image)
+                                continuation.resume(
+                                    Shot(bytes, ImageSize(image.width, image.height), role),
+                                )
+                            } catch (error: Throwable) {
+                                continuation.resumeWithException(
+                                    CaptureFailure("读取图像失败：${error.message}", error, recoverable = true),
+                                )
+                            } finally {
+                                image.close()
+                            }
+                        }
+
+                        override fun onError(exception: ImageCaptureException) {
+                            continuation.resumeWithException(
+                                CaptureFailure(
+                                    "拍照失败（${exception.imageCaptureError}）：${exception.message}",
+                                    exception,
+                                    recoverable = true,
+                                ),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        } catch (error: CaptureFailure) {
+            throw error
+        } catch (error: Throwable) {
+            throw CaptureFailure("拍照超时：${error.message}", error, recoverable = true)
+        }
+    }
+
+    private fun copyBytes(image: ImageProxy): ByteArray {
+        val buffer = image.planes[0].buffer
+        val bytes = ByteArray(buffer.remaining())
+        buffer.get(bytes)
+        return bytes
+    }
+
+    // ---------------------------------------------------------------- 视频
+
+    /**
+     * 合成模式绑定：两个 SingleCameraConfig 共享同一个 Preview + VideoCapture，
+     * 由 CameraX 直接输出画中画视频。
+     *
+     * 只有角落小窗与叠化两种版式能映射到 [CompositionSettings]；
+     * 分屏版式在录制时按小窗处理，界面会给出说明。
+     */
+    suspend fun openVideo(
+        owner: androidx.lifecycle.LifecycleOwner,
+        host: CameraPreviewHost,
+        pair: ConcurrentPair?,
+        layout: CompositeLayout,
+    ): Boolean = withContext(Dispatchers.Main) {
+        release()
+        val cameraProvider = session.provider()
+        provider = cameraProvider
+        cameraProvider.unbindAll()
+
+        val recorder = Recorder.Builder()
+            .setQualitySelector(
+                QualitySelector.from(
+                    Quality.FHD,
+                    FallbackStrategy.lowerQualityOrHigherThan(Quality.HD),
+                ),
+            )
+            .build()
+        val video = VideoCapture.withOutput(recorder)
+        val preview = Preview.Builder()
+            .setTargetRotation(Surface.ROTATION_0)
+            .build()
+        preview.setSurfaceProvider(host.previewView(PreviewSlot.COMPOSITE).surfaceProvider)
+        videoCapture = video
+
+        if (pair == null) {
+            activeCamera = cameraProvider.bindToLifecycle(
+                owner,
+                selectorFor(LensRole.BACK),
+                UseCaseGroup.Builder().addUseCase(preview).addUseCase(video).build(),
+            )
+            boundMode = CaptureMode.SINGLE_BACK
+            mainRole = LensRole.BACK
+            return@withContext false
+        }
+
+        val primaryId = if (layout.primaryIsBack) pair.backId else pair.frontId
+        val secondaryId = if (layout.primaryIsBack) pair.backId else pair.frontId
+        val group = UseCaseGroup.Builder()
+            .addUseCase(preview)
+            .addUseCase(video)
+            .build()
+        val primarySettings = CompositionSettings.Builder()
+            .setAlpha(1f)
+            .setOffset(0f, 0f)
+            .setScale(1f, 1f)
+            .setZOrder(0)
+            .build()
+        val secondarySettings = compositionFor(layout)
+        val configs = listOf(
+            SingleCameraConfig(selectorForId(primaryId), group, primarySettings, owner),
+            SingleCameraConfig(selectorForId(secondaryId), group, secondarySettings, owner),
+        )
+        concurrentCamera = try {
+            cameraProvider.bindToLifecycle(configs)
+        } catch (error: IllegalArgumentException) {
+            throw CaptureFailure("本机拒绝了合成录制绑定：${error.message}", error, recoverable = true)
+        }
+        activeCamera = concurrentCamera?.cameras?.firstOrNull()
+        boundMode = CaptureMode.CONCURRENT
+        mainRole = if (layout.primaryIsBack) LensRole.BACK else LensRole.FRONT
+        true
+    }
+
+    suspend fun startRecording(): Unit {
+        val video = videoCapture ?: throw CaptureFailure("录制尚未就绪", recoverable = true)
+        val name = "UltraCam_${timestamp()}.mp4"
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, name)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/UltraCam")
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val options = MediaStoreOutputOptions.Builder(
+            context.contentResolver,
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+        ).setContentValues(values).build()
+
+        val pending = CompletableDeferred<Uri>()
+        recordingResult = pending
+        val prepared = video.output.prepareRecording(context, options)
+        val withAudio = if (hasAudioPermission()) prepared.withAudioEnabled() else prepared
+        recording = withAudio.start(mainExecutor) { event ->
+            when (event) {
+                is VideoRecordEvent.Finalize -> {
+                    val uri = event.outputResults.outputUri
+                    val target = pending
+                    if (event.hasError()) {
+                        target.completeExceptionally(
+                            CaptureFailure("录制未能完成，错误码 ${event.error}"),
+                        )
+                    } else {
+                        target.complete(uri)
+                    }
+                }
+
+                else -> Unit
+            }
+        }
+    }
+
+    suspend fun stopRecording(): Uri {
+        val pending = recordingResult ?: throw CaptureFailure("当前没有在录制")
+        recording?.stop()
+        recording = null
+        val uri = try {
+            withTimeout(RECORDING_STOP_TIMEOUT_MS) { pending.await() }
+        } catch (error: Throwable) {
+            recordingResult = null
+            throw CaptureFailure("结束录制失败：${error.message}", error, recoverable = true)
+        }
+        finalizePending(uri)
+        recordingResult = null
+        return uri
+    }
+
+    suspend fun updateComposition(layout: CompositeLayout) = withContext(Dispatchers.Main) {
+        val camera = concurrentCamera ?: return@withContext
+        val primary = CompositionSettings.Builder()
+            .setAlpha(1f)
+            .setOffset(0f, 0f)
+            .setScale(1f, 1f)
+            .setZOrder(0)
+            .build()
+        camera.setCompositionSettings(listOf(primary, compositionFor(layout)))
+    }
+
+    private fun compositionFor(layout: CompositeLayout): CompositionSettings {
+        val safe = layout.sanitized()
+        val scale = safe.secondaryScale
+        val margin = safe.marginRatio
+        val center = when (safe.corner) {
+            PipCorner.BOTTOM_RIGHT, PipCorner.TOP_RIGHT -> 1f - margin - scale / 2f
+            PipCorner.BOTTOM_LEFT, PipCorner.TOP_LEFT -> margin + scale / 2f
+        }
+        val centerY = when (safe.corner) {
+            PipCorner.BOTTOM_RIGHT, PipCorner.BOTTOM_LEFT -> 1f - margin - scale / 2f
+            PipCorner.TOP_RIGHT, PipCorner.TOP_LEFT -> margin + scale / 2f
+        }
+        val offsetX = center * 2f - 1f
+        val offsetY = centerY * 2f - 1f
+        val blend = safe.preset == LayoutPreset.FULL_BLEND
+        return CompositionSettings.Builder()
+            .setAlpha(if (blend) safe.blendOpacity else 1f)
+            .setOffset(offsetX, offsetY)
+            .setScale(if (blend) 1f else scale, if (blend) 1f else scale)
+            .setRoundedCornerRatio((safe.cornerRadiusRatio * 2f).coerceIn(0f, 1f))
+            .setBorderWidthRatio((safe.borderWidthRatio * 2f).coerceIn(0f, 1f))
+            .setBorderColor(safe.borderColor)
+            .setZOrder(1)
+            .build()
+    }
+
+    private fun finalizePending(uri: Uri) {
+        val values = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+        runCatching { context.contentResolver.update(uri, values, null, null) }
+    }
+
+    // ---------------------------------------------------------------- 交互
+
+    fun setTorch(enabled: Boolean) {
+        activeCamera?.cameraControl?.enableTorch(enabled)
+    }
+
+    fun setZoom(ratio: Float) {
+        val camera = activeCamera ?: return
+        val info = camera.cameraInfo
+        val min = info.zoomState.value?.minZoomRatio ?: 1f
+        val max = info.zoomState.value?.maxZoomRatio ?: 1f
+        camera.cameraControl.setZoomRatio(ratio.coerceIn(min, max))
+    }
+
+    fun focus(x: Float, y: Float) {
+        val camera = activeCamera ?: return
+        val view = mainPreviewView ?: return
+        val point = view.meteringPointFactory.createPoint(x, y)
+        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF)
+            .setAutoCancelDuration(FOCUS_AUTO_CANCEL_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        camera.cameraControl.startFocusAndMetering(action)
+    }
+
+    // ---------------------------------------------------------------- 生命周期
+
+    suspend fun release() = withContext(Dispatchers.Main) {
+        recording?.stop()
+        recording = null
+        recordingResult = null
+        provider?.unbindAll()
+        concurrentCamera = null
+        activeCamera = null
+        mainCapture = null
+        pipCapture = null
+        videoCapture = null
+        mainPreviewView = null
+    }
+
+    private fun applyFlash(capture: ImageCapture, flash: FlashSetting) {
+        capture.flashMode = when (flash) {
+            FlashSetting.AUTO -> ImageCapture.FLASH_MODE_AUTO
+            FlashSetting.ON -> ImageCapture.FLASH_MODE_ON
+            FlashSetting.OFF -> ImageCapture.FLASH_MODE_OFF
+        }
+    }
+
+    private fun selectorFor(role: LensRole): CameraSelector = when (role) {
+        LensRole.BACK -> CameraSelector.DEFAULT_BACK_CAMERA
+        LensRole.FRONT -> CameraSelector.DEFAULT_FRONT_CAMERA
+    }
+
+    private fun selectorForId(cameraId: String): CameraSelector =
+        Camera2Interop.getCameraSelectorFromCameraId(cameraId)
+
+    private fun primaryRoleOf(layout: CompositeLayout): LensRole =
+        if (layout.primaryIsBack) LensRole.BACK else LensRole.FRONT
+
+    private fun captureResolutionSelector(): ResolutionSelector = ResolutionSelector.Builder()
+        .setResolutionStrategy(
+            ResolutionStrategy(
+                Size(CONCURRENT_MAX_WIDTH, CONCURRENT_MAX_HEIGHT),
+                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
+            ),
+        )
+        .build()
+
+    private fun hasAudioPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private fun timestamp(): String =
+        SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
+    companion object {
+        /** AOSP 保证的前后并发流上限：1440p JPEG。 */
+        const val CONCURRENT_MAX_WIDTH = 1920
+        const val CONCURRENT_MAX_HEIGHT = 1440
+        private const val CAPTURE_TIMEOUT_MS = 15_000L
+        private const val RECORDING_STOP_TIMEOUT_MS = 20_000L
+        private const val FOCUS_AUTO_CANCEL_SECONDS = 5L
+    }
+}

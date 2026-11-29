@@ -1,0 +1,183 @@
+package com.ultracam.app.core.camera
+
+import android.app.ActivityManager
+import android.content.Context
+import android.graphics.ImageFormat
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.params.StreamConfigurationMap
+import android.os.Build
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.core.CameraInfo
+import androidx.camera.core.CameraSelector
+import androidx.camera.lifecycle.ProcessCameraProvider
+import com.ultracam.app.core.model.ImageSize
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+interface CameraCapabilityProbe {
+    /** 幂等、可缓存；首次调用会触发相机枚举。 */
+    suspend fun probe(): CameraCapabilities
+}
+
+/**
+ * 基于 CameraX / Camera2 的能力探测。
+ *
+ * 并发前后摄是设备可选能力：只有 [ProcessCameraProvider.availableConcurrentCameraInfos]
+ * 里真的存在「后置 + 前置」的组合，才认为本机支持同拍。
+ */
+class CameraXCapabilityProbe(
+    private val context: Context,
+    private val session: CameraSession,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : CameraCapabilityProbe {
+
+    private val cameraManager: CameraManager? = context.getSystemService(CameraManager::class.java)
+    private val mutex = Mutex()
+    private var cached: CameraCapabilities? = null
+
+    override suspend fun probe(): CameraCapabilities {
+        cached?.let { return it }
+        return mutex.withLock {
+            cached ?: withContext(ioDispatcher) {
+                val result = try {
+                    buildCapabilities(session.provider())
+                } catch (throwable: Throwable) {
+                    CameraCapabilities.EMPTY.copy(
+                        probeError = throwable.message ?: throwable.javaClass.simpleName,
+                    )
+                }
+                cached = result
+                result
+            }
+        }
+    }
+
+    private fun buildCapabilities(provider: ProcessCameraProvider): CameraCapabilities {
+        val infos = provider.availableCameraInfos
+        val summaries = infos.mapNotNull { info -> summaryOf(info) }
+        val hasBack = infos.any { it.lensFacingOrNull() == CameraSelector.LENS_FACING_BACK }
+        val hasFront = infos.any { it.lensFacingOrNull() == CameraSelector.LENS_FACING_FRONT }
+
+        val pair = findConcurrentPair(provider, infos)
+        val backInfo = infos.firstOrNull { it.lensFacingOrNull() == CameraSelector.LENS_FACING_BACK }
+        val backCharacteristics = backInfo?.let { characteristicsOf(it) }
+
+        return CameraCapabilities(
+            hasBack = hasBack,
+            hasFront = hasFront,
+            concurrentPair = pair,
+            supportsRealtimeEffect = supportsRealtimeEffect(context),
+            supportsUltraHdr = supportsUltraHdr(backCharacteristics),
+            supportsRaw = supportsRaw(backCharacteristics),
+            supportsHeif = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P,
+            cameras = summaries,
+        )
+    }
+
+    private fun findConcurrentPair(
+        provider: ProcessCameraProvider,
+        infos: List<CameraInfo>,
+    ): ConcurrentPair? {
+        val combinations = provider.availableConcurrentCameraInfos
+        if (combinations.isEmpty()) return null
+        for (combination in combinations) {
+            if (combination.size < 2) continue
+            val back = combination.firstOrNull { it.lensFacingOrNull() == CameraSelector.LENS_FACING_BACK }
+                ?: continue
+            val front = combination.firstOrNull { it.lensFacingOrNull() == CameraSelector.LENS_FACING_FRONT }
+                ?: continue
+            if (!infos.contains(back) || !infos.contains(front)) continue
+            return ConcurrentPair(
+                backId = cameraIdOf(back),
+                frontId = cameraIdOf(front),
+                backMaxJpeg = maxJpegSize(characteristicsOf(back)),
+                frontMaxJpeg = maxJpegSize(characteristicsOf(front)),
+            )
+        }
+        return null
+    }
+
+    private fun summaryOf(info: CameraInfo): CameraSummary? {
+        val characteristics = characteristicsOf(info) ?: return null
+        val facing = info.lensFacingOrNull() ?: return null
+        return CameraSummary(
+            cameraId = cameraIdOf(info),
+            lensFacing = facingLabel(facing),
+            maxJpegSize = maxJpegSize(characteristics),
+            focalLengthsMm = characteristics
+                .get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                ?.toList()
+                .orEmpty(),
+            hardwareLevel = hardwareLevelLabel(
+                characteristics.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL),
+            ),
+        )
+    }
+
+    private fun characteristicsOf(info: CameraInfo): CameraCharacteristics? = try {
+        val id = Camera2CameraInfo.from(info).cameraId
+        cameraManager?.getCameraCharacteristics(id)
+    } catch (throwable: Throwable) {
+        null
+    }
+
+    private fun cameraIdOf(info: CameraInfo): String = try {
+        Camera2CameraInfo.from(info).cameraId
+    } catch (throwable: Throwable) {
+        "unknown"
+    }
+
+    private fun maxJpegSize(characteristics: CameraCharacteristics?): ImageSize {
+        val map = characteristics?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            ?: return ImageSize.UNKNOWN
+        return largest(map, ImageFormat.JPEG)
+    }
+
+    private fun largest(map: StreamConfigurationMap, format: Int): ImageSize {
+        val sizes = map.getOutputSizes(format) ?: return ImageSize.UNKNOWN
+        val biggest = sizes.maxByOrNull { it.width.toLong() * it.height } ?: return ImageSize.UNKNOWN
+        return ImageSize(biggest.width, biggest.height)
+    }
+
+    private fun supportsRaw(characteristics: CameraCharacteristics?): Boolean {
+        val map = characteristics?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return false
+        return !map.getOutputSizes(ImageFormat.RAW_SENSOR).isNullOrEmpty()
+    }
+
+    private fun supportsUltraHdr(characteristics: CameraCharacteristics?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        val map = characteristics?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return false
+        return !map.getOutputSizes(ImageFormat.JPEG_R).isNullOrEmpty()
+    }
+
+    private fun supportsRealtimeEffect(context: Context): Boolean {
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            ?: return false
+        return activityManager.deviceConfigurationInfo.reqGlEsVersion >= 0x30000
+    }
+
+    private fun facingLabel(facing: Int): String = when (facing) {
+        CameraSelector.LENS_FACING_BACK -> "BACK"
+        CameraSelector.LENS_FACING_FRONT -> "FRONT"
+        else -> "EXTERNAL"
+    }
+
+    private fun hardwareLevelLabel(level: Int?): String = when (level) {
+        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "LEGACY"
+        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "LIMITED"
+        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> "FULL"
+        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> "LEVEL_3"
+        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL -> "EXTERNAL"
+        else -> "UNKNOWN"
+    }
+
+    private fun CameraInfo.lensFacingOrNull(): Int? = try {
+        lensFacing
+    } catch (throwable: Throwable) {
+        null
+    }
+}

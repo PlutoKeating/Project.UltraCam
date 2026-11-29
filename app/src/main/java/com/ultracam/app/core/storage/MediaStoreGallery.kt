@@ -1,0 +1,208 @@
+package com.ultracam.app.core.storage
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
+import android.util.Size
+import androidx.exifinterface.media.ExifInterface
+import com.ultracam.app.core.gallery.CaptureSidecar
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class GalleryItem(
+    val uri: Uri,
+    val displayName: String,
+    val addedAtMillis: Long,
+    val width: Int,
+    val height: Int,
+)
+
+/**
+ * 成片入库。写入 `Pictures/UltraCam/`，用 IS_PENDING 保证半成品不会被相册扫到。
+ *
+ * 只读自己写入的媒体，所以不需要 READ_MEDIA_IMAGES 权限。
+ */
+class MediaStoreGallery(private val context: Context) {
+
+    private val resolver get() = context.contentResolver
+
+    suspend fun savePhoto(
+        jpeg: ByteArray,
+        captureId: String,
+        sidecar: CaptureSidecar,
+    ): Uri = withContext(Dispatchers.IO) {
+        val name = "UltraCam_${timestamp()}.jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, RELATIVE_PATH)
+            put(MediaStore.Images.Media.DATE_TAKEN, sidecar.capturedAtMillis)
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("无法在相册中创建条目")
+        try {
+            resolver.openOutputStream(uri)?.use { stream -> stream.write(jpeg) }
+                ?: throw IllegalStateException("无法写入相册条目")
+            writeExif(uri, captureId)
+            val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+            resolver.update(uri, publish, null, null)
+            uri
+        } catch (error: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw error
+        }
+    }
+
+    suspend fun items(limit: Int = 400): List<GalleryItem> = withContext(Dispatchers.IO) {
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.DATE_ADDED,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT,
+        )
+        val selection = "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? AND " +
+            "${MediaStore.Images.Media.IS_PENDING} = 0"
+        val args = arrayOf("$RELATIVE_PATH%")
+        val result = ArrayList<GalleryItem>()
+        resolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            selection,
+            args,
+            "${MediaStore.Images.Media.DATE_ADDED} DESC",
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+            val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+            val widthColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
+            val heightColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
+            while (cursor.moveToNext() && result.size < limit) {
+                val id = cursor.getLong(idColumn)
+                result.add(
+                    GalleryItem(
+                        uri = Uri.withAppendedPath(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            id.toString(),
+                        ),
+                        displayName = cursor.getString(nameColumn) ?: "UltraCam",
+                        addedAtMillis = (cursor.getLong(dateColumn) ?: 0L) * 1000L,
+                        width = cursor.getInt(widthColumn),
+                        height = cursor.getInt(heightColumn),
+                    ),
+                )
+            }
+        }
+        result
+    }
+
+    /** RAW 原片（DNG）单独入库，放 DCIM 下，方便用户接电脑直接取用。 */
+    suspend fun saveRaw(dng: ByteArray, captureId: String): Uri = withContext(Dispatchers.IO) {
+        val name = "UltraCam_${timestamp()}.dng"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, MIME_DNG)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, RAW_RELATIVE_PATH)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri = resolver.insert(collection, values)
+            ?: throw IllegalStateException("无法创建 RAW 条目")
+        try {
+            resolver.openOutputStream(uri)?.use { stream -> stream.write(dng) }
+                ?: throw IllegalStateException("无法写入 RAW 条目")
+            val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            resolver.update(uri, publish, null, null)
+            uri
+        } catch (error: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw error
+        }
+    }
+
+    suspend fun delete(uri: Uri) = withContext(Dispatchers.IO) {
+        resolver.delete(uri, null, null)
+    }
+
+    suspend fun loadBitmap(uri: Uri, maxSize: Int = 1600): Bitmap? = withContext(Dispatchers.IO) {
+        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { stream ->
+            android.graphics.BitmapFactory.decodeStream(stream, null, options)
+        }
+        val sample = sampleSizeFor(options.outWidth, options.outHeight, maxSize)
+        val decodeOptions = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        resolver.openInputStream(uri)?.use { stream ->
+            android.graphics.BitmapFactory.decodeStream(stream, null, decodeOptions)
+        }
+    }
+
+    suspend fun loadThumbnail(uri: Uri, size: Int = 360): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            resolver.loadThumbnail(uri, Size(size, size), null)
+        } catch (error: Throwable) {
+            loadBitmap(uri, size)
+        }
+    }
+
+    suspend fun captureIdOf(uri: Uri): String? = withContext(Dispatchers.IO) {
+        try {
+            resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+                val exif = ExifInterface(descriptor.fileDescriptor)
+                exif.getAttribute(ExifInterface.TAG_USER_COMMENT)
+                    ?.removePrefix(CAPTURE_ID_PREFIX)
+                    ?.takeIf { it.isNotEmpty() }
+            }
+        } catch (error: Throwable) {
+            null
+        }
+    }
+
+    suspend fun sidecarOf(uri: Uri): CaptureSidecar? {
+        val captureId = captureIdOf(uri) ?: return null
+        return CaptureStorage(context).loadSidecar(captureId)
+    }
+
+    private fun writeExif(uri: Uri, captureId: String) {
+        try {
+            resolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
+                val exif = ExifInterface(descriptor.fileDescriptor)
+                exif.setAttribute(ExifInterface.TAG_SOFTWARE, "UltraCam")
+                exif.setAttribute(ExifInterface.TAG_USER_COMMENT, "$CAPTURE_ID_PREFIX$captureId")
+                exif.setAttribute(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL.toString(),
+                )
+                exif.saveAttributes()
+            }
+        } catch (error: Throwable) {
+            // EXIF 写失败不影响成片本身，captureId 缺失只会让「再编辑」退回为只读查看。
+        }
+    }
+
+    private fun sampleSizeFor(width: Int, height: Int, maxSize: Int): Int {
+        if (width <= 0 || height <= 0 || maxSize <= 0) return 1
+        var sample = 1
+        var longSide = maxOf(width, height)
+        while (longSide / 2 >= maxSize) {
+            sample *= 2
+            longSide /= 2
+        }
+        return sample
+    }
+
+    private fun timestamp(): String =
+        SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
+    companion object {
+        const val RELATIVE_PATH = "Pictures/UltraCam"
+        const val RAW_RELATIVE_PATH = "DCIM/UltraCam"
+        const val MIME_DNG = "image/x-adobe-dng"
+        private const val CAPTURE_ID_PREFIX = "ultracam:"
+    }
+}
