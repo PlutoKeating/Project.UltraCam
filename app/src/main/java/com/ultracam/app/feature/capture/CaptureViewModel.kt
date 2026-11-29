@@ -633,7 +633,7 @@ class CaptureViewModel(
                     )
                 }
             }
-            mutableState.value.thumbnails.values.forEach { it.recycle() }
+            // 缩略图不主动回收：风格条可能正在绘制上一帧。
             mutableState.value = mutableState.value.copy(
                 thumbnails = thumbnails,
                 styleEntries = entries,
@@ -668,7 +668,6 @@ class CaptureViewModel(
     override fun onCleared() {
         super.onCleared()
         watchdog.stop()
-        mutableState.value.thumbnails.values.forEach { it.recycle() }
     }
 
     companion object {

@@ -158,7 +158,8 @@ fun GalleryScreen(
                 }
             }
         }
-        if (state.error != null) {
+        val error = state.error
+        if (error != null) {
             androidx.compose.foundation.layout.Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -166,7 +167,7 @@ fun GalleryScreen(
                     .padding(horizontal = Qz.Space.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Mono(text = state.error!!, color = Qz.Amber)
+                Mono(text = error, color = Qz.Amber)
             }
         }
     }

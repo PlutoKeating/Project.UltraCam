@@ -168,9 +168,8 @@ class DetailViewModel(
         previewJob = viewModelScope.launch {
             delay(220)
             val bitmap = renderPreview(originals, nextStyle, nextLayout)
-            val previous = mutableState.value.preview
+            // 不回收上一张预览：Compose 可能仍在绘制它，交给 GC 更安全。
             mutableState.value = mutableState.value.copy(preview = bitmap)
-            if (previous != null && previous !== bitmap) previous.recycle()
         }
     }
 
@@ -240,11 +239,6 @@ class DetailViewModel(
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        mutableState.value.preview?.recycle()
     }
 
     companion object {
