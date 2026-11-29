@@ -1,0 +1,32 @@
+# Android / Gradle
+.gradle/
+build/
+*/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.hprof
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Kotlin
+.kotlin/
+
+# Secrets / local
+.env
+keystore.properties
+*.jks
+*.keystore
+
+# Generated docs assets
+/docs/assets/local/
