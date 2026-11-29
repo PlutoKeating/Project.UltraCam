@@ -123,6 +123,8 @@ class CaptureViewModel(
                 negotiation = negotiation,
                 mode = negotiation.mode,
                 hint = negotiation.hint,
+                styleEntries = StyleStripEntries.build(styleRepository),
+                selectedEntryId = StyleStripEntries.entryIdOf(mutableState.value.style),
             )
             // 探测完成时如果页面已经挂上取景，立刻开会话。
             if (host != null && owner != null) {
