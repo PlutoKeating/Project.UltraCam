@@ -88,6 +88,19 @@ data class SettingsSnapshot(
 
 相机 DTO 同样归属 `core:model`：`CameraCapabilities`、`CameraSummary`、`ConcurrentPair`、`CameraIds`、`Negotiation`、`CaptureMode`、`CaptureHint`、`LensRole`、`DegradeReason`、`Shot`、`CapturePairResult`、`RawCapturePair`。这样 `core:render` 无需反向依赖 `core:camera`。
 
+录像 DTO 同样归属 `core:model`：
+
+```kotlin
+data class RecordingMetadata(val captureId: String, val capturedAtMillis: Long, val width: Int, val height: Int, val hasAudio: Boolean)
+data class PartialRecording(val captureId: String, val file: File)
+enum class RecoveryState { PUBLISHED, READY, CORRUPT }
+data class RecordingRecovery(val captureId: String, val file: File?, val state: RecoveryState)
+data class VideoPlaybackInfo(val width: Int, val height: Int)
+interface VideoPlaybackInspector { fun inspect(file: File): VideoPlaybackInfo? }   // null = 不可播放
+```
+
+**语义**：`READY` 表示文件已保留但发布重试失败；`CORRUPT` 指向隔离后的 `.corrupt` 文件，不静默删除。
+
 ```kotlin
 sealed interface CapturePairResult {
     data class Both(val primary: Shot, val secondary: Shot) : CapturePairResult
@@ -200,7 +213,17 @@ class ManualController(context) {
     fun ranges(camera: Camera?): ManualRanges?                 // 从 CameraCharacteristics 读范围
     suspend fun apply(camera: Camera?, settings: ManualSettings)  // AE/AF 关闭，写 ISO/曝光/焦距
 }
+
+// 录像落盘端口：消费方定义，core:storage 实现；core:camera 不反向依赖 core:storage
+interface RecordingPersistence {
+    suspend fun newPartial(capturedAtMillis: Long, hasAudio: Boolean): PartialRecording
+    suspend fun finalizeReady(file: File): File
+    suspend fun publishReady(file: File, metadata: RecordingMetadata): Uri
+    suspend fun recover(): List<RecordingRecovery>
+}
 ```
+
+**录像事务**：状态链为 `.partial → .ready → MediaStore`。失败只保留 `READY` 文件与账本记录，不产生永久 `IS_PENDING`；`publishReady` 与 `recover` 都必须幂等。
 
 ---
 
@@ -284,11 +307,24 @@ class CaptureStorage(context) {
 class MediaStoreGallery(context) {
     suspend fun savePhoto(jpeg, captureId, sidecar): Uri          // Pictures/UltraCam，IS_PENDING
     suspend fun saveRaw(dng, captureId): Uri                      // DCIM/UltraCam，image/x-adobe-dng
+    suspend fun saveVideo(file: File, metadata: RecordingMetadata): Uri  // DCIM/UltraCam，确定性文件名
     suspend fun items(limit = 400): List<GalleryItem>
     suspend fun loadBitmap(uri, maxSize): Bitmap?; suspend fun loadThumbnail(uri, size): Bitmap?
     suspend fun captureIdOf(uri): String?                          // 读 EXIF UserComment
     suspend fun delete(uri)
 }
+
+class CaptureFileStore(root: File, inspector: VideoPlaybackInspector) {
+    fun newPartial(capturedAtMillis: Long, hasAudio: Boolean): PartialRecording
+    fun finalizeReady(file: File): File
+    fun markPublished(file: File, metadata: RecordingMetadata, publishedUri: String)
+    fun markPublishFailed(file: File)
+    fun quarantine(file: File): File
+    fun inspectAndPromote(file: File): Promotion                   // Ready(真实宽高) / Corrupt
+    fun descriptors(): List<StoredRecording>                       // 账本快照，供恢复扫描
+}
+class VideoRecoveryInspector(context) : VideoPlaybackInspector    // MediaMetadataRetriever，可播放才给尺寸
+class CapturePersistenceService(fileStore, gallery) : RecordingPersistence
 
 class AppSettings(context) { val snapshot: StateFlow<SettingsSnapshot>; fun update(transform) }
 class FileStyleRepository(context) : StyleRepository
@@ -300,7 +336,9 @@ object StyleStripEntries {                                   // core:style；10 
 class HeifExporter(context) { suspend fun export(bitmap: Bitmap): Uri }   // HEVC + MediaMuxer(HEIF)
 ```
 
-**MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。
+**MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。
+
+**录像文件事务**：`CaptureFileStore` 在私有 root 下用 `partial/`、`ready/`、`corrupt/` 与 `ledger.json`（临时文件原子替换）记录 `captureId/file/capturedAt/hasAudio/publishedUri/publishState`，发布时补全尺寸与 URI。目录内 rename 是原子的；`saveVideo` 按 `UltraCam_<captureId>.mp4` 与 `DCIM/UltraCam` 查询既有行（含 pending），已发布复用原 URI、残留 pending 删除后重试，因此重复发布不产生重复行。`recover()` 对每条账本记录做 inspector 检查：可播放的 partial 提升为 ready 并重试发布，不可播放的移入 `.corrupt`，发布失败保留 `READY`。
 
 ---
 

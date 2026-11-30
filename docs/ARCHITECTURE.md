@@ -73,7 +73,8 @@ feature/capabilities/      设备能力报告
 | `feature:gallery` | `core:render`、`core:storage`、`core:style`、`core:model`、`core:ui`、`core:gallery` |
 | `feature:settings` | `core:storage`、`core:style`、`core:model`、`core:ui` |
 | `feature:capabilities` | `core:camera`、`core:model`、`core:ui` |
-| `core:render` / `core:storage` | `core:model`、`core:style`、`core:gallery` |
+| `core:render` | `core:model`、`core:style`、`core:gallery` |
+| `core:storage` | `core:model`、`core:style`、`core:gallery`、`core:camera`（实现 `RecordingPersistence`；`core:camera` 不反向依赖本模块） |
 | `core:camera` / `core:style` / `core:gallery` | `core:model` |
 | `core:ui` | `core:model`（通过 `api` 公开 Compose 组件使用的模型类型） |
 | `core:model` | 无业务项目依赖 |
@@ -117,6 +118,8 @@ feature/capabilities/      设备能力报告
 ## 5. 双摄视频管线
 
 单会话合成模式：两个 `SingleCameraConfig` 按固定 `[BACK, FRONT]` 顺序绑定设备探测出的真实相机 ID，共享 `Preview` + `VideoCapture`；`videoLayerRoles()` 决定该顺序对应的全屏/叠加层，`CompositionSettings` 控制 PiP。拖动、缩放与主次互换只调 `setCompositionSettings()`，不重建会话；音频单轨 AAC。只有 `CaptureSessionState.dualVideoAllowed`（`CONCURRENT` 且未运行时降级）时才传并发 pair；关闭双摄或已降级时绑定单后置，单后置录像仍可用。
+
+录像落盘走消费方定义的 `RecordingPersistence` 端口（`core:camera`），由 `core:storage` 的 `CapturePersistenceService` 实现：CameraX 写私有 `.partial`，Finalize 后同目录原子 rename 为 `.ready`，再以 `UltraCam_<captureId>.mp4` 确定性发布到 `DCIM/UltraCam`。发布账本先写 captureId/capturedAt/hasAudio，成功后再补尺寸与 URI；账本用临时文件原子替换。失败保留 `.ready` 并允许重试，不可播放的 partial 隔离到 `.corrupt` 而不删除；任何路径都不留下永久 `IS_PENDING`，重复发布不会新增 MediaStore 行。进程重启时按账本幂等恢复为 PUBLISHED / READY / CORRUPT。
 
 ## 6. 风格系统
 

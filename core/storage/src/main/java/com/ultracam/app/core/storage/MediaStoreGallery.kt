@@ -8,6 +8,8 @@ import android.provider.MediaStore
 import android.util.Size
 import androidx.exifinterface.media.ExifInterface
 import com.ultracam.app.core.gallery.CaptureSidecar
+import com.ultracam.app.core.model.RecordingMetadata
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -126,6 +128,71 @@ class MediaStoreGallery(private val context: Context) {
         }
     }
 
+    /**
+     * 录像成片入库。文件名只由 captureId 决定，重试时先查同路径条目：
+     * 已发布直接复用 URI，残留 pending 删除后重试，避免「已入库、账本未更新」产生重复行。
+     */
+    suspend fun saveVideo(file: File, metadata: RecordingMetadata): Uri = withContext(Dispatchers.IO) {
+        val name = "UltraCam_${metadata.captureId}.mp4"
+        val existing = queryVideo(name)
+        if (existing != null) {
+            if (!existing.second) return@withContext existing.first
+            resolver.delete(existing.first, null, null)
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, name)
+            put(MediaStore.Video.Media.MIME_TYPE, MIME_MP4)
+            put(MediaStore.Video.Media.RELATIVE_PATH, VIDEO_RELATIVE_PATH)
+            put(MediaStore.Video.Media.DATE_TAKEN, metadata.capturedAtMillis)
+            put(MediaStore.Video.Media.WIDTH, metadata.width)
+            put(MediaStore.Video.Media.HEIGHT, metadata.height)
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("无法在相册中创建录像条目")
+        try {
+            resolver.openOutputStream(uri)?.use { output ->
+                file.inputStream().use { input -> input.copyTo(output) }
+            } ?: throw IllegalStateException("无法写入录像条目")
+            val publish = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+            resolver.update(uri, publish, null, null)
+            uri
+        } catch (error: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw error
+        }
+    }
+
+    private fun queryVideo(name: String): Pair<Uri, Boolean>? {
+        val projection = arrayOf(
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.IS_PENDING,
+        )
+        val selection = "${MediaStore.Video.Media.DISPLAY_NAME} = ? AND " +
+            "${MediaStore.Video.Media.RELATIVE_PATH} LIKE ?"
+        val queryArgs = android.os.Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+            putStringArray(
+                android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                arrayOf(name, "$VIDEO_RELATIVE_PATH/%"),
+            )
+        }
+        resolver.query(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            queryArgs,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID))
+                val pending = cursor.getInt(cursor.getColumnIndexOrThrow(MediaStore.Video.Media.IS_PENDING)) != 0
+                return Uri.withAppendedPath(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id.toString()) to pending
+            }
+        }
+        return null
+    }
+
     suspend fun delete(uri: Uri) = withContext(Dispatchers.IO) {
         resolver.delete(uri, null, null)
     }
@@ -197,7 +264,9 @@ class MediaStoreGallery(private val context: Context) {
     companion object {
         const val RELATIVE_PATH = "Pictures/UltraCam"
         const val RAW_RELATIVE_PATH = "DCIM/UltraCam"
+        const val VIDEO_RELATIVE_PATH = "DCIM/UltraCam"
         const val MIME_DNG = "image/x-adobe-dng"
+        private const val MIME_MP4 = "video/mp4"
         private const val CAPTURE_ID_PREFIX = "ultracam:"
     }
 }
