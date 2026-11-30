@@ -13,10 +13,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import com.ultracam.app.BuildConfig
 import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.model.SettingsSnapshot
 import com.ultracam.app.core.storage.AppSettings
@@ -37,6 +38,10 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenCapabilities: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val versionName = remember(context) {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) onImportLut(uri) }
@@ -191,7 +196,7 @@ fun SettingsScreen(
             )
             Spacer(Modifier.height(Qz.Space.sm))
             Mono(
-                text = "ULTRACAM ${BuildConfig.VERSION_NAME} · AGPL-3.0",
+                text = "ULTRACAM $versionName · AGPL-3.0",
                 color = Qz.InkQuiet,
             )
             Spacer(Modifier.height(Qz.Space.breath))

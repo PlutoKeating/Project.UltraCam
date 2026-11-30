@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 纯 JVM 单元测试：编译「不依赖 Android」的源码 + app、core:model、core:style、core:gallery、core:camera、core:render、core:storage 测试，再用 JUnit 跑一遍。
+# 纯 JVM 单元测试：编译「不依赖 Android」的源码 + app、core、feature 测试，再用 JUnit 跑一遍。
 #
 # 选择规则：源文件里出现 `import android` 就不参与——这些代码只能在设备上跑。
 # 于是核心逻辑（几何、曲线、矩阵、LUT、合成、sidecar、降级裁决）全部可在本机验证。
@@ -24,6 +24,10 @@ PURE=$(
         grep -rL "^import android" --include='*.kt' "$ROOT/core/camera/src/main/java" || [[ $? -eq 1 ]]
         grep -rL "^import android" --include='*.kt' "$ROOT/core/render/src/main/java" || [[ $? -eq 1 ]]
         grep -rL "^import android" --include='*.kt' "$ROOT/core/storage/src/main/java" || [[ $? -eq 1 ]]
+        grep -rL "^import android" --include='*.kt' "$ROOT/feature/capture/src/main/java" || [[ $? -eq 1 ]]
+        grep -rL "^import android" --include='*.kt' "$ROOT/feature/gallery/src/main/java" || [[ $? -eq 1 ]]
+        grep -rL "^import android" --include='*.kt' "$ROOT/feature/settings/src/main/java" || [[ $? -eq 1 ]]
+        grep -rL "^import android" --include='*.kt' "$ROOT/feature/capabilities/src/main/java" || [[ $? -eq 1 ]]
     } | tr '\n' ' '
 )
 TEST_ROOTS=(

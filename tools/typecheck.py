@@ -270,6 +270,10 @@ def main() -> int:
         os.path.join(root, "core/render/src/main/java"),
         os.path.join(root, "core/storage/src/main/java"),
         os.path.join(root, "core/ui/src/main/java"),
+        os.path.join(root, "feature/capture/src/main/java"),
+        os.path.join(root, "feature/gallery/src/main/java"),
+        os.path.join(root, "feature/settings/src/main/java"),
+        os.path.join(root, "feature/capabilities/src/main/java"),
     ]
     for source_root in source_roots:
         for base, _, files in os.walk(source_root):

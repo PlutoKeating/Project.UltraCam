@@ -24,3 +24,18 @@ android {
         compose = true
     }
 }
+
+dependencies {
+    implementation(project(":core:camera"))
+    implementation(project(":core:model"))
+    implementation(project(":core:ui"))
+
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+}
