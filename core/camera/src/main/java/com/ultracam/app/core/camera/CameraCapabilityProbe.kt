@@ -2,6 +2,7 @@ package com.ultracam.app.core.camera
 
 import android.app.ActivityManager
 import android.content.Context
+import android.graphics.ImageDecoder
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -48,6 +49,8 @@ class CameraXCapabilityProbe(
     private val context: Context,
     private val session: CameraSession,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** HEIF 导出真实可用性；由 app 注入 HEIF 编码器/解码器门控的结论。 */
+    private val heifExportAvailable: () -> Boolean = ::platformHeifExportAvailable,
 ) : CameraCapabilityProbe {
 
     private val cameraManager: CameraManager? = context.getSystemService(CameraManager::class.java)
@@ -125,7 +128,7 @@ class CameraXCapabilityProbe(
             pair != null &&
             hasOutputSizes(pairBackCharacteristics, ImageFormat.JPEG_R) &&
             hasOutputSizes(pairFrontCharacteristics, ImageFormat.JPEG_R)
-        val hevcEncoder = hevcEncoderAvailable()
+        val heifExport = heifExportAvailable()
 
         val sessionQueryAvailable = pair != null && concurrentFormatProbe.queryAvailable(pair)
         val query = pair?.let { currentPair ->
@@ -142,7 +145,7 @@ class CameraXCapabilityProbe(
             sdkInt = Build.VERSION.SDK_INT,
             rawSizesDeclared = rawDeclared,
             jpegRSizesDeclared = jpegRDeclared,
-            hevcEncoderAvailable = hevcEncoder,
+            heifExportAvailable = heifExport,
             concurrentPairDeclared = pair != null,
             backMaxJpeg = pair?.backMaxJpeg,
             frontMaxJpeg = pair?.frontMaxJpeg,
@@ -163,7 +166,7 @@ class CameraXCapabilityProbe(
             supportsRealtimeEffect = supportsRealtimeEffect(context),
             supportsUltraHdr = jpegRDeclared,
             supportsRaw = rawDeclared,
-            supportsHeif = hevcEncoder,
+            supportsHeif = heifExport,
             cameras = summaries,
             formats = matrix.formats,
             concurrentJpegSize = matrix.concurrentJpegSize,
@@ -263,16 +266,6 @@ class CameraXCapabilityProbe(
         return !map.getOutputSizes(format).isNullOrEmpty()
     }
 
-    private fun hevcEncoderAvailable(): Boolean = try {
-        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
-            info.isEncoder && info.supportedTypes.any {
-                it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true)
-            }
-        }
-    } catch (throwable: Throwable) {
-        false
-    }
-
     private fun supportsRealtimeEffect(context: Context): Boolean {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             ?: return false
@@ -299,4 +292,26 @@ class CameraXCapabilityProbe(
     } catch (throwable: Throwable) {
         null
     }
+}
+
+private const val HEIC_MIME = "image/heic"
+
+/** 未注入 app 级门控时的独立检查：编码器与解码器缺一不可。 */
+private fun platformHeifExportAvailable(): Boolean =
+    hevcEncoderAvailable() && heicDecoderAvailable()
+
+private fun hevcEncoderAvailable(): Boolean = try {
+    MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+        info.isEncoder && info.supportedTypes.any {
+            it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true)
+        }
+    }
+} catch (throwable: Throwable) {
+    false
+}
+
+private fun heicDecoderAvailable(): Boolean = try {
+    ImageDecoder.isMimeTypeSupported(HEIC_MIME)
+} catch (throwable: Throwable) {
+    false
 }

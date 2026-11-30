@@ -22,7 +22,8 @@ data class CapabilityEvidence(
     val sdkInt: Int,
     val rawSizesDeclared: Boolean,
     val jpegRSizesDeclared: Boolean,
-    val hevcEncoderAvailable: Boolean,
+    /** 导出链路的真实可用性：HEVC 编码器与 `image/heic` 解码器同时存在。 */
+    val heifExportAvailable: Boolean,
     val concurrentPairDeclared: Boolean,
     val backMaxJpeg: ImageSize? = null,
     val frontMaxJpeg: ImageSize? = null,
@@ -157,7 +158,7 @@ object CapabilityPolicy {
     }
 
     private fun heif(evidence: CapabilityEvidence): FormatCapability =
-        if (evidence.hevcEncoderAvailable) {
+        if (evidence.heifExportAvailable) {
             cap(CapabilityLevel.DECLARED, CapabilityReason.HEIF_ENCODER_AVAILABLE)
         } else {
             cap(CapabilityLevel.UNSUPPORTED, CapabilityReason.HEIF_ENCODER_MISSING)

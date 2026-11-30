@@ -64,6 +64,7 @@ ROOTS = [
     ("androidx.camera", "camera-video", "1.7.0", "aar"),
     ("androidx.camera", "camera-effects", "1.7.0", "aar"),
     ("androidx.exifinterface", "exifinterface", "1.4.2", "aar"),
+    ("androidx.heifwriter", "heifwriter", "1.2.0", "aar"),
     ("org.jetbrains.kotlinx", "kotlinx-coroutines-android", "1.11.0", "jar"),
 ]
 

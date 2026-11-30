@@ -476,7 +476,7 @@ object StyleStripEntries {                                   // core:style；10 
     fun entryIdOf(params: StyleParams): String
 }
 data class HeifEncoderStatus(val available: Boolean, val reason: String?)
-class HeifEncoderProbe(context) { fun status(): HeifEncoderStatus }
+open class HeifEncoderProbe(context) { fun status(): HeifEncoderStatus }
                                                              // HEVC encoder + image/heic decoder gate
 class HeifExporter(context) { suspend fun export(bitmap: Bitmap): Uri }
                                                              // androidx HeifWriter → 私有临时文件 → MediaStore 原子发布
@@ -484,11 +484,16 @@ class HeifExporter(context) { suspend fun export(bitmap: Bitmap): Uri }
 
 **HEIF 导出语义**：`HeifEncoderProbe.status()` 同时确认系统有 HEVC 编码器且
 `ImageDecoder` 支持 `image/heic`；任一缺失时 `export` 在创建媒体行前明确失败。
+app 的能力探测与设置页 HEIF 开关注入同一结论，因此“编码器可用但解码器缺失”的
+设备也会显示为不支持。
 导出先把成片编码到应用私有缓存临时文件，`HeifWriter.stop(STOP_TIMEOUT_MS)` 的
 `STOP_TIMEOUT_MS = 10_000L` 按毫秒传参（Javadoc 写作 microsec，AOSP `ResultWaiter`
-实际使用毫秒），并在外层再施加 30 秒总预算。编码成功后复制到 `Pictures/UltraCam`
-的 `IS_PENDING` 行，`IS_PENDING=0` 的 update 必须正好影响一行才视为发布成功；失败或
-取消都会删除临时文件与 pending 行，不影响已经落盘的 JPEG。
+实际使用毫秒）。`ResultWaiter` 会吞掉中断，所以 10 秒是 EOS 等待的真实上限；外层
+30 秒协作超时只兜底可中断的 start/addBitmap 等步骤，不是硬性总上限。
+编码成功后复制到 `Pictures/UltraCam` 的 `IS_PENDING` 行，`IS_PENDING=0` 的 update
+必须正好影响一行才视为发布成功；失败或取消都会删除临时文件与 pending 行，不影响
+已经落盘的 JPEG。`HeifWriter.Builder` 显式接收一个进程级、后台优先级的
+`HandlerThread`，避免每次导出泄漏库内部的 `HeifEncoderThread`。
 
 **MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。RAW 走 `MediaStore.Images` 集合（API 36 的 `Files` 集合拒绝直接写 DCIM），文件名固定为 `UltraCam_<ROLE>_<SENSOR_TIMESTAMP>.dng`；captureId 由 `DngCreator` 写进 EXIF `ImageDescription`（DNG 不支持 `ExifInterface.saveAttributes`），并同时写入 MediaStore `DESCRIPTION` 列供 `captureIdOf` 读取。Ultra HDR 原片用 `saveHdrOriginal` 原样写 `UltraCam_<timestamp>_<ROLE>_HDR.jpg`，**不调用 EXIF 重写**（会丢增益图）也**不挂 captureId**；文件名由拍摄时间与角色确定，重复发布同一路会复用原 URI、不新增行。可再编辑的 captureId 与 sidecar 只属于独立的 SDR 处理版。
 

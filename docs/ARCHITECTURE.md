@@ -167,6 +167,7 @@ data class StyleParams(
 - `unbindAll()` 是进程级操作，全局唯一 owner 是 `CameraSession` / `CameraController`。
 - 页面切换必须显式 `unbind()`；相机资源在离开页面时释放。
 - 录制期间是例外：相机归前台 Service 的 coordinator 所有，页面离开只摘 Surface；终态后才由仍附着的页面重开预览。页面上的计时器不存在，elapsed 只来自 coordinator 的 `RecordingState.elapsedNanos`。
+- HEIF 导出的 `HeifWriter` 使用进程级、后台优先级（`THREAD_PRIORITY_BACKGROUND`）的单个 `HandlerThread`，由 `HeifExporter` 显式注入 `Builder.setHandler`；不按次创建，也不在 `close()` 后退出。库在未注入 Handler 时会自建 `HeifEncoderThread` 且 `close()` 不退出 looper，按次创建会永久累积线程。
 
 ## 9. 错误处理
 

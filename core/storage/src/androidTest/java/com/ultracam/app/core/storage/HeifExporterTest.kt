@@ -111,9 +111,10 @@ class HeifExporterTest {
     }
 
     @Test
-    fun exportAbortsAtTotalDeadlineAndCleansPendingRow() {
+    fun exportAbortsAtCooperativeDeadlineAndCleansPendingRow() {
         val exporter = fakeExporter(totalTimeoutMs = 300L) {
             Thread.sleep(60_000L)
+            true
         }
         val rowsBefore = heicRowIds()
         val tempBefore = heifTempFiles()
@@ -123,11 +124,33 @@ class HeifExporterTest {
         val error = runCatching { runBlocking { exporter.export(bitmap) } }.exceptionOrNull()
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
 
-        assertTrue("总超时必须失败，实际：$error", error is IllegalStateException)
+        assertTrue("外层协作超时必须失败，实际：$error", error is IllegalStateException)
         assertTrue("错误必须说明超时，实际：${error?.message}", error?.message?.contains("超时") == true)
-        assertTrue("总超时必须真正中止编码，实际耗时 ${elapsedMs}ms", elapsedMs < 5_000)
+        assertTrue("协作超时必须中止可中断的编码，实际耗时 ${elapsedMs}ms", elapsedMs < 5_000)
         assertEquals("超时后不得留下 pending/HEIC 行", rowsBefore, heicRowIds())
         assertEquals("超时后必须删除私有临时文件", tempBefore, heifTempFiles())
+        bitmap.recycle()
+    }
+
+    @Test
+    fun exportRejectsPartialFileWhenEncoderReportsNoEos() {
+        val exporter = fakeExporter {
+            it.writeBytes(byteArrayOf(1, 2, 3))
+            false
+        }
+        val rowsBefore = heicRowIds()
+        val tempBefore = heifTempFiles()
+        val bitmap = solidBitmap(32, 32)
+
+        val error = runCatching { runBlocking { exporter.export(bitmap) } }.exceptionOrNull()
+
+        assertTrue("编码器未确认 EOS 时必须失败，实际：$error", error is IllegalStateException)
+        assertTrue(
+            "错误必须说明未等到 EOS，实际：${error?.message}",
+            error?.message?.contains("EOS") == true,
+        )
+        assertEquals("未完成编码不得留下 pending/HEIC 行", rowsBefore, heicRowIds())
+        assertEquals("未完成编码必须删除私有临时文件", tempBefore, heifTempFiles())
         bitmap.recycle()
     }
 
@@ -206,6 +229,7 @@ class HeifExporterTest {
         val exporter = fakeExporter(totalTimeoutMs = 60_000L) {
             started.complete(Unit)
             Thread.sleep(60_000L)
+            true
         }
         val rowsBefore = heicRowIds()
         val tempBefore = heifTempFiles()
@@ -221,10 +245,54 @@ class HeifExporterTest {
         bitmap.recycle()
     }
 
+    @Test
+    fun repeatedExportsReuseOneProcessWriterThread() {
+        val status = HeifEncoderProbe(context).status()
+        assumeTrue(
+            "设备/模拟器没有 HEVC 编码器或 image/heic 解码器：${status.reason}",
+            status.available,
+        )
+        val writerThreadsBefore = writerThreads()
+        repeat(3) {
+            val bitmap = solidBitmap(48, 32)
+            try {
+                createdUris += runBlocking { HeifExporter(context).export(bitmap) }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        val writerThreadsAfter = writerThreads()
+
+        assertEquals(
+            "重复导出必须复用一个长驻 writer 线程，实际：$writerThreadsAfter",
+            1,
+            writerThreadsAfter.size,
+        )
+        assertEquals(
+            "重复导出不得替换 writer 线程",
+            writerThreadsBefore.takeIf { it.isNotEmpty() } ?: writerThreadsAfter,
+            writerThreadsAfter,
+        )
+        assertTrue(
+            "HeifWriter 不得按导出创建 HeifEncoderThread：${libraryWriterThreads()}",
+            libraryWriterThreads().isEmpty(),
+        )
+    }
+
+    private fun writerThreads(): Set<Thread> =
+        Thread.getAllStackTraces().keys
+            .filter { it.name == HEIF_WRITER_THREAD_NAME }
+            .toSet()
+
+    private fun libraryWriterThreads(): List<String> =
+        Thread.getAllStackTraces().keys
+            .map { it.name }
+            .filter { it.startsWith("HeifEncoderThread") }
+
     private fun fakeExporter(
         status: HeifEncoderStatus = HeifEncoderStatus(true, null),
         totalTimeoutMs: Long = 5_000L,
-        encode: (File) -> Unit,
+        encode: (File) -> Boolean = { true },
     ): HeifExporter {
         val probe = object : HeifEncoderProbe(context) {
             override fun status(): HeifEncoderStatus = status

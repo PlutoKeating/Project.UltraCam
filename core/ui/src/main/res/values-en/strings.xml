@@ -96,7 +96,7 @@
     <string name="capability_reason_query_needs_api_35">This system version cannot query concurrent sessions exactly</string>
     <string name="capability_reason_query_unavailable">The device does not expose a session configuration query version</string>
     <string name="capability_reason_heif_available">HEVC encoder available</string>
-    <string name="capability_reason_heif_missing">No HEVC encoder</string>
+    <string name="capability_reason_heif_missing">No HEVC encoder or HEIC decoder</string>
     <string name="capability_platform_note">Concurrent front and back capture is optional for devices. AOSP only guarantees 720p preview plus 1440p stills for concurrent streams, and vendors may skip it entirely. These values come from the camera service on this device, not from app guesses.</string>
 
     <!-- Gallery -->
@@ -134,7 +134,7 @@
     <string name="settings_watermark_desc">Add one line of monospace text at the lower left</string>
     <string name="settings_heif">Also export HEIF</string>
     <string name="settings_heif_desc">Encode an extra .heic with the device HEVC encoder; failures never affect the JPEG</string>
-    <string name="settings_heif_unsupported">No HEVC encoder on this device; export is disabled</string>
+    <string name="settings_heif_unsupported">No HEVC encoder or HEIC decoder on this device; export is disabled</string>
     <string name="settings_ultra_hdr">Prefer HDR</string>
     <string name="settings_ultra_hdr_desc">Keep the camera gain map: this mode is not styled</string>
     <string name="settings_ultra_hdr_unsupported">JPEG_R is not supported on this device; HDR is disabled</string>

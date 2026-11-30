@@ -27,7 +27,7 @@
 | app 声明权限 | `app/src/main/AndroidManifest.xml` | `android.permission.CAMERA`、`android.permission.RECORD_AUDIO` |
 | APK 合并后完整权限集 | `aapt dump badging app/build/outputs/apk/debug/app-debug.apk` | app 声明的两项，加依赖合并的 `com.ultracam.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`、`android.permission.ACCESS_NETWORK_STATE` |
 
-完整 Gradle 命令输出 `BUILD SUCCESSFUL`。依赖解析到的关键版本与 `gradle/libs.versions.toml` 一致：CameraX 1.7.0、Compose BOM 2026.11.01、Kotlin 2.4.21、coroutines 1.11.0、exifinterface 1.4.2。所有模块的 `compileSdk` DSL 均为 API 37 minor 1。
+完整 Gradle 命令输出 `BUILD SUCCESSFUL`。依赖解析到的关键版本与 `gradle/libs.versions.toml` 一致：CameraX 1.7.0、Compose BOM 2026.11.01、Kotlin 2.4.21、coroutines 1.11.0、exifinterface 1.4.2、heifwriter 1.2.0。所有模块的 `compileSdk` DSL 均为 API 37 minor 1。
 
 代码规模：51 个主 Kotlin 文件 / 7617 行；8 个测试文件 / 792 行；`core:ui` 有 14 个资源文件，对应 100 个 R 资源条目（88 条字符串、5 个字体、2 个 mipmap、1 个 drawable、2 个 xml、1 个 style、1 个 color）。
 

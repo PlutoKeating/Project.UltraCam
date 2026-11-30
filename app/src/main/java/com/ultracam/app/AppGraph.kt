@@ -17,6 +17,7 @@ import com.ultracam.app.core.storage.CaptureFileStore
 import com.ultracam.app.core.storage.CapturePersistenceService
 import com.ultracam.app.core.storage.CaptureStorage
 import com.ultracam.app.core.storage.FileStyleRepository
+import com.ultracam.app.core.storage.HeifEncoderProbe
 import com.ultracam.app.core.storage.HeifExporter
 import com.ultracam.app.core.storage.MediaStoreGallery
 import com.ultracam.app.core.storage.VideoRecoveryInspector
@@ -36,7 +37,12 @@ class AppGraph(context: Context) {
 
     val settings = AppSettings(appContext)
     val session = CameraSession(appContext)
-    val probe: CameraCapabilityProbe = CameraXCapabilityProbe(appContext, session)
+    private val heifEncoderProbe = HeifEncoderProbe(appContext)
+    val probe: CameraCapabilityProbe = CameraXCapabilityProbe(
+        appContext,
+        session,
+        heifExportAvailable = { heifEncoderProbe.status().available },
+    )
     val styleRepository: StyleRepository = FileStyleRepository(appContext)
     val captureStorage = CaptureStorage(appContext)
     val gallery = MediaStoreGallery(appContext)

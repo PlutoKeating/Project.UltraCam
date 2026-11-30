@@ -97,7 +97,7 @@
     <string name="capability_reason_query_needs_api_35">当前系统版本无法精确查询并发会话</string>
     <string name="capability_reason_query_unavailable">设备未提供会话配置查询版本</string>
     <string name="capability_reason_heif_available">HEVC 编码器可用</string>
-    <string name="capability_reason_heif_missing">没有 HEVC 编码器</string>
+    <string name="capability_reason_heif_missing">没有 HEVC 编码器或 HEIC 解码器</string>
     <string name="capability_platform_note">前后摄并发是设备可选能力。AOSP 只承诺 720p 预览 + 1440p 拍照级别的并发流，厂商可以不实现；报告里的数值来自本机相机服务，不是应用推断。</string>
 
     <!-- 相册 -->
@@ -135,7 +135,7 @@
     <string name="settings_watermark_desc">在成片左下角加一行等宽小字</string>
     <string name="settings_heif">同时导出 HEIF</string>
     <string name="settings_heif_desc">用设备的 HEVC 编码器再输出一份 .heic；失败不影响 JPEG</string>
-    <string name="settings_heif_unsupported">本机没有 HEVC 编码器，导出已停用</string>
+    <string name="settings_heif_unsupported">本机缺少 HEVC 编码器或 HEIC 解码器，导出已停用</string>
     <string name="settings_ultra_hdr">HDR 优先</string>
     <string name="settings_ultra_hdr_desc">保留相机原生 HDR 增益图，这一档不做调色</string>
     <string name="settings_ultra_hdr_unsupported">本机不支持 JPEG_R，HDR 已停用</string>
