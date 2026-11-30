@@ -107,6 +107,23 @@ class CaptureFileStore(
         update(entry.captureId) { it.copy(file = "", state = LedgerState.CORRUPT) }
     }
 
+    /**
+     * 账本路径已不存在时按规范目标补齐 rename 之后未落盘的账本。
+     * 返回 null 表示确实没有可恢复文件；调用方再走 markMissing。
+     */
+    fun reconcileMissing(file: File): StoredRecording? = synchronized(lock) {
+        val entry = entryOf(file)
+        val ready = File(readyDir, "${entry.captureId}.mp4")
+        val corrupt = File(corruptDir, "${entry.captureId}.mp4")
+        val reconciled = when {
+            ready.exists() -> entry.copy(file = relative(ready), state = LedgerState.READY)
+            corrupt.exists() -> entry.copy(file = relative(corrupt), state = LedgerState.CORRUPT)
+            else -> return@synchronized null
+        }
+        update(entry.captureId) { reconciled }
+        descriptors().first { it.captureId == entry.captureId }
+    }
+
     fun quarantine(file: File): File = synchronized(lock) {
         val entry = entryOf(file)
         val target = File(corruptDir, "${entry.captureId}.mp4")

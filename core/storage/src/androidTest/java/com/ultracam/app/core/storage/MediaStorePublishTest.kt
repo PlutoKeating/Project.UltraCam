@@ -7,6 +7,9 @@ import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ultracam.app.core.model.RecordingMetadata
+import com.ultracam.app.core.model.RecoveryState
+import com.ultracam.app.core.model.VideoPlaybackInfo
+import com.ultracam.app.core.model.VideoPlaybackInspector
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -157,5 +160,43 @@ class MediaStorePublishTest {
             assertFalse(stale.toString() == uri.toString())
         }
         file.delete()
+    }
+
+    @Test
+    fun recoverReconcilesStalePartialAndPublishes() {
+        val id = newId()
+        val root = File(context.filesDir, "recovery_$id")
+        root.deleteRecursively()
+        val inspector = object : VideoPlaybackInspector {
+            override fun inspect(file: File): VideoPlaybackInfo = VideoPlaybackInfo(640, 480)
+        }
+        val partial = runBlocking {
+            CaptureFileStore(root, inspector).newPartial(5_000L, hasAudio = false)
+        }
+        val name = "UltraCam_${partial.captureId}.mp4"
+        createdNames += name
+        partial.file.writeBytes(byteArrayOf(1, 2, 3, 4, 5))
+        val readyDir = File(root, "ready")
+        assertTrue(readyDir.exists() || readyDir.mkdirs())
+        val ready = File(readyDir, "${partial.captureId}.mp4")
+        assertTrue(partial.file.renameTo(ready))
+
+        val restartedStore = CaptureFileStore(root, inspector)
+        val service = CapturePersistenceService(restartedStore, gallery)
+        val recoveries = runBlocking { service.recover() }
+
+        assertEquals(1, recoveries.size)
+        val recovery = recoveries.single()
+        assertEquals(partial.captureId, recovery.captureId)
+        assertEquals(RecoveryState.PUBLISHED, recovery.state)
+        assertEquals(ready.absolutePath, recovery.file?.absolutePath)
+        assertEquals(1, queryRows(name).size)
+        assertEquals(0, queryRows(name).single().second)
+        with(restartedStore.descriptors().single()) {
+            assertEquals(partial.captureId, captureId)
+            assertEquals(LedgerState.PUBLISHED, state)
+            assertEquals(ready.absolutePath, file?.absolutePath)
+        }
+        root.deleteRecursively()
     }
 }

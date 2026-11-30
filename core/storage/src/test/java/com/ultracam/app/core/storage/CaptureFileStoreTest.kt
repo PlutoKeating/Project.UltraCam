@@ -7,6 +7,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -172,6 +173,44 @@ class CaptureFileStoreTest {
         assertEquals(LedgerState.CORRUPT, saved.state)
         assertNull(saved.file)
         assertEquals(partial.captureId, saved.captureId)
+    }
+
+    @Test
+    fun `stale partial ledger is reconciled from ready target after crash window`() {
+        val root = tmp.newFolder("store")
+        val store = CaptureFileStore(root, FakeInspector(null))
+        val partial = store.newPartial(10_000L, hasAudio = true)
+        partial.file.writeBytes(byteArrayOf(1, 2, 3))
+        val ready = File(File(root, "ready"), partial.file.name)
+        assertTrue(ready.parentFile.mkdirs())
+        assertTrue(partial.file.renameTo(ready))
+
+        val saved = store.reconcileMissing(partial.file)
+
+        assertNotNull(saved)
+        assertEquals(partial.captureId, saved!!.captureId)
+        assertEquals(ready.absolutePath, saved.file?.absolutePath)
+        assertEquals(LedgerState.READY, saved.state)
+        assertEquals(saved, store.descriptors().single())
+    }
+
+    @Test
+    fun `stale partial ledger is reconciled from corrupt target after crash window`() {
+        val root = tmp.newFolder("store")
+        val store = CaptureFileStore(root, FakeInspector(null))
+        val partial = store.newPartial(11_000L, hasAudio = false)
+        partial.file.writeBytes(byteArrayOf(4, 5, 6))
+        val corrupt = File(File(root, "corrupt"), partial.file.name)
+        assertTrue(corrupt.parentFile.mkdirs())
+        assertTrue(partial.file.renameTo(corrupt))
+
+        val saved = store.reconcileMissing(partial.file)
+
+        assertNotNull(saved)
+        assertEquals(corrupt.absolutePath, saved!!.file?.absolutePath)
+        assertEquals(LedgerState.CORRUPT, saved.state)
+        assertArrayEquals(byteArrayOf(4, 5, 6), saved.file!!.readBytes())
+        assertEquals(saved, store.descriptors().single())
     }
 
     @Test

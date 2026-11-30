@@ -155,7 +155,8 @@ class MediaStoreGallery(private val context: Context) {
                 file.inputStream().use { input -> input.copyTo(output) }
             } ?: throw IllegalStateException("无法写入录像条目")
             val publish = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
-            resolver.update(uri, publish, null, null)
+            val updated = resolver.update(uri, publish, null, null)
+            check(updated > 0) { "无法发布录像条目: $uri" }
             uri
         } catch (error: Throwable) {
             runCatching { resolver.delete(uri, null, null) }

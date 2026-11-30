@@ -33,39 +33,44 @@ class CapturePersistenceService(
     override suspend fun recover(): List<RecordingRecovery> = withContext(Dispatchers.IO) {
         val result = mutableListOf<RecordingRecovery>()
         for (stored in fileStore.descriptors()) {
-            val file = stored.file
+            val current = if (stored.file != null && !stored.file.exists()) {
+                fileStore.reconcileMissing(stored.file) ?: stored
+            } else {
+                stored
+            }
+            val file = current.file
             result += when {
-                stored.state == LedgerState.PUBLISHED ->
-                    RecordingRecovery(stored.captureId, file, RecoveryState.PUBLISHED)
+                current.state == LedgerState.PUBLISHED ->
+                    RecordingRecovery(current.captureId, file, RecoveryState.PUBLISHED)
 
-                file == null || stored.state == LedgerState.CORRUPT ->
-                    RecordingRecovery(stored.captureId, file, RecoveryState.CORRUPT)
+                file == null || current.state == LedgerState.CORRUPT ->
+                    RecordingRecovery(current.captureId, file, RecoveryState.CORRUPT)
 
                 !file.exists() -> {
                     fileStore.markMissing(file)
-                    RecordingRecovery(stored.captureId, null, RecoveryState.CORRUPT)
+                    RecordingRecovery(current.captureId, null, RecoveryState.CORRUPT)
                 }
 
                 else -> when (val promotion = fileStore.inspectAndPromote(file)) {
                     is Promotion.Corrupt ->
-                        RecordingRecovery(stored.captureId, promotion.file, RecoveryState.CORRUPT)
+                        RecordingRecovery(current.captureId, promotion.file, RecoveryState.CORRUPT)
 
                     is Promotion.Ready -> {
                         val metadata = RecordingMetadata(
-                            captureId = stored.captureId,
-                            capturedAtMillis = stored.capturedAtMillis,
+                            captureId = current.captureId,
+                            capturedAtMillis = current.capturedAtMillis,
                             width = promotion.width,
                             height = promotion.height,
-                            hasAudio = stored.hasAudio,
+                            hasAudio = current.hasAudio,
                         )
                         try {
                             publishReady(promotion.file, metadata)
-                            RecordingRecovery(stored.captureId, promotion.file, RecoveryState.PUBLISHED)
+                            RecordingRecovery(current.captureId, promotion.file, RecoveryState.PUBLISHED)
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: Throwable) {
                             fileStore.markPublishFailed(promotion.file)
-                            RecordingRecovery(stored.captureId, promotion.file, RecoveryState.READY)
+                            RecordingRecovery(current.captureId, promotion.file, RecoveryState.READY)
                         }
                     }
                 }
