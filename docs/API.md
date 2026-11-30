@@ -86,7 +86,18 @@ data class SettingsSnapshot(
 )
 ```
 
-相机 DTO 同样归属 `core:model`：`CameraCapabilities`、`CameraSummary`、`ConcurrentPair`、`CameraIds`、`Negotiation`、`CaptureMode`、`CaptureHint`、`LensRole`、`DegradeReason`、`Shot`、`RawCapturePair`。这样 `core:render` 无需反向依赖 `core:camera`。
+相机 DTO 同样归属 `core:model`：`CameraCapabilities`、`CameraSummary`、`ConcurrentPair`、`CameraIds`、`Negotiation`、`CaptureMode`、`CaptureHint`、`LensRole`、`DegradeReason`、`Shot`、`CapturePairResult`、`RawCapturePair`。这样 `core:render` 无需反向依赖 `core:camera`。
+
+```kotlin
+sealed interface CapturePairResult {
+    data class Both(val primary: Shot, val secondary: Shot) : CapturePairResult
+    data class PrimaryOnly(val primary: Shot) : CapturePairResult
+    data class SecondaryOnly(val secondary: Shot) : CapturePairResult
+    data object Failed : CapturePairResult
+}
+```
+
+**语义**：单路失败时成功帧必须保留，由界面按单图落盘并说明原因；`Both` 保留两张，继续走合成。
 
 ---
 
@@ -104,6 +115,11 @@ fun videoLayerRoles(layout: CompositeLayout): Pair<VideoLayerRole, VideoLayerRol
 
 object CaptureModeNegotiator {
     fun negotiate(capabilities: CameraCapabilities, dualEnabled: Boolean): Negotiation
+}
+
+object CaptureResultAggregator {
+    fun aggregate(primary: Result<Shot>, secondary: Result<Shot>): CapturePairResult // CancellationException 直接重抛
+    fun singleOf(result: CapturePairResult): Shot?                                   // 单路落盘用的那一帧
 }
 
 data class CaptureSessionState(
@@ -146,7 +162,7 @@ class CameraController(context: Context, session: CameraSession) {
     suspend fun openPhoto(owner, host: CameraPreviewHost, mode: CaptureMode,
                           pair: ConcurrentPair?, layout: CompositeLayout, ultraHdr: Boolean = false): CaptureMode
     suspend fun bindLens(owner, host, role: LensRole)          // 顺序拍摄翻转镜头
-    suspend fun captureBoth(flash: FlashSetting): RawCapturePair
+    suspend fun captureBoth(flash: FlashSetting): CapturePairResult
     suspend fun captureOne(flash: FlashSetting): Shot
     suspend fun openVideo(owner, host, pair: ConcurrentPair?, layout: CompositeLayout): Boolean
     suspend fun startRecording(); suspend fun stopRecording(): Uri
@@ -161,7 +177,9 @@ class CameraController(context: Context, session: CameraSession) {
 
 - 绑定/解绑只在主线程且串行：`CameraSession.withLease { }` 用进程级租约互斥并把块限定在 `Dispatchers.Main`；`CameraSession.provider()` 使用独立 Mutex，租约内可以安全调用。租约内只能调用 `releaseLocked()`，禁止嵌套 `withLease`。`RawCapturer.captureDng` 同样在租约内执行。`unbindAll()` 是进程级操作，只有 `CameraController` 与 `CameraSession` 调用。
 - 并发绑定失败抛 `CaptureFailure(recoverable = true)`，调用方必须走降级，**不允许静默降级**。
-- `captureBoth` 两路 `takePicture` 并行发起，单路超时 15 秒。
+- `captureBoth` 在 `supervisorScope` 内用两个独立 `async` 并行发起两路 `takePicture`，单路超时 15 秒；每路只捕获非取消异常，一路失败不取消另一路，由 `CaptureResultAggregator` 汇总。`CancellationException` 一律向上传递，不转成 `Failed`。
+- 单路成功按单图渲染落盘：`PrimaryOnly` 提示「副画面失败，已保存主画面」，`SecondaryOnly` 提示「主画面失败，已保存副画面」；`Failed` 显示错误。顺序拍摄第二张失败时先保存第一张，保存也失败则保留第一张与 `AWAITING_FLIP` 供重试。
+- 顺序拍摄 `bindLens` 翻转/恢复取景后必须停掉并重挂看门狗，否则新物理相机不在观察范围内。
 - `openVideo` 走 CameraX 合成模式：并发时两个 `SingleCameraConfig` 固定按 `[BACK, FRONT]` 使用真实探测 ID 并共享同一个 `Preview` + `VideoCapture`，主次只交换对应的 `CompositionSettings`；单后置模式只绑定一个 config。`updateComposition` 始终按同一 config 顺序更新。
 - 用户关闭双摄时 `CaptureModeNegotiator` 返回 `SINGLE_BACK`；并发视频会话开启后，`setLayout` 在录制前与录制中都更新 composition，主次互换也只更新 composition，不重建会话。只有 `dualVideoAllowed` 为真时才向 `openVideo` 传 `concurrentPair`，否则绑定单后置；绑定失败先停看门狗并降级，只重开一次 fallback。
 - `startRecording` 只在显式检查 `RECORD_AUDIO == PERMISSION_GRANTED` 后启用音轨；拒绝麦克风权限仍可录制无声视频。

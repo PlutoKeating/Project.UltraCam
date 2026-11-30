@@ -71,6 +71,14 @@ data class Negotiation(
 
 data class Shot(val jpeg: ByteArray, val size: ImageSize, val role: LensRole)
 
+/** 一次双路拍照的结果：单路失败也保留已经拿到的帧，不允许静默丢片。 */
+sealed interface CapturePairResult {
+    data class Both(val primary: Shot, val secondary: Shot) : CapturePairResult
+    data class PrimaryOnly(val primary: Shot) : CapturePairResult
+    data class SecondaryOnly(val secondary: Shot) : CapturePairResult
+    data object Failed : CapturePairResult
+}
+
 data class RawCapturePair(
     val primary: Shot,
     val secondary: Shot?,

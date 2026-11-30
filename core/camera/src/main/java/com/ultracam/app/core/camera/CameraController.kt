@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
 import android.util.Size
 import android.view.Surface
 import androidx.annotation.OptIn
@@ -39,13 +40,13 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import com.ultracam.app.core.model.CameraIds
 import com.ultracam.app.core.model.CaptureMode
+import com.ultracam.app.core.model.CapturePairResult
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.ImageSize
 import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.PipCorner
-import com.ultracam.app.core.model.RawCapturePair
 import com.ultracam.app.core.model.Shot
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -53,11 +54,13 @@ import java.util.Locale
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -127,13 +130,22 @@ class CameraController(
         }
 
     @OptIn(ExperimentalCamera2Interop::class)
-    private fun infoForId(id: String): CameraInfo? = provider?.availableCameraInfos?.firstOrNull { info ->
-        try {
-            info.cameraId == id
-        } catch (throwable: Throwable) {
-            false
+    private fun infoForId(id: String): CameraInfo? = provider?.availableCameraInfos
+        ?.firstOrNull { info ->
+            try {
+                info.cameraId == id
+            } catch (throwable: Throwable) {
+                false
+            }
         }
-    }
+        .also { info ->
+            if (info == null) {
+                Log.w(
+                    TAG,
+                    "按 cameraId 未找到物理相机：$id（可用 ${provider?.availableCameraInfos?.size ?: 0}）",
+                )
+            }
+        }
 
     // ---------------------------------------------------------------- 照片
 
@@ -281,17 +293,26 @@ class CameraController(
         pipRole = secondary
     }
 
-    suspend fun captureBoth(flash: FlashSetting): RawCapturePair {
+    /** 两路各自独立成功/失败：一路失败不取消另一路，成功帧一律交由汇总器保留。 */
+    suspend fun captureBoth(flash: FlashSetting): CapturePairResult {
         val main = mainCapture ?: throw CaptureFailure("相机尚未就绪", recoverable = true)
         val pip = pipCapture ?: throw CaptureFailure("副摄尚未就绪", recoverable = true)
         applyFlash(main, flash)
         applyFlash(pip, flash)
-        val (primary, secondary) = coroutineScope {
-            val primaryDeferred = async { take(main, mainRole) }
-            val secondaryDeferred = async { take(pip, pipRole) }
+        val (primary, secondary) = supervisorScope {
+            val primaryDeferred = async { legOf(main, mainRole) }
+            val secondaryDeferred = async { legOf(pip, pipRole) }
             primaryDeferred.await() to secondaryDeferred.await()
         }
-        return RawCapturePair(primary, secondary, System.currentTimeMillis())
+        return CaptureResultAggregator.aggregate(primary, secondary)
+    }
+
+    private suspend fun legOf(capture: ImageCapture, role: LensRole): Result<Shot> = try {
+        Result.success(take(capture, role))
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Throwable) {
+        Result.failure(error)
     }
 
     suspend fun captureOne(flash: FlashSetting): Shot {
@@ -337,8 +358,13 @@ class CameraController(
         }
         } catch (error: CaptureFailure) {
             throw error
-        } catch (error: Throwable) {
+        } catch (error: TimeoutCancellationException) {
+            // 单路超时属于这一路的失败，另一路已经拿到的帧必须保留。
             throw CaptureFailure("拍照超时：${error.message}", error, recoverable = true)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            throw CaptureFailure("拍照失败：${error.message}", error, recoverable = true)
         }
     }
 
@@ -620,6 +646,8 @@ class CameraController(
         SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
 
     companion object {
+        private const val TAG = "UltraCam:Camera"
+
         /** AOSP 保证的前后并发流上限：1440p JPEG。 */
         const val CONCURRENT_MAX_WIDTH = 1920
         const val CONCURRENT_MAX_HEIGHT = 1440

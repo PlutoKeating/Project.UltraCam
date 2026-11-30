@@ -7,6 +7,7 @@ import com.ultracam.app.core.camera.CameraCapabilityProbe
 import com.ultracam.app.core.camera.CameraController
 import com.ultracam.app.core.camera.CameraPreviewHost
 import com.ultracam.app.core.camera.CaptureFailure
+import com.ultracam.app.core.camera.CaptureResultAggregator
 import com.ultracam.app.core.camera.CaptureSessionReducer
 import com.ultracam.app.core.camera.CaptureSessionState
 import com.ultracam.app.core.camera.FlashSetting
@@ -15,6 +16,7 @@ import com.ultracam.app.core.camera.SessionWatchdog
 import com.ultracam.app.core.model.CameraCapabilities
 import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
+import com.ultracam.app.core.model.CapturePairResult
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.DegradeReason
@@ -39,6 +41,7 @@ import com.ultracam.app.core.style.StyleComposer
 import com.ultracam.app.core.style.StyleStripEntries
 import com.ultracam.app.core.style.StyleLook
 import com.ultracam.app.core.style.StyleRasterizer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -391,10 +394,7 @@ class CaptureViewModel(
             mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在拍摄")
             try {
                 when (mode) {
-                    CaptureMode.CONCURRENT -> {
-                        val pair = controller.captureBoth(mutableState.value.flash)
-                        finishCapture(pair)
-                    }
+                    CaptureMode.CONCURRENT -> finishPairResult(controller.captureBoth(mutableState.value.flash))
 
                     CaptureMode.SEQUENTIAL -> {
                         val shot = controller.captureOne(mutableState.value.flash)
@@ -413,24 +413,51 @@ class CaptureViewModel(
                             persistDirect(shot)
                             return@launch
                         }
-                        val output = pipeline.renderSingle(
-                            jpeg = shot.jpeg,
-                            role = shot.role,
-                            layout = mutableState.value.layout,
-                            style = mutableState.value.style,
-                            capturedAtMillis = System.currentTimeMillis(),
-                            mirrorFront = mutableState.value.settings.mirrorFront,
-                            watermarkText = watermarkText(),
-                        )
-                        persist(output, shot.jpeg, null)
+                        saveSingle(shot, null)
                     }
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: CaptureFailure) {
                 mutableState.value = mutableState.value.copy(error = error.message)
+            } catch (error: Throwable) {
+                mutableState.value = mutableState.value.copy(error = error.message ?: "拍摄失败")
             } finally {
                 mutableState.value = mutableState.value.copy(busy = false, busyMessage = null)
             }
         }
+    }
+
+    /** 两路结果分别落盘：只有一路成功时也把那一张保存下来并说明原因。 */
+    private suspend fun finishPairResult(result: CapturePairResult) {
+        if (result is CapturePairResult.Both) {
+            finishCapture(RawCapturePair(result.primary, result.secondary, System.currentTimeMillis()))
+            return
+        }
+        val shot = CaptureResultAggregator.singleOf(result)
+        if (shot == null) {
+            mutableState.value = mutableState.value.copy(error = "前后两路拍摄都失败，请重试")
+            return
+        }
+        val note = when (result) {
+            is CapturePairResult.PrimaryOnly -> "副画面失败，已保存主画面"
+            is CapturePairResult.SecondaryOnly -> "主画面失败，已保存副画面"
+            else -> null
+        }
+        saveSingle(shot, note)
+    }
+
+    private suspend fun saveSingle(shot: Shot, note: String?) {
+        val output = pipeline.renderSingle(
+            jpeg = shot.jpeg,
+            role = shot.role,
+            layout = mutableState.value.layout,
+            style = mutableState.value.style,
+            capturedAtMillis = System.currentTimeMillis(),
+            mirrorFront = mutableState.value.settings.mirrorFront,
+            watermarkText = watermarkText(),
+        )
+        persist(output, shot.jpeg, null, savedNote = note)
     }
 
     fun requestFlip() {
@@ -440,13 +467,18 @@ class CaptureViewModel(
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在切换前置")
             val target = if (mutableState.value.layout.primaryIsBack) LensRole.FRONT else LensRole.BACK
+            watchdog.stop()
             try {
                 controller.bindLens(owner, host, target)
+                // 翻转后绑定的是新物理相机，看门狗必须重新观察。
+                watchdog.watch(controller.activeCameraInfos, ::onDegrade)
                 mutableState.value = mutableState.value.copy(
                     sequentialStage = SequentialStage.AWAITING_SECOND_SHUTTER,
                     busy = false,
                     busyMessage = null,
                 )
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Throwable) {
                 mutableState.value = mutableState.value.copy(
                     error = error.message ?: "切换镜头失败",
@@ -461,6 +493,7 @@ class CaptureViewModel(
         val primary = sequentialPrimary ?: return
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在拍摄副画面")
+            var keepForRetry = false
             try {
                 val secondary = controller.captureOne(mutableState.value.flash)
                 mutableState.value = mutableState.value.copy(busyMessage = "正在合成")
@@ -474,22 +507,55 @@ class CaptureViewModel(
                     watermarkText(),
                 )
                 persist(output, primary.jpeg, secondary.jpeg)
-            } catch (error: CaptureFailure) {
-                mutableState.value = mutableState.value.copy(error = error.message)
-            } finally {
-                sequentialPrimary = null
+            } catch (error: CancellationException) {
+                keepForRetry = true
+                throw error
+            } catch (error: Throwable) {
+                keepForRetry = true
                 mutableState.value = mutableState.value.copy(
-                    busy = false,
-                    busyMessage = null,
-                    sequentialStage = SequentialStage.IDLE,
+                    error = error.message ?: "副画面拍摄失败",
+                    busyMessage = "副画面失败，正在保存主画面",
                 )
-                val owner = owner
-                val host = host
-                if (owner != null && host != null) {
-                    val back = mutableState.value.layout.primaryIsBack
-                    controller.bindLens(owner, host, if (back) LensRole.BACK else LensRole.FRONT)
+                try {
+                    saveSingle(primary, "副画面失败，已保存主画面")
+                    keepForRetry = false
+                } catch (saveError: CancellationException) {
+                    throw saveError
+                } catch (saveError: Throwable) {
+                    mutableState.value = mutableState.value.copy(
+                        error = saveError.message ?: "保存主画面失败",
+                    )
                 }
+            } finally {
+                mutableState.value = mutableState.value.copy(busy = false, busyMessage = null)
+                if (keepForRetry) {
+                    // 主图仍在内存里，停在翻转步骤提供重试，绝不静默丢片。
+                    mutableState.value = mutableState.value.copy(
+                        sequentialStage = SequentialStage.AWAITING_FLIP,
+                    )
+                } else {
+                    sequentialPrimary = null
+                    mutableState.value = mutableState.value.copy(sequentialStage = SequentialStage.IDLE)
+                }
+                restoreSequentialLens()
             }
+        }
+    }
+
+    private suspend fun restoreSequentialLens() {
+        val owner = owner ?: return
+        val host = host ?: return
+        watchdog.stop()
+        try {
+            val role = if (mutableState.value.layout.primaryIsBack) LensRole.BACK else LensRole.FRONT
+            controller.bindLens(owner, host, role)
+            watchdog.watch(controller.activeCameraInfos, ::onDegrade)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            mutableState.value = mutableState.value.copy(
+                error = error.message ?: "恢复取景失败",
+            )
         }
     }
 
@@ -528,7 +594,12 @@ class CaptureViewModel(
         )
     }
 
-    private suspend fun persist(output: RenderOutput, primaryJpeg: ByteArray, secondaryJpeg: ByteArray?) {
+    private suspend fun persist(
+        output: RenderOutput,
+        primaryJpeg: ByteArray,
+        secondaryJpeg: ByteArray?,
+        savedNote: String? = null,
+    ) {
         val captureId = storage.newCaptureId()
         if (mutableState.value.settings.keepOriginals) {
             withContext(Dispatchers.IO) {
@@ -548,7 +619,10 @@ class CaptureViewModel(
                 }
             }
         }
-        mutableState.value = mutableState.value.copy(lastSaved = "${output.width} × ${output.height}")
+        val size = "${output.width} × ${output.height}"
+        mutableState.value = mutableState.value.copy(
+            lastSaved = if (savedNote == null) size else "$savedNote · $size",
+        )
     }
 
     // ------------------------------------------------------------------ 录制
@@ -564,6 +638,8 @@ class CaptureViewModel(
                         recordingSeconds = 0,
                         lastSaved = uri.lastPathSegment?.let { "已保存到相册" },
                     )
+                } catch (error: CancellationException) {
+                    throw error
                 } catch (error: CaptureFailure) {
                     mutableState.value = mutableState.value.copy(recording = false, error = error.message)
                 } finally {
@@ -584,6 +660,8 @@ class CaptureViewModel(
                         mutableState.value = current.copy(recordingSeconds = current.recordingSeconds + 1)
                     }
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Throwable) {
                 mutableState.value = mutableState.value.copy(error = error.message ?: "开始录制失败")
             }
@@ -601,6 +679,8 @@ class CaptureViewModel(
                 val captureId = storage.newCaptureId()
                 gallery.saveRaw(dng, captureId)
                 mutableState.value = mutableState.value.copy(lastSaved = "RAW · ${dng.size / 1024} KB")
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Throwable) {
                 mutableState.value = mutableState.value.copy(error = error.message ?: "RAW 拍摄失败")
             } finally {
