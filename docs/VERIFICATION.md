@@ -501,7 +501,9 @@ git diff --check
   ```
 
 - 三个 feature 模块各自声明 `testOptions.screenshotTests.create("screenshotTest")`，
-  `targetVariants.add("debug")`。任务名由 `./gradlew tasks --all` 发现，未在文档或脚本中硬编码：
+  `targetVariants.add("debug")`。任务名由 `./gradlew tasks --all` 发现并记录如下；suite 本身只按 DSL
+  配置，不依赖这些名字选择测试目标。唯一的任务名依赖是下文 R.jar 规避对
+  `processDebugScreenshotTestResources` 的排序，属于已知工具缺陷的临时补丁：
   - `:feature:capture:updateDebugScreenshotTestDefaultTestSuite` / `:feature:capture:testDebugScreenshotTestDefaultTestSuite`
   - `:feature:gallery:updateDebugScreenshotTestDefaultTestSuite` / `:feature:gallery:testDebugScreenshotTestDefaultTestSuite`
   - `:feature:settings:updateDebugScreenshotTestDefaultTestSuite` / `:feature:settings:testDebugScreenshotTestDefaultTestSuite`
@@ -537,21 +539,38 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./grad
 
 | 项 | 结果 |
 |---|---|
-| screenshot suite（capture/gallery/settings） | 各 **6/6**：320/360/412dp × fontScale 1.0/1.3 × zh/en |
-| `:app:connectedDebugAndroidTest` | **25/25**（新增 `WindowInsetsTest`） |
+| screenshot suite（capture/gallery/settings） | 各 **6/6**：320/360/412dp × fontScale 1.0/1.3 × zh/en 的 6 种对角组合（见 13.4） |
+| `:app:connectedDebugAndroidTest` | **26/26**（含 `WindowInsetsTest` 2：拍摄页与设置页各 1） |
 | `:feature:capture:connectedDebugAndroidTest` | **11/11**（`CaptureTopBarLayoutTest` 9、`LocalePresetNameTest` 2） |
 | `:feature:gallery:connectedDebugAndroidTest` | **3/3**（新增 `GalleryGridLayoutTest`） |
-| `:feature:settings:connectedDebugAndroidTest` | **1/1**（新增 `SettingsNarrowLayoutTest`） |
-| 根 `testDebugUnitTest` / `lintDebug` / `assembleDebug` | 211/211 / 0 error / 通过 |
+| `:feature:settings:connectedDebugAndroidTest` | **2/2**（`SettingsNarrowLayoutTest`：滚动 + 长 LUT 状态） |
+| `:feature:capabilities:connectedDebugAndroidTest` | **1/1**（`CapabilityNarrowTextTest` 长格式原因） |
+| 根 `testDebugUnitTest` / `lintDebug` / `assembleDebug` | 211/211 / 0 error、**12 warning** / 通过 |
 | `python3 tools/typecheck.py` / `bash tools/jvm_tests.sh` | exit 0 / `OK (192 tests)` |
 
 ### 13.4 截图结论（本机 layoutlib，非真机）
 
+每个页面只生成 6 种组合，不是 3×2×2 全交叉：
+
+| # | 宽度 | fontScale | locale |
+|---|---|---|---|
+| 1 | 320dp | 1.0 | zh |
+| 2 | 320dp | 1.3 | en |
+| 3 | 360dp | 1.0 | en |
+| 4 | 360dp | 1.3 | zh |
+| 5 | 412dp | 1.0 | zh |
+| 6 | 412dp | 1.3 | en |
+
+最坏情况由 320dp/1.3（en，最长英文文案）与 360dp/1.3（zh）承担；412dp 只做常规宽度回归。
+未覆盖「320dp + 1.3 + zh」「412dp + 1.3 + zh/en」等其余组合，不能据此声称全交叉通过。
+
 - 拍摄页：320dp + fontScale 1.3（en）顶栏模式与分辨率完整显示；四个版式选项自动换到第二行，
-  `Side by side` 不再被裁掉；底栏、风格条、快门仍在 320dp 宽度内。
+  `Side by side` 不再被裁掉；主次切换单独占一行并右对齐；底栏、风格条、快门仍在 320dp 宽度内。
 - 相册：320dp + fontScale 1.3 仍为 **3 列**，前三格同行，第四格换行（`GalleryGridLayoutTest` 同时断言）。
 - 设置页：320dp + fontScale 1.3 内容纵向滚动，开关行 ≥48dp；`SettingsNarrowLayoutTest` 滚动到底部
-  的 `settings_about` 并断言其文本无裁剪。
+  的 `settings_about` 并断言其文本无裁剪；长 LUT 导入状态同样换行。
+- 能力页：`CapabilityNarrowTextTest` 用真实长原因 `QUERY_VERSION_UNAVAILABLE` 在 320dp/1.3 断言
+  格式原因的 `TextLayoutResult` 无高度溢出、无省略号、行宽不超过约束。
 - 参考图以黑色画布、中文/英文字符串与真实 `Qz` 令牌渲染；它们是本机视觉证据，不替代真机字体与
   TalkBack 走查。
 
@@ -568,3 +587,29 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./grad
 | 版式选项 | `Corner [45,1767][171,1893]`、`Side by side [430,1767][674,1893]`，均 ≥48dp |
 
 系统栏为透明样式，页面背景仍是纯黑 `Qz.Void`；预览内容、状态提示与底栏全部落在安全区域内。
+
+### 13.6 Fix round 1（2026-12-01）
+
+| 用例 | 回退方式 | RED 结果 |
+|---|---|---|
+| `SettingsNarrowLayoutTest.longLutImportMessageWrapsAt320DpFontScale1_3` | 去掉 `settings_lut_message` 的 `maxLines=Int.MAX_VALUE` | `settings_lut_message is clipped (lines=1, widestLine=704.3999, maxWidth=724, ellipsized=false, overflowHeight=true)` |
+| `CapabilityNarrowTextTest.longFormatReasonWrapsAt320DpFontScale1_3` | 去掉格式原因的 `maxLines=Int.MAX_VALUE` | `capability_format_reason_RAW is clipped (lines=1, widestLine=610.48004, maxWidth=619, ellipsized=false, overflowHeight=true)` |
+
+修复后：
+
+- 设置页 LUT 导入状态 `Mono` 允许无限行，并新增 `settings_lut_message` 标签与 320dp/1.3 长文件名断言。
+- 能力页 `FormatRow` 改为 `internal` 可测组件；格式原因 `Mono` 允许换行并带
+  `capability_format_reason_<FORMAT>` 标签。`feature:capabilities` 增加仪器测试依赖与 runner。
+- `WindowInsetsTest` 新增 `settingsRouteStaysInsideSafeDrawing`：从拍摄页点设置，等待
+  `settings_scroll`，断言其 top 不高于状态栏、bottom 不越过导航栏。当前 app 仪器测试 26/26。
+- 拍摄页与详情页的版式选择改为「标签行 + 独立的主次切换行」；320dp/1.3 下两者不再争抢同一行。
+- 删除生产 `CaptureContent(host: PreviewHost?)` 的 null 分支：生产签名恢复为非空 `PreviewHost`；
+  截图预览改走 `internal CaptureContentFrame(previewContent = …)`，测试占位不再污染生产入口。
+- 截图参考图仅重新生成受版式行影响的 6 张 capture 图，并逐张 eyeball；gallery/settings 参考图未变。
+- 文档中的「320/360/412 × 1.0/1.3 × zh/en」已改为实际 6 种对角组合，并注明未覆盖的交叉项。
+- `lintDebug` 为 **0 error / 12 warning**；其中 1 条是预期的 `GradleDependency`：
+  `screenshot-validation-api` 0.0.1-alpha16 有 alpha17 可用。其余 11 条为既有 warning
+  （AutoboxingStateCreation、DiscouragedApi、EmptySuperCall、LockedOrientationActivity、
+  ModifierParameter、NewerVersionAvailable、ObsoleteSdkInt、OldTargetApi、StaticFieldLeak、UseKtx ×2）。
+- 任务名说明修正：suite 只按 DSL 创建；文档列出的 task 名来自 `tasks --all` 的实际发现结果，
+  唯一硬编码的任务依赖是 R.jar 规避的 `processDebugScreenshotTestResources` 排序。

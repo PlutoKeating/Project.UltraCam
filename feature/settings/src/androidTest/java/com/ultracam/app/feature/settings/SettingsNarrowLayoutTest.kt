@@ -27,7 +27,7 @@ import org.junit.runner.RunWith
 
 /**
  * 设置页在 320dp + 1.3 字体缩放下仍可滚动：页面底部内容初始不可见，
- * 滚动后可见；开关行保持 >=48dp，长说明文本不被裁切。
+ * 滚动后可见；开关行保持 >=48dp，长说明与 LUT 导入状态不被裁切。
  */
 @RunWith(AndroidJUnit4::class)
 class SettingsNarrowLayoutTest {
@@ -37,6 +37,35 @@ class SettingsNarrowLayoutTest {
 
     @Test
     fun settingsScrollsToBottomWithoutClippingAt320DpFontScale1_3() {
+        setSettingsContent()
+
+        composeRule.onNodeWithTag("settings_dual").assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("settings_lut_import").assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("settings_about").assertIsNotDisplayed()
+
+        composeRule.onNodeWithTag("settings_scroll")
+            .performScrollToNode(hasTestTag("settings_about"))
+        composeRule.onNodeWithTag("settings_about").assertIsDisplayed()
+
+        assertTextNotClipped("settings_about")
+    }
+
+    @Test
+    fun longLutImportMessageWrapsAt320DpFontScale1_3() {
+        setSettingsContent(
+            lutState = LutUiState(
+                message = "my-extra-long-imported-lut-filename-for-a-wide-look-2026.cube · 65³",
+            ),
+        )
+
+        composeRule.onNodeWithTag("settings_scroll")
+            .performScrollToNode(hasTestTag("settings_lut_message"))
+        composeRule.onNodeWithTag("settings_lut_message").assertIsDisplayed()
+
+        assertTextNotClipped("settings_lut_message")
+    }
+
+    private fun setSettingsContent(lutState: LutUiState = LutUiState()) {
         composeRule.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(
@@ -50,7 +79,7 @@ class SettingsNarrowLayoutTest {
                     ) {
                         SettingsContent(
                             settings = SettingsSnapshot(),
-                            lutState = LutUiState(),
+                            lutState = lutState,
                             probeError = null,
                             heifSupported = true,
                             ultraHdrSupported = true,
@@ -65,19 +94,21 @@ class SettingsNarrowLayoutTest {
                 }
             }
         }
+    }
 
-        composeRule.onNodeWithTag("settings_dual").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithTag("settings_lut_import").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithTag("settings_about").assertIsNotDisplayed()
-
-        composeRule.onNodeWithTag("settings_scroll")
-            .performScrollToNode(hasTestTag("settings_about"))
-        composeRule.onNodeWithTag("settings_about").assertIsDisplayed()
-
-        val about = composeRule.onNodeWithTag("settings_about").fetchSemanticsNode()
+    private fun assertTextNotClipped(tag: String) {
+        val node = composeRule.onNodeWithTag(tag).fetchSemanticsNode()
         val layouts = mutableListOf<TextLayoutResult>()
-        about.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        val layout = layouts.lastOrNull() ?: error("settings_about has no TextLayoutResult")
-        assertFalse("settings about text is clipped", layout.hasVisualOverflow)
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val layout = layouts.lastOrNull() ?: error("$tag has no TextLayoutResult")
+        val maxWidth = layout.layoutInput.constraints.maxWidth
+        val widestLine = (0 until layout.lineCount).maxOfOrNull { layout.getLineRight(it) } ?: 0f
+        val ellipsized = (0 until layout.lineCount).any(layout::isLineEllipsized)
+        assertFalse(
+            "$tag is clipped (lines=${layout.lineCount}, widestLine=$widestLine, " +
+                "maxWidth=$maxWidth, ellipsized=$ellipsized, " +
+                "overflowHeight=${layout.didOverflowHeight})",
+            layout.didOverflowHeight || ellipsized || widestLine > maxWidth + 1f,
+        )
     }
 }

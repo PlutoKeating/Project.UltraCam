@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -60,6 +61,38 @@ class WindowInsetsTest {
             "shutter ends at ${shutterBottom}px, navigation bar starts at " +
                 "${windowHeight - navigationBar}px",
             shutterBottom <= windowHeight - navigationBar,
+        )
+    }
+
+    @Test
+    fun settingsRouteStaysInsideSafeDrawing() {
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithTag("capture_settings").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("capture_settings").performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithTag("settings_scroll").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val insets = ViewCompat.getRootWindowInsets(composeRule.activity.window.decorView)
+            ?: error("window insets unavailable")
+        val statusBar = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+        val navigationBar = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+        val windowHeight = composeRule.activity.window.decorView.height
+
+        val settingsTop = composeRule.onNodeWithTag("settings_scroll")
+            .fetchSemanticsNode().boundsInRoot.top
+        val settingsBottom = composeRule.onNodeWithTag("settings_scroll")
+            .fetchSemanticsNode().boundsInRoot.bottom
+
+        assertTrue(
+            "settings starts at ${settingsTop}px, status bar is ${statusBar}px",
+            settingsTop >= statusBar,
+        )
+        assertTrue(
+            "settings ends at ${settingsBottom}px, navigation bar starts at " +
+                "${windowHeight - navigationBar}px",
+            settingsBottom <= windowHeight - navigationBar + 1f,
         )
     }
 }

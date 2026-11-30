@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -178,8 +177,75 @@ private fun Modifier.gated(enabled: Boolean, tag: String): Modifier = this
 @Composable
 fun CaptureContent(
     state: CaptureUiState,
-    host: PreviewHost?,
+    host: PreviewHost,
     look: StyleLook,
+    onShutter: () -> Unit,
+    onFlip: () -> Unit,
+    onPreset: (com.ultracam.app.core.model.StylePreset) -> Unit,
+    onLayoutPreset: (LayoutPreset) -> Unit,
+    onLayoutChange: (CompositeLayout) -> Unit,
+    onFlash: () -> Unit,
+    onSwap: () -> Unit,
+    onVideoMode: (Boolean) -> Unit,
+    onRaw: () -> Unit,
+    onOpenGallery: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenCapabilities: () -> Unit,
+    onDismissError: () -> Unit,
+    onDismissNote: () -> Unit,
+    onRetry: () -> Unit,
+    onToggleManual: () -> Unit,
+    onManualEnabled: (Boolean) -> Unit,
+    onManualIso: (Float) -> Unit,
+    onManualShutter: (Float) -> Unit,
+    onManualFocus: (Float) -> Unit,
+) {
+    val enabled = state.actionEnabled
+    CaptureContentFrame(
+        state = state,
+        previewContent = {
+            if (state.videoMode) {
+                PreviewSlotView(host, PreviewSlot.COMPOSITE, Modifier.fillMaxSize(), look)
+            } else {
+                PreviewSlotView(host, PreviewSlot.MAIN, Modifier.fillMaxSize(), look)
+                if (state.mode == CaptureMode.CONCURRENT) {
+                    PipOverlay(state.layout, { layout -> if (enabled) onLayoutChange(layout) }) {
+                        PreviewSlotView(host, PreviewSlot.PIP, Modifier.fillMaxSize(), look)
+                    }
+                }
+            }
+        },
+        onShutter = onShutter,
+        onFlip = onFlip,
+        onPreset = onPreset,
+        onLayoutPreset = onLayoutPreset,
+        onLayoutChange = onLayoutChange,
+        onFlash = onFlash,
+        onSwap = onSwap,
+        onVideoMode = onVideoMode,
+        onRaw = onRaw,
+        onOpenGallery = onOpenGallery,
+        onOpenSettings = onOpenSettings,
+        onOpenCapabilities = onOpenCapabilities,
+        onDismissError = onDismissError,
+        onDismissNote = onDismissNote,
+        onRetry = onRetry,
+        onToggleManual = onToggleManual,
+        onManualEnabled = onManualEnabled,
+        onManualIso = onManualIso,
+        onManualShutter = onManualShutter,
+        onManualFocus = onManualFocus,
+    )
+}
+
+/**
+ * 拍摄页外壳的布局部分。预览槽由调用方提供：生产用 CameraX 视图，
+ * 截图预览用同色占位，避免把测试分支塞进生产 [CaptureContent] 的 host 参数。
+ */
+@Composable
+internal fun CaptureContentFrame(
+    state: CaptureUiState,
+    previewContent: @Composable () -> Unit,
     onShutter: () -> Unit,
     onFlip: () -> Unit,
     onPreset: (com.ultracam.app.core.model.StylePreset) -> Unit,
@@ -219,24 +285,7 @@ fun CaptureContent(
         )
 
         Box(modifier = Modifier.weight(1f)) {
-            if (host == null) {
-                // 截图预览没有真实 CameraX 视图：用同色占位保持取景区分层。
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Qz.Well)
-                        .testTag("capture_preview_placeholder"),
-                )
-            } else if (state.videoMode) {
-                PreviewSlotView(host, PreviewSlot.COMPOSITE, Modifier.fillMaxSize(), look)
-            } else {
-                PreviewSlotView(host, PreviewSlot.MAIN, Modifier.fillMaxSize(), look)
-                if (state.mode == CaptureMode.CONCURRENT) {
-                    PipOverlay(state.layout, { layout -> if (enabled) onLayoutChange(layout) }) {
-                        PreviewSlotView(host, PreviewSlot.PIP, Modifier.fillMaxSize(), look)
-                    }
-                }
-            }
+            previewContent()
             if (state.settings.gridEnabled) {
                 GridOverlay()
             }
@@ -622,11 +671,10 @@ private fun LayoutRow(
         stringResource(R.string.layout_left_right),
         stringResource(R.string.layout_blend),
     )
-    FlowRow(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(Qz.Space.xs),
     ) {
         SegmentedRow(
@@ -644,6 +692,7 @@ private fun LayoutRow(
             text = currentPrimary,
             color = Qz.InkSecondary,
             modifier = Modifier
+                .align(Alignment.End)
                 .minimumTouchTarget()
                 .clip(RoundedCornerShape(Qz.Radius.xs))
                 .clickable(enabled = enabled, role = Role.Button) { onSwap() }

@@ -232,7 +232,7 @@ private fun FactRow(
 }
 
 @Composable
-private fun FormatRow(format: CaptureFormat, capability: FormatCapability) {
+internal fun FormatRow(format: CaptureFormat, capability: FormatCapability) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -251,7 +251,11 @@ private fun FormatRow(format: CaptureFormat, capability: FormatCapability) {
                 Mono(
                     text = reason,
                     color = Qz.InkQuiet,
-                    modifier = Modifier.padding(top = Qz.Space.xxs),
+                    maxLines = Int.MAX_VALUE,
+                    modifier = Modifier
+                        .padding(top = Qz.Space.xxs)
+                        .fillMaxWidth()
+                        .testTag("capability_format_reason_${format.name}"),
                 )
             }
         }

@@ -164,7 +164,7 @@ class CaptureTopBarLayoutTest {
                         Box(modifier = Modifier.width(width)) {
                             CaptureContent(
                                 state = state,
-                                host = null,
+                                host = PreviewHost(context),
                                 look = StyleComposer.compose(state.style, null),
                                 onShutter = {},
                                 onFlip = {},

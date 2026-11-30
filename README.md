@@ -21,7 +21,7 @@
 它不是 Apple 产品的移植，也不包含 Apple 的任何私有参数或 LUT。
 
 > [!NOTE]
-> M1–M7 原型已实现，发布加固中；双摄录像等已知阻断缺陷尚未解决。多模块 Gradle 测试（211 项）、Compose 截图基线（320/360/412dp × fontScale 1.0/1.3 × 中文/英文）、lint（0 error）与 Debug APK 构建通过，代码存在不等于可发布完成。本仓库不含真机样张。构建与自检命令见 [QUICK_START](docs/QUICK_START.md)，验证记录见 [VERIFICATION](docs/VERIFICATION.md)。
+> M1–M7 原型已实现，发布加固中；双摄录像等已知阻断缺陷尚未解决。多模块 Gradle 测试（211 项）、Compose 截图基线（3 个页面 × 6 种宽度/字号/语言组合，共 18 张）、lint（0 error）与 Debug APK 构建通过，代码存在不等于可发布完成。本仓库不含真机样张。构建与自检命令见 [QUICK_START](docs/QUICK_START.md)，验证记录见 [VERIFICATION](docs/VERIFICATION.md)。
 
 ## 为什么又造一个相机 App
 

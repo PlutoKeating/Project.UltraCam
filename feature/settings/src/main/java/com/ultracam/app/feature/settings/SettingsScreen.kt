@@ -245,7 +245,15 @@ internal fun SettingsContent(
                 Hairline()
             }
             if (lutState.message != null) {
-                Mono(text = lutState.message, color = Qz.Ice, modifier = Modifier.padding(top = Qz.Space.xs))
+                Mono(
+                    text = lutState.message,
+                    color = Qz.Ice,
+                    maxLines = Int.MAX_VALUE,
+                    modifier = Modifier
+                        .padding(top = Qz.Space.xs)
+                        .fillMaxWidth()
+                        .testTag("settings_lut_message"),
+                )
             }
             if (lutState.error != null) {
                 Text(

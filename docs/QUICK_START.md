@@ -109,7 +109,8 @@ Compose 截图测试使用 AGP 9.5 test suites（引擎 `0.0.1-alpha16`）。任
           :feature:settings:testDebugScreenshotTestDefaultTestSuite
 ```
 
-截图覆盖 320/360/412dp、fontScale 1.0/1.3、中文/英文，只作为本机视觉证据，不替代真机验收。
+截图每模块覆盖 6 种对角组合：320dp/1.0/zh、320dp/1.3/en、360dp/1.0/en、360dp/1.3/zh、
+412dp/1.0/zh、412dp/1.3/en；不是 3×2×2 全交叉。结果只作为本机视觉证据，不替代真机验收。
 
 `typecheck.py` 动态扫描 `app`、`core/*`、`feature/*` 并生成 `core:ui` R / app BuildConfig 桩；`jvm_tests.sh` 动态扫描全部模块的纯 JVM 源文件与测试。
 

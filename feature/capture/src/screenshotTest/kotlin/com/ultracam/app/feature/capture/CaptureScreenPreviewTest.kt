@@ -1,6 +1,11 @@
 package com.ultracam.app.feature.capture
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
 import com.ultracam.app.core.model.CameraCapabilities
@@ -9,7 +14,7 @@ import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.ImageSize
-import com.ultracam.app.core.style.StyleComposer
+import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTheme
 
 private val previewCapabilities = CameraCapabilities(
@@ -51,10 +56,16 @@ private val concurrentState = CaptureUiState(
 @Composable
 private fun CapturePreview(state: CaptureUiState) {
     UltraCamTheme {
-        CaptureContent(
+        CaptureContentFrame(
             state = state,
-            host = null,
-            look = StyleComposer.compose(state.style, null),
+            previewContent = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Qz.Well)
+                        .testTag("capture_preview_placeholder"),
+                )
+            },
             onShutter = {},
             onFlip = {},
             onPreset = {},
