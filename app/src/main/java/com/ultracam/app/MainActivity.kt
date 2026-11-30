@@ -93,7 +93,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestCameraPermission() {
-        cameraPermissionRequested = true
+        // 只在 launcher 返回结果后记录「已请求」：进程若在系统弹窗未回答时死亡，
+        // 重建后应回到 EXPLAIN，而不是把一个未回答的请求误判成永久拒绝。
         permissionState = PermissionUiState.REQUESTING
         permissionLauncher.launch(
             arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO),

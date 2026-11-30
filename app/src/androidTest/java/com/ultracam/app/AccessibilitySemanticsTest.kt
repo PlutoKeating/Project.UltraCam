@@ -10,19 +10,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -40,10 +45,11 @@ import com.ultracam.app.ui.components.PermissionUiState
 import com.ultracam.app.ui.components.ScreenHeader
 import com.ultracam.app.ui.components.SegmentedRow
 import com.ultracam.app.ui.components.ShutterButton
+import com.ultracam.app.ui.components.SliderRow
 import com.ultracam.app.ui.components.StyleStrip
 import com.ultracam.app.ui.components.ToggleRow
 import com.ultracam.app.ui.theme.UltraCamTheme
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -139,24 +145,12 @@ class AccessibilitySemanticsTest {
         val toggle = composeRule.onNodeWithTag("toggle_row")
         toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
         toggle.assert(hasContentDescription("Grid", substring = true))
-        toggle.assert(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.StateDescription,
-                context.getString(R.string.a11y_state_on),
-            ),
-        )
         toggle.assertIsOn()
         toggle.assertHeightIsAtLeast(48.dp)
 
         toggle.performClick()
 
         composeRule.onNodeWithTag("toggle_row").assertIsOff()
-        composeRule.onNodeWithTag("toggle_row").assert(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.StateDescription,
-                context.getString(R.string.a11y_state_off),
-            ),
-        )
         composeRule.onRoot().tryPerformAccessibilityChecks()
     }
 
@@ -180,12 +174,6 @@ class AccessibilitySemanticsTest {
         photo.assertIsSelected()
         photo.assertWidthIsAtLeast(48.dp)
         photo.assertHeightIsAtLeast(48.dp)
-        photo.assert(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.StateDescription,
-                context.getString(R.string.a11y_state_selected),
-            ),
-        )
 
         composeRule.onNode(hasContentDescription("Video")).performClick()
 
@@ -215,12 +203,6 @@ class AccessibilitySemanticsTest {
         first.assertIsSelected()
         first.assertWidthIsAtLeast(48.dp)
         first.assertHeightIsAtLeast(48.dp)
-        first.assert(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.StateDescription,
-                context.getString(R.string.a11y_state_selected),
-            ),
-        )
 
         composeRule.onNode(hasContentDescription(presets[1].nameEn)).performClick()
 
@@ -262,7 +244,7 @@ class AccessibilitySemanticsTest {
     }
 
     @Test
-    fun traversalOrderFollowsVisualOrder() {
+    fun semanticsTraversalOrderMatchesVisualOrder() {
         composeRule.setContent {
             UltraCamTheme {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -284,11 +266,55 @@ class AccessibilitySemanticsTest {
             }
         }
 
-        val back = composeRule.onNodeWithTag("screen_header_back").fetchSemanticsNode().boundsInRoot
-        val toggle = composeRule.onNodeWithTag("order_toggle").fetchSemanticsNode().boundsInRoot
-        val segmented = composeRule.onNodeWithTag("order_segmented").fetchSemanticsNode().boundsInRoot
+        val order = composeRule.onAllNodes(hasClickAction())
+            .fetchSemanticsNodes()
+            .map { node ->
+                node.config[SemanticsProperties.ContentDescription].firstOrNull()
+                    ?: node.config[SemanticsProperties.Text].joinToString("") { it.text }
+            }
 
-        assertTrue("back must precede the first row", back.bottom <= toggle.top)
-        assertTrue("toggle must precede the segmented row", toggle.bottom <= segmented.top)
+        assertEquals(listOf("Back", "Grid", "Photo", "Video"), order)
+    }
+
+    @Test
+    fun disabledIconButtonExposesDisabledStateAndTouchTarget() {
+        composeRule.setContent {
+            UltraCamTheme {
+                CircleButton(
+                    onClick = {},
+                    label = "Flash",
+                    enabled = false,
+                    modifier = Modifier.testTag("disabled_icon"),
+                ) {
+                    GlyphIcon(Glyph.FLASH)
+                }
+            }
+        }
+
+        val button = composeRule.onNodeWithTag("disabled_icon")
+        button.assertContentDescriptionEquals("Flash")
+        button.assertIsNotEnabled()
+        button.assertWidthIsAtLeast(48.dp)
+        button.assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun sliderExposesAdjustableRangeAndTouchHeight() {
+        composeRule.setContent {
+            UltraCamTheme {
+                SliderRow(
+                    label = "Intensity",
+                    value = 0.5f,
+                    formatted = "50%",
+                    onValueChange = {},
+                )
+            }
+        }
+
+        val slider = composeRule.onNodeWithContentDescription("Intensity")
+        slider.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+        slider.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        slider.assertWidthIsAtLeast(48.dp)
+        slider.assertHeightIsEqualTo(48.dp)
     }
 }

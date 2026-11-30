@@ -23,7 +23,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ultracam.app.core.ui.R
@@ -159,7 +158,6 @@ fun SettingsScreen(
                         role = Role.Button,
                     ) { picker.launch(arrayOf("*/*")) }
                     .semantics {
-                        role = Role.Button
                         contentDescription = lutImportLabel
                     }
                     .padding(vertical = Qz.Space.md),
@@ -177,7 +175,7 @@ fun SettingsScreen(
                     )
                     Text(
                         text = stringResource(R.string.settings_lut_import_desc),
-                        color = Qz.InkQuiet,
+                        color = Qz.InkSecondary,
                         style = UltraCamTypography.bodyMedium,
                         modifier = Modifier.padding(top = Qz.Space.xxs),
                     )
@@ -204,7 +202,6 @@ fun SettingsScreen(
                             .minimumTouchTarget()
                             .clickable(role = Role.Button) { onDeleteLut(entry.id) }
                             .semantics {
-                                role = Role.Button
                                 contentDescription = removeLabel
                             },
                     )
@@ -230,7 +227,6 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .clickable(role = Role.Button, onClick = onOpenCapabilities)
                     .semantics {
-                        role = Role.Button
                         contentDescription = capabilitiesLabel
                     }
                     .padding(vertical = Qz.Space.md),

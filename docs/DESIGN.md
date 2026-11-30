@@ -41,8 +41,8 @@
 | `--qz-ink-support` | `#B5B5B5` | `InkSupport`（说明） |
 | `--qz-ink-subtle` | `#A3A3A3` | `InkSubtle`（图注） |
 | `--qz-ink-secondary` | `#8A8A8A` | `InkSecondary`（副标题） |
-| `--qz-ink-quiet` | `#666666` | `InkQuiet`（分组标签） |
-| `--qz-ink-muted` | `#525252` | `InkMuted`（未激活刻度） |
+| `--qz-ink-quiet` | `#7B7B7B` | `InkQuiet`（分组标签，仍满足正文 4.5:1） |
+| `--qz-ink-muted` | `#525252` | `InkMuted`（未激活控件填充，不承载正文） |
 | `--qz-hairline` | `white 7.5%` | `Hairline = Color.White.copy(alpha = 0.075f)` |
 | `--qz-line-control` | `white 14%` | `LineControl` |
 | `--qz-border-strong` | `white 18%` | `BorderStrong` |

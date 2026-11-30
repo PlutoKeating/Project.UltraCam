@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import com.ultracam.app.core.ui.R
 import com.ultracam.app.ui.theme.Qz
@@ -44,7 +43,6 @@ fun ScreenHeader(
                     .clip(RoundedCornerShape(Qz.Radius.xs))
                     .clickable(role = Role.Button, onClick = onBack)
                     .semantics {
-                        role = Role.Button
                         contentDescription = backLabel
                     }
                     .testTag("screen_header_back"),

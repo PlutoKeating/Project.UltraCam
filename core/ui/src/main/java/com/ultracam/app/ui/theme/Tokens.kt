@@ -21,7 +21,7 @@ object Qz {
     val InkSupport = Color(0xFFB5B5B5)
     val InkSubtle = Color(0xFFA3A3A3)
     val InkSecondary = Color(0xFF8A8A8A)
-    val InkQuiet = Color(0xFF666666)
+    val InkQuiet = Color(0xFF7B7B7B)
     val InkMuted = Color(0xFF525252)
 
     // 线

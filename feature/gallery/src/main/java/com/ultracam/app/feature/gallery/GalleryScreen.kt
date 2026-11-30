@@ -24,7 +24,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -152,7 +151,7 @@ fun GalleryScreen(
                     )
                     Text(
                         text = stringResource(R.string.gallery_empty_body),
-                        color = Qz.InkQuiet,
+                        color = Qz.InkSecondary,
                         style = UltraCamTypography.bodyMedium,
                         modifier = Modifier.padding(top = Qz.Space.xs),
                     )
@@ -174,7 +173,6 @@ fun GalleryScreen(
                             .background(Qz.Well)
                             .clickable(role = Role.Button) { onOpen(item) }
                             .semantics {
-                                role = Role.Button
                                 contentDescription = item.displayName
                             },
                         contentAlignment = Alignment.Center,
@@ -187,7 +185,7 @@ fun GalleryScreen(
                                 contentScale = ContentScale.Crop,
                             )
                         } else {
-                            Mono(text = "—", color = Qz.InkMuted)
+                            Mono(text = "—", color = Qz.InkQuiet)
                         }
                     }
                 }

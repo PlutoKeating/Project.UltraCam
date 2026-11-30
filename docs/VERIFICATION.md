@@ -368,8 +368,9 @@ tests="7" failures="6"
   segmentedRowExposesTabRoleAndSelection       Role = 'Tab' 不匹配
   styleStripItemsExposeLocalizedNameRoleAndSelection  Role = 'RadioButton' 不匹配
   permissionScreenActionsAreLabelledAndTouchable  Actual height 14.48dp < 48dp
-  traversalOrderFollowsVisualOrder             通过（顺序本来就与视觉一致）
 ```
+
+> 初次提交的遍历用例只比较了几何 bounds，已在修复轮替换为真实语义树顺序断言，见 11.4。
 
 GREEN（最终门控，`JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64`）：
 
@@ -383,9 +384,9 @@ ANDROID_SERIAL=emulator-5556 ./gradlew \
 
 | 项 | 结果 |
 |---|---|
-| `:app:connectedDebugAndroidTest` | **22/22**：AccessibilitySemantics 7、PermissionFlow 4、RecordingLifecycle 10、Smoke 1 |
-| `:feature:capture:connectedDebugAndroidTest` | **2/2**（LocalePresetNameTest，英文/中文风格名） |
-| `ContrastTokenTest` | **4/4**：正文/语义色 ≥4.5:1，InkQuiet ≥3:1，InkMuted ≥2.5:1 |
+| `:app:connectedDebugAndroidTest` | 22/22（初次提交；修复轮为 24/24，见 11.4） |
+| `:feature:capture:connectedDebugAndroidTest` | 2/2（初次提交；修复轮为 6/6，见 11.4） |
+| `ContrastTokenTest` | 4/4（初次提交；修复轮改为 2/2，全部正常文本 token ≥4.5:1，见 11.4） |
 | `PermissionStateTest` | **5/5**：8 种 `permissionStateAfterResult` 组合 |
 | `./gradlew testDebugUnitTest` | **213 项全通过**，0 failure / 0 error / 0 skipped |
 | `lintDebug` | **0 error**；`ModifierParameter` 新增 0 条；既有 `ObsoleteSdkInt`/`UseKtx` 等 warning 不变 |
@@ -412,7 +413,73 @@ ANDROID_SERIAL=emulator-5556 ./gradlew \
 
 1. 拍摄页顶栏仍被系统状态栏覆盖（点击 y≈95px 被系统拦截）——目标 SDK 36 的 edge-to-edge inset
    归 Task 3「Insets, Narrow Screens and Font Scaling」。
-2. 320dp 窄屏上顶栏固定 48dp 控件仍会压缩信息列；本次已让信息列 `weight(1f)` + Ellipsis，
-   保证 360/412dp 下控件不被挤压。320dp 布局归 Task 3 的截图与自适应。
+2. 320dp 窄屏下的顶栏已在修复轮改为两行布局；360/412dp 由 `CaptureTopBarLayoutTest` 断言
+   信息不裁剪、五枚控件均 ≥48dp。320dp 的系统 inset 与截图门控仍归 Task 3。
 3. `feature:capabilities` 的「重新探测」文字按钮不在本任务文件清单内，仍是裸 `clickable`；
    若 Task 3 触碰该页，应同时补 48dp 与 role。
+
+---
+
+## 12. Task 2 修复轮 1（2026-12-01）
+
+### 12.1 RED
+
+| 用例 | 回退方式 | 结果 |
+|---|---|---|
+| `ContrastTokenTest` | 把 `InkQuiet` 的期望提高到 4.5:1（未改 token） | 失败：`InkQuiet on Void is 3.66:1, expected >= 4.5:1` |
+| `CaptureTopBarLayoutTest` | 用修复前的单行顶栏实现运行新的 360/412dp 用例 | `tests=4 failures=4`：`capture_mode_label` / `capture_resolution_label` 不存在，旧布局无法证明信息完整 |
+| `DetailLocalePresetNameTest` | 把 `DetailStyleStrip` 临时改回 `chinese = true` | `tests=2 failures=1`：英文环境找不到 `Natural` |
+
+随后恢复实现并跑最终门控。
+
+### 12.2 修复内容
+
+1. **正文对比度**：`InkQuiet` 从 `#666666` 提到 `#7B7B7B`（Void/Well/Elevated 均 ≥4.5:1）；
+   ToggleRow 描述、设置 LUT 导入说明、相册空态正文、详情“缺少原图”提示、手动参数 unsupported/hint
+   改为 `InkSecondary`。相册占位符从 `InkMuted` 改为 `InkQuiet`，`InkMuted` 只保留给未激活快门填充。
+   `ContrastTokenTest` 现在对 Ink/InkSoft/InkSupport/InkSubtle/InkSecondary/InkQuiet 全部断言 4.5:1，
+   并删除无依据的 InkMuted 文本下限。
+2. **顶栏两行布局**：第一行模式+分辨率占满宽度；第二行 Manual/Flash/能力/设置/相册五枚 48dp 控件
+   `SpaceBetween` 排布。新增 `CaptureTopBarLayoutTest`：360dp 与 412dp 下分别验证 Sequential/Concurrent
+   两种最长文案未被裁剪，五枚控件 ≥48dp 且右边界不超出容器。
+3. **遍历断言**：删除几何 bounds 比较，改为 `onAllNodes(hasClickAction()).fetchSemanticsNodes()`
+   断言语义树顺序 `Back → Grid → Photo → Video`。
+4. **禁用状态**：`CircleButton` 增加 `enabled`，闪光灯与 RAW 的实际按钮语义节点直接为 disabled；
+   `SegmentedRow` / `StyleStrip` 增加 `enabled`，禁用落在每个可选项上。
+5. **语义去重**：ToggleRow 依赖 `toggleable` 的原生开关状态；Segmented/Style 依赖
+   `selectable` 的原生 selected；移除重复的 `role`/`stateDescription`。`StyleStrip` 增加 `selectableGroup()`。
+6. **相册 locale**：抽出 `DetailStyleStrip`，新增 `DetailLocalePresetNameTest` 覆盖英文/中文。
+7. **进程死亡边界**：`requestCameraPermission` 不再在弹窗未回答前持久化“已请求”标记；只有 launcher
+   返回结果后才置位。重建时未回答的首次请求回到 `EXPLAIN`。
+8. **滑杆**：`AccessibilitySemanticsTest` 新增 `ProgressBarRangeInfo` / `SetProgress` / 48dp 高度断言。
+
+### 12.3 GREEN（最终门控）
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./gradlew \
+  :app:connectedDebugAndroidTest :feature:capture:connectedDebugAndroidTest \
+  :feature:gallery:connectedDebugAndroidTest \
+  :core:ui:testDebugUnitTest --tests '*ContrastTokenTest' testDebugUnitTest \
+  lintDebug assembleDebug
+python3 tools/typecheck.py
+bash tools/jvm_tests.sh
+git diff --check
+```
+
+| 项 | 结果 |
+|---|---|
+| `:app:connectedDebugAndroidTest` | **24/24**：AccessibilitySemantics 9、PermissionFlow 4、RecordingLifecycle 10、Smoke 1 |
+| `:feature:capture:connectedDebugAndroidTest` | **6/6**：LocalePresetName 2、CaptureTopBarLayout 4 |
+| `:feature:gallery:connectedDebugAndroidTest` | **2/2**：DetailLocalePresetName 英文/中文 |
+| `ContrastTokenTest` | **2/2**：所有正常文本 token（含 InkQuiet）在三个画布上 ≥4.5:1；Ice/Amber ≥4.5:1 |
+| `PermissionStateTest` | 5/5 |
+| 根 `testDebugUnitTest` | 全通过（0 failure / 0 error / 0 skipped） |
+| `lintDebug` / `assembleDebug` | 0 error / 通过 |
+| `typecheck.py` / `jvm_tests.sh` / `git diff --check` | exit 0 / OK / 干净 |
+
+### 12.4 仍保留的风险
+
+- 拍摄页顶栏仍位于系统状态栏之下（点击会被系统拦截），inset 归 Task 3。
+- `InkQuiet` 的提亮会略微改变分组标签/元信息的视觉层级；这是满足 4.5:1 的必要代价。
+- `feature:capabilities` 的“重新探测”文字按钮仍不在本任务文件清单内。
+- TalkBack 真实朗读仍需要装了 TalkBack 的真机；模拟器只验证语义树、角色/状态与命中尺寸。

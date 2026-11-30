@@ -13,11 +13,8 @@ import kotlin.math.pow
  * 设计规范要求正文对比度 >= 4.5:1。这里对真实 token 计算相对亮度，
  * 而不是照抄文档数值，避免 token 改动后规范悄悄失效。
  *
- * 分层：
- * - 正文与说明（Ink / InkSoft / InkSupport / InkSubtle / InkSecondary）在所有画布上 >= 4.5:1；
- * - 语义色（Ice / Amber）作为正文色同样 >= 4.5:1；
- * - InkQuiet 只用于分组标签，按大字号/非正文门槛 >= 3:1；
- * - InkMuted 只用于未激活控件与占位符，不承载正文，保留 >= 2.5:1 的下限。
+ * - 所有承载正常字号文本的 Ink 梯度与语义色（Ice / Amber）在所有画布上 >= 4.5:1；
+ * - InkMuted 只作为未激活控件的填充色，不承载正文，因此不参与文本对比度断言。
  */
 class ContrastTokenTest {
 
@@ -27,12 +24,13 @@ class ContrastTokenTest {
         "Elevated" to Qz.Elevated,
     )
 
-    private val bodyCopy = linkedMapOf(
+    private val normalText = linkedMapOf(
         "Ink" to Qz.Ink,
         "InkSoft" to Qz.InkSoft,
         "InkSupport" to Qz.InkSupport,
         "InkSubtle" to Qz.InkSubtle,
         "InkSecondary" to Qz.InkSecondary,
+        "InkQuiet" to Qz.InkQuiet,
     )
 
     private val accents = linkedMapOf(
@@ -41,9 +39,9 @@ class ContrastTokenTest {
     )
 
     @Test
-    fun bodyCopyMeetsWcagAaOnEverySurface() {
+    fun normalTextMeetsWcagAaOnEverySurface() {
         for ((surfaceName, surface) in surfaces) {
-            for ((tokenName, token) in bodyCopy) {
+            for ((tokenName, token) in normalText) {
                 val ratio = contrast(token, surface)
                 assertTrue(
                     "$tokenName on $surfaceName is ${"%.2f".format(ratio)}:1, expected >= 4.5:1",
@@ -64,26 +62,6 @@ class ContrastTokenTest {
                 )
             }
         }
-    }
-
-    @Test
-    fun quietGroupLabelKeepsLargeTextContrast() {
-        for ((surfaceName, surface) in surfaces) {
-            val ratio = contrast(Qz.InkQuiet, surface)
-            assertTrue(
-                "InkQuiet on $surfaceName is ${"%.2f".format(ratio)}:1, expected >= 3:1",
-                ratio >= 3.0,
-            )
-        }
-    }
-
-    @Test
-    fun mutedTokenStaysAboveDisabledFloor() {
-        val ratio = contrast(Qz.InkMuted, Qz.Void)
-        assertTrue(
-            "InkMuted on Void is ${"%.2f".format(ratio)}:1, expected >= 2.5:1",
-            ratio >= 2.5,
-        )
     }
 
     private fun contrast(foreground: Color, background: Color): Double {

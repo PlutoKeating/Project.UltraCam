@@ -23,7 +23,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -150,15 +149,15 @@ fun CircleButton(
     size: Int = 42,
     borderColor: Color = Qz.LineControl,
     stateDescription: String? = null,
+    enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
         modifier = modifier
             .minimumTouchTarget()
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
-                role = Role.Button
                 contentDescription = label
                 if (stateDescription != null) this.stateDescription = stateDescription
             },
@@ -193,7 +192,6 @@ fun ShutterButton(
             .background(if (enabled) Qz.Ink else Qz.InkMuted)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
-                role = Role.Button
                 contentDescription = label
             },
         contentAlignment = Alignment.Center,

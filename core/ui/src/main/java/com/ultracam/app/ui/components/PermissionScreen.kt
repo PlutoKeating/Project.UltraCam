@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.ultracam.app.core.ui.R
@@ -85,7 +84,6 @@ fun PermissionScreen(
                     if (permanentlyDenied) onOpenSettings() else onRequest()
                 }
                 .semantics {
-                    role = Role.Button
                     contentDescription = primaryLabel
                 }
                 .testTag("permission_primary_action"),
@@ -105,7 +103,6 @@ fun PermissionScreen(
                     .minimumTouchTarget()
                     .clickable(role = Role.Button) { onOpenSettings() }
                     .semantics {
-                        role = Role.Button
                         contentDescription = openSettingsLabel
                     }
                     .testTag("permission_open_settings_action"),

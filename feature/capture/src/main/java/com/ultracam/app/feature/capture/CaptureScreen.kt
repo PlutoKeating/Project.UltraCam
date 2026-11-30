@@ -264,9 +264,10 @@ fun CaptureContent(
             chinese = chinese,
             onSelect = { preset -> if (enabled) onPreset(preset) },
             thumbnails = state.thumbnails,
+            enabled = enabled,
             modifier = Modifier
                 .padding(vertical = Qz.Space.sm)
-                .gated(enabled, "capture_style_strip"),
+                .testTag("capture_style_strip"),
         )
         LayoutRow(
             layout = state.layout,
@@ -295,65 +296,71 @@ private fun CaptureTopBar(
     onOpenCapabilities: () -> Unit,
     onToggleManual: () -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Qz.Space.sm),
+            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
     ) {
-        if (state.dualActive) {
-            Led()
-        } else {
-            Box(
-                Modifier
-                    .size(Qz.led)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(Qz.Amber),
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (state.dualActive) {
+                Led()
+            } else {
+                Box(
+                    Modifier
+                        .size(Qz.led)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(Qz.Amber),
+                )
+            }
+            Spacer(Modifier.width(Qz.Space.xxs))
+            Column(modifier = Modifier.weight(1f)) {
+                Mono(
+                    text = when {
+                        state.videoMode -> stringResource(R.string.capture_mode_video)
+                        state.mode == CaptureMode.CONCURRENT -> stringResource(R.string.capture_mode_dual)
+                        state.mode == CaptureMode.SEQUENTIAL -> stringResource(R.string.capture_mode_sequential)
+                        else -> stringResource(R.string.capture_mode_single)
+                    },
+                    color = Qz.InkSoft,
+                    size = Qz.TypeScale.monoLarge,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("capture_mode_label"),
+                )
+                Mono(
+                    text = resolutionLabel(state),
+                    color = Qz.InkQuiet,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("capture_resolution_label"),
+                )
+            }
         }
-        Spacer(Modifier.width(Qz.Space.xxs))
-        Column(modifier = Modifier.weight(1f)) {
-            Mono(
-                text = when {
-                    state.videoMode -> stringResource(R.string.capture_mode_video)
-                    state.mode == CaptureMode.CONCURRENT -> stringResource(R.string.capture_mode_dual)
-                    state.mode == CaptureMode.SEQUENTIAL -> stringResource(R.string.capture_mode_sequential)
-                    else -> stringResource(R.string.capture_mode_single)
-                },
-                color = Qz.InkSoft,
-                size = Qz.TypeScale.monoLarge,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Mono(
-                text = resolutionLabel(state),
-                color = Qz.InkQuiet,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        val manualLabel = stringResource(R.string.action_manual)
-        val manualState = stringResource(
-            if (state.manual.enabled) R.string.a11y_state_on else R.string.a11y_state_off,
-        )
-        Box(
-            modifier = Modifier
-                .minimumTouchTarget()
-                .gated(enabled, "capture_manual")
-                .clickable(enabled = enabled, role = Role.Button) { onToggleManual() }
-                .semantics {
-                    role = Role.Button
-                    contentDescription = manualLabel
-                    stateDescription = manualState
-                },
-            contentAlignment = Alignment.Center,
+        Spacer(Modifier.height(Qz.Space.xs))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Mono(
-                text = "M",
-                color = if (state.manual.enabled) Qz.Amber else Qz.InkSecondary,
-                size = Qz.TypeScale.monoLarge,
+            val manualLabel = stringResource(R.string.action_manual)
+            val manualState = stringResource(
+                if (state.manual.enabled) R.string.a11y_state_on else R.string.a11y_state_off,
             )
-        }
-        Box(Modifier.gated(enabled, "capture_flash")) {
+            Box(
+                modifier = Modifier
+                    .minimumTouchTarget()
+                    .testTag("capture_manual")
+                    .clickable(enabled = enabled, role = Role.Button) { onToggleManual() }
+                    .semantics {
+                        contentDescription = manualLabel
+                        stateDescription = manualState
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Mono(
+                    text = "M",
+                    color = if (state.manual.enabled) Qz.Amber else Qz.InkSecondary,
+                    size = Qz.TypeScale.monoLarge,
+                )
+            }
             CircleButton(
                 onClick = { if (enabled) onFlash() },
                 label = stringResource(R.string.action_flash),
@@ -365,30 +372,35 @@ private fun CaptureTopBar(
                         R.string.a11y_state_on
                     },
                 ),
+                enabled = enabled,
+                modifier = Modifier.testTag("capture_flash"),
             ) {
                 GlyphIcon(Glyph.FLASH, color = if (state.flash == FlashSetting.OFF) Qz.InkSupport else Qz.Ice)
             }
-        }
-        CircleButton(
-            onClick = onOpenCapabilities,
-            label = stringResource(R.string.action_capabilities),
-            size = 38,
-        ) {
-            GlyphIcon(Glyph.GRID, color = Qz.InkSupport)
-        }
-        CircleButton(
-            onClick = onOpenSettings,
-            label = stringResource(R.string.action_settings),
-            size = 38,
-        ) {
-            GlyphIcon(Glyph.SETTINGS, color = Qz.InkSupport)
-        }
-        CircleButton(
-            onClick = onOpenGallery,
-            label = stringResource(R.string.action_gallery),
-            size = 38,
-        ) {
-            GlyphIcon(Glyph.GALLERY, color = Qz.InkSupport)
+            CircleButton(
+                onClick = onOpenCapabilities,
+                label = stringResource(R.string.action_capabilities),
+                size = 38,
+                modifier = Modifier.testTag("capture_capabilities"),
+            ) {
+                GlyphIcon(Glyph.GRID, color = Qz.InkSupport)
+            }
+            CircleButton(
+                onClick = onOpenSettings,
+                label = stringResource(R.string.action_settings),
+                size = 38,
+                modifier = Modifier.testTag("capture_settings"),
+            ) {
+                GlyphIcon(Glyph.SETTINGS, color = Qz.InkSupport)
+            }
+            CircleButton(
+                onClick = onOpenGallery,
+                label = stringResource(R.string.action_gallery),
+                size = 38,
+                modifier = Modifier.testTag("capture_gallery"),
+            ) {
+                GlyphIcon(Glyph.GALLERY, color = Qz.InkSupport)
+            }
         }
     }
 }
@@ -523,13 +535,16 @@ private fun ManualPanel(
                 options = listOf(stringResource(R.string.manual_auto), stringResource(R.string.manual_on)),
                 selectedIndex = if (state.manual.enabled) 1 else 0,
                 onSelect = { index -> if (enabled) onEnabled(index == 1) },
-                modifier = Modifier.manualGate("capture_manual_segmented"),
+                enabled = enabled,
+                modifier = Modifier
+                    .testTag("capture_manual_segmented")
+                    .alpha(if (enabled) 1f else 0.45f),
             )
         }
         if (ranges == null || !ranges.supported) {
             Text(
                 text = stringResource(R.string.manual_unsupported),
-                color = Qz.InkQuiet,
+                color = Qz.InkSecondary,
                 style = UltraCamTypography.bodyMedium,
                 modifier = Modifier.padding(top = Qz.Space.xs),
             )
@@ -538,7 +553,7 @@ private fun ManualPanel(
         if (!state.manual.enabled) {
             Text(
                 text = stringResource(R.string.manual_hint),
-                color = Qz.InkQuiet,
+                color = Qz.InkSecondary,
                 style = UltraCamTypography.bodyMedium,
                 modifier = Modifier.padding(top = Qz.Space.xs),
             )
@@ -608,7 +623,8 @@ private fun LayoutRow(
             options = labels,
             selectedIndex = CompositeLayout.PRESET_ORDER.indexOf(layout.preset),
             onSelect = { index -> onPreset(CompositeLayout.PRESET_ORDER[index]) },
-            modifier = Modifier.gated(enabled, "capture_layout_row"),
+            enabled = enabled,
+            modifier = Modifier.testTag("capture_layout_row"),
         )
         val swapLabel = stringResource(R.string.action_swap_primary)
         val currentPrimary = stringResource(
@@ -622,11 +638,10 @@ private fun LayoutRow(
                 .clip(RoundedCornerShape(Qz.Radius.xs))
                 .clickable(enabled = enabled, role = Role.Button) { onSwap() }
                 .semantics {
-                    role = Role.Button
                     contentDescription = "$swapLabel · $currentPrimary"
                 }
                 .padding(horizontal = Qz.Space.xs, vertical = Qz.Space.xxs)
-                .gated(enabled, "capture_swap"),
+                .testTag("capture_swap"),
         )
     }
 }
@@ -651,7 +666,8 @@ private fun BottomControls(
             options = listOf(stringResource(R.string.mode_photo), stringResource(R.string.mode_video)),
             selectedIndex = if (state.videoMode) 1 else 0,
             onSelect = { index -> if (enabled) onVideoMode(index == 1) },
-            modifier = Modifier.gated(enabled, "capture_mode_row"),
+            enabled = enabled,
+            modifier = Modifier.testTag("capture_mode_row"),
         )
         Spacer(Modifier.height(Qz.Space.md))
         Row(
@@ -683,6 +699,7 @@ private fun BottomControls(
                     label = stringResource(R.string.action_raw),
                     size = 46,
                     borderColor = Qz.LineControl,
+                    enabled = rawEnabled,
                     modifier = Modifier.testTag("capture_raw_button"),
                 ) {
                     GlyphIcon(Glyph.RAW, color = Qz.InkSupport)

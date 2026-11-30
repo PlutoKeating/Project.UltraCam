@@ -621,23 +621,29 @@ fun usesChineseResources(language: String): Boolean          // values/ 默认�
 fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)，只扩大命中区域
 
 @Composable fun Mono(..., maxLines: Int = 1, overflow: TextOverflow = TextOverflow.Clip)
-@Composable fun CircleButton(onClick, label: String, ..., stateDescription: String? = null, content)
+@Composable fun CircleButton(onClick, label: String, ..., stateDescription: String? = null, enabled: Boolean = true, content)
 @Composable fun ShutterButton(onClick, label: String, modifier, enabled, recording)
 @Composable fun HairlineSlider(value, onValueChange, label: String, ...)
 ```
 
 `PermissionScreen` 首次进入只解释权限用途，用户点主按钮后才由 `app` 发起系统请求；拒绝与永久拒绝用
 `shouldShowRequestPermissionRationale` 加已请求标记区分，永久拒绝的唯一主动作是打开系统设置。
-相机权限是硬门槛，麦克风拒绝只影响录像音轨。`app` 把已请求标记写进 `savedInstanceState`，进程死亡重建后
-不会把「已拒绝」退回「首次说明」；纯映射函数 `permissionStateAfterResult` 由 `app/src/test` 的 JVM 测试覆盖。
+相机权限是硬门槛，麦克风拒绝只影响录像音轨。`app` 只在 launcher 返回结果后记录「已请求」并写进
+`savedInstanceState`；系统弹窗尚未回答时进程死亡，重建后回到 `EXPLAIN`，不会误判永久拒绝。纯映射函数
+`permissionStateAfterResult` 由 `app/src/test` 的 JVM 测试覆盖。
 
-**无障碍契约**：图标按钮（含 `ScreenHeader` 返回、`PermissionScreen` 主按钮与打开设置、相机页四枚
-顶栏钮、快门、RAW、分享/删除）都有本地化 `contentDescription` 与 `Role.Button`；开关行是
-`Role.Switch` + `stateDescription`（开/关）；分段行是 `Role.Tab` + 选中状态；风格项是
-`Role.RadioButton` + 风格名 + 选中状态。所有可点击控件通过 `minimumTouchTarget()` 保证至少 48dp
-命中区域，视觉直径/字号不变；滑杆以 48dp 行高承载 34dp 视觉轨道，并暴露
-`ProgressBarRangeInfo` 与 `setProgress`。状态/错误文本使用 `liveRegion`。装饰性 `GlyphIcon` 与
-风格缩略图不再自行提供 `contentDescription`，由外层控件统一朗读。
+**无障碍契约**：图标按钮（含 `ScreenHeader` 返回、`PermissionScreen` 主按钮与打开设置、相机页五枚
+顶栏钮、快门、RAW、分享/删除）都有本地化 `contentDescription` 与 `Role.Button`；`CircleButton`
+的 `enabled` 直接落在按钮语义节点上（不是外层 wrapper）。开关行使用 `toggleable(Role.Switch)`
+的原生开关状态；分段行是 `selectable(Role.Tab)`，风格项是 `selectable(Role.RadioButton)`，选中状态
+由原生 `selected` 语义朗读，不再额外叠加 `stateDescription`。`StyleStrip` 外层使用
+`selectableGroup()`。所有可点击控件通过 `minimumTouchTarget()` 保证至少 48dp 命中区域，视觉直径/字号
+不变；滑杆以 48dp 行高承载 34dp 视觉轨道，并暴露 `ProgressBarRangeInfo` 与 `setProgress`。
+状态/错误文本使用 `liveRegion`。装饰性 `GlyphIcon` 与风格缩略图不再自行提供 `contentDescription`，
+由外层控件统一朗读。
+
+相机顶栏分两行：第一行是模式/分辨率信息（占满可用宽度，不截断），第二行是 Manual、闪光灯、
+设备能力、设置、相册五枚 48dp 控件；360dp 窄屏也能完整显示，不压缩图标命中区。
 
 `StyleStrip` 的风格名通过 `StylePreset.name(chinese)` 选择语言。语言裁决统一走
 `usesChineseResources(language)`：资源默认值（`values/`）是中文，只有 `values-en/` 是英文，

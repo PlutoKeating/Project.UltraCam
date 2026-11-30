@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -295,7 +294,6 @@ fun DetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val chinese = usesChineseResources(LocalConfiguration.current.locales[0].language)
 
     androidx.compose.runtime.LaunchedEffect(state.removed) {
         if (state.removed) onBack()
@@ -356,12 +354,9 @@ fun DetailScreen(
         }
 
         Hairline()
-        StyleStrip(
-            presets = state.styleEntries,
-            selectedId = state.selectedEntryId,
-            chinese = chinese,
+        DetailStyleStrip(
+            state = state,
             onSelect = { viewModel.setPreset(it.id) },
-            modifier = Modifier.padding(vertical = Qz.Space.xs),
         )
         Column(modifier = Modifier.padding(horizontal = Qz.Space.md)) {
             SliderRow(
@@ -402,7 +397,6 @@ fun DetailScreen(
                             viewModel.swapPrimary()
                         }
                         .semantics {
-                            role = Role.Button
                             contentDescription = "$swapLabel · $currentPrimary"
                         },
                 )
@@ -410,7 +404,7 @@ fun DetailScreen(
             if (!state.canReEdit) {
                 Text(
                     text = stringResource(R.string.detail_no_original),
-                    color = Qz.InkQuiet,
+                    color = Qz.InkSecondary,
                     style = UltraCamTypography.bodyMedium,
                 )
             }
@@ -458,4 +452,23 @@ fun DetailScreen(
             Spacer(Modifier.height(Qz.Space.lg))
         }
     }
+}
+
+/**
+ * 详情页风格条：语言与界面文案共用同一套回退规则，避免中文界面配英文风格名。
+ * 独立成内部 Composable，便于仪器测试直接覆盖 gallery 侧的 locale 选择。
+ */
+@Composable
+internal fun DetailStyleStrip(
+    state: DetailUiState,
+    onSelect: (com.ultracam.app.core.model.StylePreset) -> Unit,
+) {
+    val chinese = usesChineseResources(LocalConfiguration.current.locales[0].language)
+    StyleStrip(
+        presets = state.styleEntries,
+        selectedId = state.selectedEntryId,
+        chinese = chinese,
+        onSelect = onSelect,
+        modifier = Modifier.padding(vertical = Qz.Space.xs),
+    )
 }

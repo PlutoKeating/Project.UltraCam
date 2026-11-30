@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -31,18 +32,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.ultracam.app.core.model.StylePreset
-import com.ultracam.app.core.ui.R
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
 
@@ -141,7 +139,6 @@ fun ToggleRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val state = stringResource(if (checked) R.string.a11y_state_on else R.string.a11y_state_off)
     val spoken = if (description != null) "$label. $description" else label
     Row(
         modifier = modifier
@@ -154,9 +151,7 @@ fun ToggleRow(
                 onValueChange = onCheckedChange,
             )
             .semantics {
-                role = Role.Switch
                 contentDescription = spoken
-                stateDescription = state
             }
             .padding(vertical = Qz.Space.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -170,7 +165,7 @@ fun ToggleRow(
             if (description != null) {
                 Text(
                     text = description,
-                    color = Qz.InkQuiet,
+                    color = Qz.InkSecondary,
                     style = UltraCamTypography.bodyMedium,
                     modifier = Modifier.padding(top = Qz.Space.xxs),
                 )
@@ -212,29 +207,26 @@ fun SegmentedRow(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     Row(
-        modifier = modifier,
+        modifier = modifier.semantics { if (!enabled) disabled() },
         horizontalArrangement = Arrangement.spacedBy(Qz.Space.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val state = stringResource(
-                if (selected) R.string.a11y_state_selected else R.string.a11y_state_not_selected,
-            )
             Box(
                 modifier = Modifier
                     .minimumTouchTarget()
                     .selectable(
                         selected = selected,
+                        enabled = enabled,
                         role = Role.Tab,
                         onClick = { onSelect(index) },
                     )
                     .semantics {
-                        role = Role.Tab
                         contentDescription = label
-                        stateDescription = state
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -266,30 +258,30 @@ fun StyleStrip(
     onSelect: (StylePreset) -> Unit,
     modifier: Modifier = Modifier,
     thumbnails: Map<String, android.graphics.Bitmap> = emptyMap(),
+    enabled: Boolean = true,
 ) {
     LazyRow(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .selectableGroup()
+            .semantics { if (!enabled) disabled() },
         horizontalArrangement = Arrangement.spacedBy(Qz.Space.md),
         contentPadding = PaddingValues(horizontal = Qz.Space.lg),
     ) {
         items(presets, key = { it.id }) { preset ->
             val selected = preset.id == selectedId
             val name = preset.name(chinese)
-            val state = stringResource(
-                if (selected) R.string.a11y_state_selected else R.string.a11y_state_not_selected,
-            )
             Box(
                 modifier = Modifier
                     .minimumTouchTarget()
                     .selectable(
                         selected = selected,
+                        enabled = enabled,
                         role = Role.RadioButton,
                         onClick = { onSelect(preset) },
                     )
                     .semantics {
-                        role = Role.RadioButton
                         contentDescription = name
-                        stateDescription = state
                     },
                 contentAlignment = Alignment.Center,
             ) {
