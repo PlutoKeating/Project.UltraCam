@@ -6,13 +6,13 @@
 
 **Architecture:** 保持现有包名，以文件迁移和 Gradle 配置为主。`app` 只保留组装和导航；`core:*` 承载模型、相机、渲染、存储、风格和 UI；`feature:*` 承载页面。模块化完成后，后续修复按独立计划执行。
 
-**Tech Stack:** Kotlin、Jetpack Compose、CameraX 1.7.0、AGP 9.5.3、Gradle 9.9.3、JDK 17、minSdk 33、compileSdk 37。
+**Tech Stack:** Kotlin、Jetpack Compose、CameraX 1.7.0、AGP 9.5.3、Gradle 9.9.3、JDK 17、minSdk 33、compileSdk 37.1。
 
 **Spec:** `docs/superpowers/specs/2026-11-30-release-hardening-design.md`
 
 ## Global Constraints
 
-- 保持 `applicationId = com.ultracam.app`、`minSdk 33`、`targetSdk 36`、`compileSdk 37`、JDK 17；执行 Gradle 命令前先将 `JAVA_HOME` 指向 JDK 17 安装目录。
+- 保持 `applicationId = com.ultracam.app`、`minSdk 33`、`targetSdk 36`、`compileSdk 37.1`、JDK 17；执行 Gradle 命令前先将 `JAVA_HOME` 指向 JDK 17 安装目录。
 - 保持现有包名，避免无关重命名和行为变化。
 - 所有 core 模块使用 Android library；Compose 仅用于 `core:ui`、`feature:*`、`app`。
 - 依赖方向无环；导航留在 `app`；资源集中到 `core:ui`。
@@ -83,7 +83,7 @@ feature/capabilities/             CapabilityScreen
 
 - [ ] **Step 2: 添加模块与 Android library 插件别名**
 
-`settings.gradle.kts` include 全部模块；version catalog 添加 `android-library`。每个 library 模块使用 `namespace`、`compileSdk 37`、`minSdk 33`、JDK 17；Compose 模块额外应用 compose 插件。
+`settings.gradle.kts` include 全部模块；version catalog 添加 `android-library`。每个 library 模块使用 `namespace`、`compileSdk 37.1`、`minSdk 33`、JDK 17；Compose 模块额外应用 compose 插件。
 
 - [ ] **Step 3: 验证模块可配置**
 
