@@ -53,6 +53,7 @@ import com.ultracam.app.core.camera.CameraPreviewHost
 import com.ultracam.app.core.camera.CapabilityPolicy
 import com.ultracam.app.core.camera.FlashSetting
 import com.ultracam.app.core.camera.PreviewSlot
+import com.ultracam.app.core.camera.RawCaptureMode
 import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.CaptureFormat
@@ -626,6 +627,22 @@ private fun BottomControls(
                     GlyphIcon(Glyph.RAW, color = Qz.InkSupport)
                 }
             }
+        }
+        val rawPlan = state.rawPlan
+        if (rawPlan != null && !state.videoMode) {
+            Mono(
+                text = stringResource(
+                    if (rawPlan.mode == RawCaptureMode.SEQUENTIAL_DUAL) {
+                        R.string.raw_mode_dual
+                    } else {
+                        R.string.raw_mode_single
+                    },
+                ),
+                color = Qz.InkSupport,
+                modifier = Modifier
+                    .padding(top = Qz.Space.xs)
+                    .testTag("capture_raw_mode"),
+            )
         }
         if (state.recordingActive) {
             Mono(

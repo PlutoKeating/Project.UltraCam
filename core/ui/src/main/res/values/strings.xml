@@ -31,6 +31,8 @@
     <string name="layout_blend">叠化</string>
     <string name="mode_photo">照片</string>
     <string name="mode_video">视频</string>
+    <string name="raw_mode_single">RAW · 单后置</string>
+    <string name="raw_mode_dual">RAW · 顺序双</string>
     <string name="style_intensity">强度</string>
 
     <!-- 权限 -->

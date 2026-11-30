@@ -29,6 +29,8 @@
     <string name="layout_blend">Blend</string>
     <string name="mode_photo">Photo</string>
     <string name="mode_video">Video</string>
+    <string name="raw_mode_single">RAW · Single back</string>
+    <string name="raw_mode_dual">RAW · Sequential dual</string>
     <string name="style_intensity">Intensity</string>
 
     <!-- Permission -->

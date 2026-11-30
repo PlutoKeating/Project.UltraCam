@@ -140,3 +140,52 @@ data class RawCapturePair(
 ) {
     val primaryIsBack: Boolean get() = primary.role == LensRole.BACK
 }
+
+/**
+ * RAW DNG 的 ImageDescription 前缀。DNG 不支持 ExifInterface 的
+ * `saveAttributes`（只允许 JPEG/PNG/WebP），因此 captureId 在 DngCreator
+ * 写出时随 ImageDescription 一起写入，读取端用 [RAW_CAPTURE_ID_MARKER]
+ * 从 EXIF 取回。
+ */
+const val RAW_DESCRIPTION_PREFIX = "UltraCam RAW"
+const val RAW_CAPTURE_ID_MARKER = "captureId="
+
+/**
+ * 一次 RAW 采集的目标：必须绑定真实相机 ID，不能再用 `DEFAULT_BACK_CAMERA`
+ * 之类的逻辑选择器。角色只用于落库命名和 UI 标注。
+ */
+data class RawCameraTarget(
+    val cameraId: String,
+    val role: LensRole,
+)
+
+/**
+ * 一次 RAW 采集的产物。`timestampNanos` 是 ImageProxy 携带的
+ * `SENSOR_TIMESTAMP`，也是与 `TotalCaptureResult` 精确配对的键。
+ */
+data class RawCaptureResult(
+    val dng: ByteArray,
+    val cameraId: String,
+    val role: LensRole,
+    val timestampNanos: Long,
+    val size: ImageSize,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is RawCaptureResult) return false
+        return dng.contentEquals(other.dng) &&
+            cameraId == other.cameraId &&
+            role == other.role &&
+            timestampNanos == other.timestampNanos &&
+            size == other.size
+    }
+
+    override fun hashCode(): Int {
+        var result = dng.contentHashCode()
+        result = 31 * result + cameraId.hashCode()
+        result = 31 * result + role.hashCode()
+        result = 31 * result + timestampNanos.hashCode()
+        result = 31 * result + size.hashCode()
+        return result
+    }
+}

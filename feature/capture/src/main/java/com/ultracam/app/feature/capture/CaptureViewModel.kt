@@ -17,6 +17,9 @@ import com.ultracam.app.core.camera.CaptureSessionReducer
 import com.ultracam.app.core.camera.CaptureSessionState
 import com.ultracam.app.core.camera.FlashSetting
 import com.ultracam.app.core.camera.PreviewSlot
+import com.ultracam.app.core.camera.RawCaptureBatchFailure
+import com.ultracam.app.core.camera.RawCapturePlan
+import com.ultracam.app.core.camera.RawCapturePlanner
 import com.ultracam.app.core.camera.RawCapturer
 import com.ultracam.app.core.camera.RecordingSessionCoordinator
 import com.ultracam.app.core.camera.SessionWatchdog
@@ -32,6 +35,7 @@ import com.ultracam.app.core.model.DegradeReason
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.Negotiation
+import com.ultracam.app.core.model.RawCameraTarget
 import com.ultracam.app.core.model.RawCapturePair
 import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.model.RecordingState
@@ -106,6 +110,14 @@ data class CaptureUiState(
         recording.phase == RecordingPhase.FINALIZING
     val recordingPhase: RecordingPhase get() = recording.phase
     val recordingSeconds: Int get() = (recording.elapsedNanos / 1_000_000_000L).toInt()
+
+    /**
+     * RAW 入口当前会执行的形态。`null` 表示能力未知或默认后置未声明 RAW。
+     * 双路只可能投影为 [com.ultracam.app.core.camera.RawCaptureMode.SEQUENTIAL_DUAL]。
+     */
+    val rawPlan: RawCapturePlan? get() = capabilities?.let {
+        RawCapturePlanner.plan(it, settings.dualCaptureEnabled)
+    }
 
     /** 模式、提示与视频门控只能从同一个会话状态投影，避免各处独立写入而漂移。 */
     fun applySessionState(session: CaptureSessionState): CaptureUiState = copy(
@@ -783,12 +795,46 @@ class CaptureViewModel(
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在拍摄 RAW")
             try {
-                val dng = rawCapturer.captureDng()
-                val captureId = storage.newCaptureId()
-                gallery.saveRaw(dng, captureId)
-                mutableState.value = mutableState.value.copy(lastSaved = "RAW · ${dng.size / 1024} KB")
+                val capabilities = mutableState.value.capabilities ?: probe.probe()
+                val plan = RawCapturePlanner.plan(
+                    capabilities,
+                    mutableState.value.settings.dualCaptureEnabled,
+                ) ?: throw CaptureFailure("本机后置相机没有声明 RAW 输出", recoverable = true)
+
+                // 每一路成功就立刻落库；取消或第二路失败都不会丢掉已保存的 DNG。
+                val captureIds = mutableMapOf<RawCameraTarget, String>()
+                val saved = rawCapturer.captureDngs(
+                    targets = plan.targets,
+                    captureIdFor = { target ->
+                        storage.newCaptureId().also { captureIds[target] = it }
+                    },
+                    onCaptured = { result ->
+                        val captureId = captureIds.getValue(
+                            RawCameraTarget(result.cameraId, result.role),
+                        )
+                        gallery.saveRaw(
+                            dng = result.dng,
+                            captureId = captureId,
+                            role = result.role,
+                            timestampNanos = result.timestampNanos,
+                        )
+                    },
+                )
+                val totalKb = saved.sumOf { it.dng.size } / 1024
+                mutableState.value = mutableState.value.copy(
+                    lastSaved = if (saved.size == 1) {
+                        "RAW · $totalKb KB"
+                    } else {
+                        "RAW ${saved.size} 路 · $totalKb KB"
+                    },
+                )
             } catch (error: CancellationException) {
                 throw error
+            } catch (error: RawCaptureBatchFailure) {
+                val reason = error.cause?.message ?: error.message
+                mutableState.value = mutableState.value.copy(
+                    error = "已保存 ${error.captured.size} 路 RAW；${error.failedTarget.role} 拍摄失败：$reason",
+                )
             } catch (error: Throwable) {
                 mutableState.value = mutableState.value.copy(error = error.message ?: "RAW 拍摄失败")
             } finally {

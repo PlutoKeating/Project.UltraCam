@@ -86,7 +86,15 @@ data class SettingsSnapshot(
 )
 ```
 
-相机 DTO 同样归属 `core:model`：`CameraCapabilities`、`CameraSummary`、`ConcurrentPair`、`CameraIds`、`Negotiation`、`CaptureMode`、`CaptureHint`、`LensRole`、`DegradeReason`、`Shot`、`CapturePairResult`、`RawCapturePair`。这样 `core:render` 无需反向依赖 `core:camera`。
+相机 DTO 同样归属 `core:model`：`CameraCapabilities`、`CameraSummary`、`ConcurrentPair`、`CameraIds`、`Negotiation`、`CaptureMode`、`CaptureHint`、`LensRole`、`DegradeReason`、`Shot`、`CapturePairResult`、`RawCapturePair`、`RawCameraTarget`、`RawCaptureResult`。这样 `core:render` 无需反向依赖 `core:camera`。
+
+```kotlin
+data class RawCameraTarget(val cameraId: String, val role: LensRole)
+data class RawCaptureResult(val dng: ByteArray, val cameraId: String, val role: LensRole,
+                            val timestampNanos: Long, val size: ImageSize)
+```
+
+**语义**：`cameraId` 必须是能力探测得到的真实相机 ID；`timestampNanos` 是 ImageProxy 携带的 `SENSOR_TIMESTAMP`，DNG 只用该时间戳精确匹配的 `TotalCaptureResult` 封装。
 
 录像 DTO 同样归属 `core:model`：
 
@@ -204,8 +212,26 @@ class SessionWatchdog {
     fun stop()
 }
 
-class RawCapturer { suspend fun captureDng(): ByteArray }   // Camera2Interop 抓 TotalCaptureResult → DngCreator
+class RawCapturer {
+    internal var framePairObserver: ((imageTimestampNanos: Long, resultTimestampNanos: Long) -> Unit)?
+    suspend fun captureDng(target: RawCameraTarget, captureId: String? = null): RawCaptureResult
+    suspend fun captureDngs(targets: List<RawCameraTarget>,
+                            onCaptured: (suspend (RawCaptureResult) -> Unit)? = null,
+                            captureIdFor: (RawCameraTarget) -> String? = { null }): List<RawCaptureResult>
+}
+class CaptureResultIndex<T : Any> {
+    fun put(cameraId: String, timestampNanos: Long, result: T): CaptureResultAdmission
+    suspend fun await(cameraId: String, timestampNanos: Long, timeoutMillis: Long): T
+    fun pendingKeys(): List<CaptureFrameKey>; fun storedKeys(): List<CaptureFrameKey>; fun clear()
+}
+enum class CaptureResultAdmission { STORED, DUPLICATE, LATE }
+object RawCapturePlanner { fun plan(capabilities, dualCaptureEnabled): RawCapturePlan? }
+enum class RawCaptureMode { SINGLE_BACK, SEQUENTIAL_DUAL }
+```
 
+**RAW 语义**：绑定使用 `Camera2Interop.getCameraSelectorFromCameraId(target.cameraId)`；回调按 `SENSOR_TIMESTAMP` 入 `CaptureResultIndex`，ImageProxy 成功后用自身时间戳精确等待，超时抛 `CaptureResultTimeoutException` 并由 `RawCapturer` 转成不生成 DNG 的 `CaptureFailure`。重复结果返回 `DUPLICATE`，超时后迟到的结果返回 `LATE`。`captureDngs` 按目标顺序执行；任一路失败抛 `RawCaptureBatchFailure(captured, failedTarget)`，已成功的结果保留，`onCaptured` 在每一路成功后立即落库。双路 RAW 只以 `SEQUENTIAL_DUAL` 提供，并发 RAW 未开放，不存在绕过能力矩阵的分支。
+
+```kotlin
 data class ManualRanges(isoMin, isoMax, shutterMinNanos, shutterMaxNanos, focusMaxDiopters, supported)
 data class ManualSettings(enabled, iso, shutterNanos, focusDiopters)
 
@@ -372,7 +398,8 @@ class CaptureStorage(context) {
 
 class MediaStoreGallery(context) {
     suspend fun savePhoto(jpeg, captureId, sidecar): Uri          // Pictures/UltraCam，IS_PENDING
-    suspend fun saveRaw(dng, captureId): Uri                      // DCIM/UltraCam，image/x-adobe-dng
+    suspend fun saveRaw(dng: ByteArray, captureId: String, role: LensRole,
+                        timestampNanos: Long): Uri               // DCIM/UltraCam，image/x-adobe-dng
     suspend fun saveVideo(file: File, metadata: RecordingMetadata): Uri  // DCIM/UltraCam，确定性文件名
     suspend fun items(limit = 400): List<GalleryItem>
     suspend fun loadBitmap(uri, maxSize): Bitmap?; suspend fun loadThumbnail(uri, size): Bitmap?
@@ -402,7 +429,7 @@ object StyleStripEntries {                                   // core:style；10 
 class HeifExporter(context) { suspend fun export(bitmap: Bitmap): Uri }   // HEVC + MediaMuxer(HEIF)
 ```
 
-**MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。
+**MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。RAW 走 `MediaStore.Images` 集合（API 36 的 `Files` 集合拒绝直接写 DCIM），文件名固定为 `UltraCam_<ROLE>_<SENSOR_TIMESTAMP>.dng`；captureId 由 `DngCreator` 写进 EXIF `ImageDescription`（DNG 不支持 `ExifInterface.saveAttributes`），并同时写入 MediaStore `DESCRIPTION` 列供 `captureIdOf` 读取。
 
 **录像文件事务**：`CaptureFileStore` 在私有 root 下用 `partial/`、`ready/`、`corrupt/` 与 `ledger.json`（临时文件原子替换）记录 `captureId/file/capturedAt/hasAudio/publishedUri/publishState`，发布时补全尺寸与 URI。目录内 rename 是原子的；`saveVideo` 按 `UltraCam_<captureId>.mp4` 与 `DCIM/UltraCam` 查询既有行（含 pending），已发布复用原 URI、残留 pending 删除后重试，因此重复发布不产生重复行。`recover()` 对每条账本记录做 inspector 检查：可播放的 partial 提升为 ready 并重试发布，不可播放的移入 `.corrupt`，发布失败保留 `READY`。若账本路径因「rename 已落盘、账本未更新」的崩溃窗口而失效，先按规范的 `ready/<captureId>.mp4` / `corrupt/<captureId>.mp4` 目标补齐账本再继续，不把有效录像误报为 CORRUPT；发布时 `IS_PENDING=0` 更新影响 0 行按失败处理并删除条目。
 

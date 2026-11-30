@@ -8,6 +8,8 @@ import android.provider.MediaStore
 import android.util.Size
 import androidx.exifinterface.media.ExifInterface
 import com.ultracam.app.core.gallery.CaptureSidecar
+import com.ultracam.app.core.model.LensRole
+import com.ultracam.app.core.model.RAW_CAPTURE_ID_MARKER
 import com.ultracam.app.core.model.RecordingMetadata
 import java.io.File
 import java.text.SimpleDateFormat
@@ -105,22 +107,32 @@ class MediaStoreGallery(private val context: Context) {
     }
 
     /** RAW 原片（DNG）单独入库，放 DCIM 下，方便用户接电脑直接取用。 */
-    suspend fun saveRaw(dng: ByteArray, captureId: String): Uri = withContext(Dispatchers.IO) {
-        val name = "UltraCam_${timestamp()}.dng"
+    suspend fun saveRaw(
+        dng: ByteArray,
+        captureId: String,
+        role: LensRole,
+        timestampNanos: Long,
+    ): Uri = withContext(Dispatchers.IO) {
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, rawDisplayName(role, timestampNanos))
             put(MediaStore.MediaColumns.MIME_TYPE, MIME_DNG)
             put(MediaStore.MediaColumns.RELATIVE_PATH, RAW_RELATIVE_PATH)
+            put(MediaStore.Images.ImageColumns.DESCRIPTION, "$CAPTURE_ID_PREFIX$captureId")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        // DNG 是图片：用 Images 集合写 DCIM。API 36 的 Files 集合只允许
+        // Download/Documents，直接插入 DCIM 会被 MediaProvider 拒绝。
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val uri = resolver.insert(collection, values)
             ?: throw IllegalStateException("无法创建 RAW 条目")
         try {
             resolver.openOutputStream(uri)?.use { stream -> stream.write(dng) }
                 ?: throw IllegalStateException("无法写入 RAW 条目")
+            // ExifInterface 只允许写 JPEG/PNG/WebP，不能给 DNG 调 saveAttributes。
+            // captureId 已由 DngCreator 写进 ImageDescription；DESCRIPTION 列作为可查询索引。
             val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-            resolver.update(uri, publish, null, null)
+            val updated = resolver.update(uri, publish, null, null)
+            check(updated > 0) { "无法发布 RAW 条目: $uri" }
             uri
         } catch (error: Throwable) {
             runCatching { resolver.delete(uri, null, null) }
@@ -219,16 +231,39 @@ class MediaStoreGallery(private val context: Context) {
     }
 
     suspend fun captureIdOf(uri: Uri): String? = withContext(Dispatchers.IO) {
-        try {
-            resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
-                val exif = ExifInterface(descriptor.fileDescriptor)
-                exif.getAttribute(ExifInterface.TAG_USER_COMMENT)
-                    ?.removePrefix(CAPTURE_ID_PREFIX)
-                    ?.takeIf { it.isNotEmpty() }
-            }
-        } catch (error: Throwable) {
-            null
+        readExifCaptureId(uri) ?: readDescriptionCaptureId(uri)
+    }
+
+    /** JPEG 读 UserComment；DNG 读 DngCreator 写入的 ImageDescription。 */
+    private fun readExifCaptureId(uri: Uri): String? = try {
+        resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+            val exif = ExifInterface(descriptor.fileDescriptor)
+            val userComment = exif.getAttribute(ExifInterface.TAG_USER_COMMENT)
+                ?.removePrefix(CAPTURE_ID_PREFIX)
+                ?.takeIf { it.isNotEmpty() }
+            val dngDescription = exif.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION)
+                ?.substringAfter(RAW_CAPTURE_ID_MARKER, "")
+                ?.takeIf { it.isNotEmpty() }
+            userComment ?: dngDescription
         }
+    } catch (error: Throwable) {
+        null
+    }
+
+    /** MediaStore 索引列兜底；DNG 无法事后写 EXIF 时仍能关联 captureId。 */
+    private fun readDescriptionCaptureId(uri: Uri): String? = try {
+        resolver.query(uri, arrayOf(MediaStore.Images.ImageColumns.DESCRIPTION), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    cursor.getString(0)
+                        ?.removePrefix(CAPTURE_ID_PREFIX)
+                        ?.takeIf { it.isNotEmpty() }
+                } else {
+                    null
+                }
+            }
+    } catch (error: Throwable) {
+        null
     }
 
     private fun writeExif(uri: Uri, captureId: String) {
@@ -269,5 +304,9 @@ class MediaStoreGallery(private val context: Context) {
         const val MIME_DNG = "image/x-adobe-dng"
         private const val MIME_MP4 = "video/mp4"
         private const val CAPTURE_ID_PREFIX = "ultracam:"
+
+        /** RAW 文件名必须能直接分辨角色与该帧的传感器时间戳。 */
+        fun rawDisplayName(role: LensRole, timestampNanos: Long): String =
+            "UltraCam_${role.name}_${timestampNanos}.dng"
     }
 }
