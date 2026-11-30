@@ -60,4 +60,25 @@ class RoleOriginalsTest {
         assertArrayEquals(red, primary)
         assertNull(secondary)
     }
+
+    @Test
+    fun `effective primary falls back to back only when front is absent`() {
+        assertFalse(RoleOriginals(red, blue).effectivePrimaryIsBack(false))
+        assertTrue(RoleOriginals(red, null).effectivePrimaryIsBack(false))
+        assertTrue(RoleOriginals(red, null).effectivePrimaryIsBack(true))
+    }
+
+    @Test
+    fun `front primary with missing front emits an unmirrored back`() {
+        val originals = RoleOriginals(red, null)
+        val (primary, secondary) = originals.ordered(primaryIsBack = false)
+        val (primaryMirrored, _) = originals.mirrorFlags(
+            primaryIsBack = false,
+            mirrorFront = true,
+        )
+
+        assertArrayEquals(red, primary)
+        assertNull(secondary)
+        assertFalse("the only back original must never be mirrored", primaryMirrored)
+    }
 }

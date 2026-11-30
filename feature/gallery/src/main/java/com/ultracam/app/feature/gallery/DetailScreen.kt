@@ -179,11 +179,12 @@ class DetailViewModel(
         style: StyleParams,
         layout: CompositeLayout,
     ): Bitmap? = try {
-        val (primary, secondary) = originals.ordered(layout.primaryIsBack)
+        val primaryIsBack = originals.effectivePrimaryIsBack(layout.primaryIsBack)
+        val (primary, secondary) = originals.ordered(primaryIsBack)
         val output = pipeline.render(
             primaryJpeg = primary,
             secondaryJpeg = secondary,
-            primaryIsBack = layout.primaryIsBack,
+            primaryIsBack = primaryIsBack,
             layout = layout,
             style = style,
             capturedAtMillis = sidecar?.capturedAtMillis ?: System.currentTimeMillis(),
@@ -203,11 +204,12 @@ class DetailViewModel(
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(saving = true, error = null)
             try {
-                val (primary, secondary) = originals.ordered(mutableState.value.layout.primaryIsBack)
+                val primaryIsBack = originals.effectivePrimaryIsBack(mutableState.value.layout.primaryIsBack)
+                val (primary, secondary) = originals.ordered(primaryIsBack)
                 val output = pipeline.render(
                     primaryJpeg = primary,
                     secondaryJpeg = secondary,
-                    primaryIsBack = mutableState.value.layout.primaryIsBack,
+                    primaryIsBack = primaryIsBack,
                     layout = mutableState.value.layout,
                     style = mutableState.value.style,
                     capturedAtMillis = System.currentTimeMillis(),

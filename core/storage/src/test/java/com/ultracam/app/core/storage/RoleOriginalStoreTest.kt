@@ -128,6 +128,20 @@ class RoleOriginalStoreTest {
     }
 
     @Test
+    fun `saved back only original stays unmirrored after front primary swap`() {
+        val store = RoleOriginalStore(temp.root)
+        store.save("backOnlyReedit", RoleOriginals(red, null))
+        val loaded = store.load("backOnlyReedit")!!
+
+        val (primary, secondary) = loaded.ordered(primaryIsBack = false)
+        val (primaryMirrored, _) = loaded.mirrorFlags(primaryIsBack = false, mirrorFront = true)
+
+        assertArrayEquals(red, primary)
+        assertNull(secondary)
+        assertFalse("saved back bytes must not be mirrored on re-edit", primaryMirrored)
+    }
+
+    @Test
     fun `delete removes the capture directory`() {
         val store = RoleOriginalStore(temp.root)
         val directory = store.save("toDelete", RoleOriginals(red, null))
