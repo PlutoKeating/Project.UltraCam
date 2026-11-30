@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -237,6 +238,7 @@ fun CaptureContent(
         if (state.manualOpen) {
             ManualPanel(
                 state = state,
+                enabled = enabled,
                 onEnabled = onManualEnabled,
                 onIso = onManualIso,
                 onShutter = onManualShutter,
@@ -440,11 +442,15 @@ private fun hintText(hint: CaptureHint): String = stringResource(
 @Composable
 private fun ManualPanel(
     state: CaptureUiState,
+    enabled: Boolean,
     onEnabled: (Boolean) -> Unit,
     onIso: (Float) -> Unit,
     onShutter: (Float) -> Unit,
     onFocus: (Float) -> Unit,
 ) {
+    fun Modifier.manualGate(tag: String): Modifier = this
+        .gated(enabled, tag)
+        .alpha(if (enabled) 1f else 0.45f)
     val ranges = state.manualRanges
     Column(
         modifier = Modifier
@@ -465,7 +471,8 @@ private fun ManualPanel(
             SegmentedRow(
                 options = listOf(stringResource(R.string.manual_auto), stringResource(R.string.manual_on)),
                 selectedIndex = if (state.manual.enabled) 1 else 0,
-                onSelect = { index -> onEnabled(index == 1) },
+                onSelect = { index -> if (enabled) onEnabled(index == 1) },
+                modifier = Modifier.manualGate("capture_manual_segmented"),
             )
         }
         if (ranges == null || !ranges.supported) {
@@ -495,7 +502,8 @@ private fun ManualPanel(
             label = stringResource(R.string.manual_iso),
             value = isoPosition,
             formatted = state.manual.iso.toString(),
-            onValueChange = onIso,
+            onValueChange = { value -> if (enabled) onIso(value) },
+            modifier = Modifier.manualGate("capture_manual_iso"),
         )
         SliderRow(
             label = stringResource(R.string.manual_shutter),
@@ -506,7 +514,8 @@ private fun ManualPanel(
             formatted = com.ultracam.app.core.camera.ManualController.formatShutter(
                 state.manual.shutterNanos,
             ),
-            onValueChange = onShutter,
+            onValueChange = { value -> if (enabled) onShutter(value) },
+            modifier = Modifier.manualGate("capture_manual_shutter"),
         )
         if (ranges.focusMaxDiopters > 0f) {
             SliderRow(
@@ -517,7 +526,8 @@ private fun ManualPanel(
                 } else {
                     "%.2f".format(state.manual.focusDiopters)
                 },
-                onValueChange = onFocus,
+                onValueChange = { value -> if (enabled) onFocus(value) },
+                modifier = Modifier.manualGate("capture_manual_focus"),
             )
         }
     }

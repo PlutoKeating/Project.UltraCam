@@ -758,6 +758,7 @@ class CaptureViewModel(
     }
 
     fun setManualEnabled(enabled: Boolean) {
+        if (mutableState.value.recordingActive) return
         val ranges = mutableState.value.manualRanges
         val current = mutableState.value.manual
         val next = if (enabled && ranges != null) {
@@ -777,18 +778,21 @@ class CaptureViewModel(
     }
 
     fun setIsoPosition(position: Float) {
+        if (mutableState.value.recordingActive) return
         val ranges = mutableState.value.manualRanges ?: return
         val iso = (ranges.isoMin + (ranges.isoMax - ranges.isoMin) * position.coerceIn(0f, 1f)).toInt()
         applyManual(mutableState.value.manual.copy(iso = iso))
     }
 
     fun setShutterPosition(position: Float) {
+        if (mutableState.value.recordingActive) return
         val ranges = mutableState.value.manualRanges ?: return
         val nanos = com.ultracam.app.core.camera.ManualController.shutterFor(position, ranges)
         applyManual(mutableState.value.manual.copy(shutterNanos = nanos))
     }
 
     fun setFocusPosition(position: Float) {
+        if (mutableState.value.recordingActive) return
         val ranges = mutableState.value.manualRanges ?: return
         val diopters = ranges.focusMaxDiopters * (1f - position.coerceIn(0f, 1f))
         applyManual(mutableState.value.manual.copy(focusDiopters = diopters))

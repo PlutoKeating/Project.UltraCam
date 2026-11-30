@@ -6,9 +6,12 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ultracam.app.core.camera.ManualRanges
+import com.ultracam.app.core.camera.ManualSettings
 import com.ultracam.app.core.camera.RecordingEvent
 import com.ultracam.app.core.camera.RecordingSignal
 import com.ultracam.app.core.camera.RecordingStateReducer
@@ -48,6 +51,10 @@ class RecordingLifecycleTest {
     private class Calls {
         val raw = AtomicInteger()
         val retry = AtomicInteger()
+        val manualEnabled = AtomicInteger()
+        val iso = AtomicInteger()
+        val shutter = AtomicInteger()
+        val focus = AtomicInteger()
     }
 
     private fun state(phase: RecordingPhase, elapsedNanos: Long, error: String? = null) = CaptureUiState(
@@ -82,10 +89,10 @@ class RecordingLifecycleTest {
                     onDismissNote = {},
                     onRetry = { calls.retry.incrementAndGet() },
                     onToggleManual = {},
-                    onManualEnabled = {},
-                    onManualIso = {},
-                    onManualShutter = {},
-                    onManualFocus = {},
+                    onManualEnabled = { calls.manualEnabled.incrementAndGet() },
+                    onManualIso = { calls.iso.incrementAndGet() },
+                    onManualShutter = { calls.shutter.incrementAndGet() },
+                    onManualFocus = { calls.focus.incrementAndGet() },
                 )
             }
         }
@@ -123,6 +130,7 @@ class RecordingLifecycleTest {
             "capture_swap",
             "capture_style_strip",
             "capture_manual",
+            "capture_flash",
         ).forEach { composeRule.onNodeWithTag(it).assertIsNotEnabled() }
 
         // 语义标记之外的第二层保护：即使内层按钮被点到，回调也被 enabled 挡住。
@@ -145,6 +153,36 @@ class RecordingLifecycleTest {
         composeRule.onNodeWithTag("capture_raw").assertIsNotEnabled()
         composeRule.onNodeWithTag("capture_raw_button").performClick()
         assertEquals(1, calls.raw.get())
+    }
+
+    @Test
+    fun manualSliderCannotChangeStateWhileRecording() {
+        val ranges = ManualRanges(100, 800, 1_000_000L, 100_000_000L, 10f, true)
+        val manual = ManualSettings(enabled = true, iso = 400, shutterNanos = 10_000_000L, focusDiopters = 5f)
+        val manualState = state(RecordingPhase.RECORDING, 1_000_000_000L).copy(
+            manualOpen = true,
+            manualRanges = ranges,
+            manual = manual,
+        )
+        val calls = Calls()
+        val flow = MutableStateFlow(manualState)
+        render(flow, calls)
+
+        listOf(
+            "capture_manual_segmented",
+            "capture_manual_iso",
+            "capture_manual_shutter",
+            "capture_manual_focus",
+        ).forEach { composeRule.onNodeWithTag(it).assertIsNotEnabled() }
+
+        // 录制中即使点到手动面板的开关，回调也必须被门控挡住；滑杆本身语义为 disabled。
+        composeRule.onNodeWithTag("capture_manual_segmented").onChildren()[0].performClick()
+        assertEquals(0, calls.manualEnabled.get())
+
+        advance(flow, manualState.copy(recording = RecordingState(RecordingPhase.IDLE, 0L, null, null)))
+        composeRule.onNodeWithTag("capture_manual_iso").assertIsEnabled()
+        composeRule.onNodeWithTag("capture_manual_segmented").onChildren()[0].performClick()
+        assertEquals(1, calls.manualEnabled.get())
     }
 
     @Test

@@ -4,7 +4,7 @@
 
 ## 1. 环境与方法
 
-本机环境：Ubuntu 26.04 LTS / x86_64，OpenJDK 17.0.21.1（通过 `JAVA_HOME` 指向 JDK 17 安装目录），Android SDK Platform 37.1，Build Tools 36.0.0。`adb devices -l` 没有已连接设备，因此本次执行构建、静态检查与 JVM 测试，不执行真机安装和拍摄验收。
+本机环境：Ubuntu 26.04 LTS / x86_64，OpenJDK 17.0.21.1（通过 `JAVA_HOME` 指向 JDK 17 安装目录），Android SDK Platform 37.1，Build Tools 36.0.0。**以下第 1–8 节是 Task 8 多模块收口时的快照**：当时 `adb devices -l` 没有已连接设备，因此那次只执行构建、静态检查与 JVM 测试，不执行真机安装和拍摄验收。后续设备状态已变化——API 34 模拟器与物理机均可用，录像交互的仪器测试结果和仍待完成的真机门控见[第 9 节](#9-录像交互与仪器测试task-6)，不要用本节旧描述推断当前设备情况。
 
 | 层 | 手段 | 覆盖内容 |
 |---|---|---|
