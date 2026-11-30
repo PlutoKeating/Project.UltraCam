@@ -34,6 +34,7 @@ import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.gallery.CaptureSidecar
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.LayoutPreset
+import com.ultracam.app.core.model.RoleOriginals
 import com.ultracam.app.core.model.StyleParams
 import com.ultracam.app.core.model.StylePresets
 import com.ultracam.app.core.render.ImagePipeline
@@ -93,7 +94,7 @@ class DetailViewModel(
 
     private var uri: Uri? = null
     private var captureId: String? = null
-    private var originals: com.ultracam.app.core.storage.CaptureOriginals? = null
+    private var originals: RoleOriginals? = null
     private var sidecar: CaptureSidecar? = null
     private var previewJob: Job? = null
 
@@ -174,17 +175,20 @@ class DetailViewModel(
     }
 
     private suspend fun renderPreview(
-        originals: com.ultracam.app.core.storage.CaptureOriginals,
+        originals: RoleOriginals,
         style: StyleParams,
         layout: CompositeLayout,
     ): Bitmap? = try {
+        val (primary, secondary) = originals.ordered(layout.primaryIsBack)
         val output = pipeline.render(
-            primaryJpeg = originals.primaryJpeg,
-            secondaryJpeg = originals.secondaryJpeg,
-            primaryIsBack = sidecar?.lensLabel != "front",
+            primaryJpeg = primary,
+            secondaryJpeg = secondary,
+            primaryIsBack = layout.primaryIsBack,
             layout = layout,
             style = style,
             capturedAtMillis = sidecar?.capturedAtMillis ?: System.currentTimeMillis(),
+            mirrorFront = sidecar?.mirrorFront ?: true,
+            watermarkText = sidecar?.watermarkText,
             maxLongSide = PREVIEW_LONG_SIDE,
         )
         JpegIo.decode(output.jpeg)
@@ -199,17 +203,21 @@ class DetailViewModel(
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(saving = true, error = null)
             try {
+                val (primary, secondary) = originals.ordered(mutableState.value.layout.primaryIsBack)
                 val output = pipeline.render(
-                    primaryJpeg = originals.primaryJpeg,
-                    secondaryJpeg = originals.secondaryJpeg,
-                    primaryIsBack = sidecar?.lensLabel != "front",
+                    primaryJpeg = primary,
+                    secondaryJpeg = secondary,
+                    primaryIsBack = mutableState.value.layout.primaryIsBack,
                     layout = mutableState.value.layout,
                     style = mutableState.value.style,
                     capturedAtMillis = System.currentTimeMillis(),
+                    mirrorFront = sidecar?.mirrorFront ?: true,
+                    watermarkText = sidecar?.watermarkText,
                 )
                 val newId = storage.newCaptureId()
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    storage.saveOriginals(newId, originals.primaryJpeg, originals.secondaryJpeg)
+                    // 原图按角色保存，重排只发生在渲染输入，不改写原片。
+                    storage.saveOriginals(newId, originals)
                     storage.saveSidecar(newId, output.sidecar)
                 }
                 gallery.savePhoto(output.jpeg, newId, output.sidecar)

@@ -22,9 +22,14 @@ data class CaptureSidecar(
     val height: Int,
     val hasSecondary: Boolean,
     val lensLabel: String,
+    /** 拍摄时实际用于前置的镜像设置；v1 原图解码为 true。 */
+    val mirrorFront: Boolean = true,
+    /** 拍摄时实际烘焙的水印文案；v1 原图解码为 null。 */
+    val watermarkText: String? = null,
 ) {
     companion object {
-        const val CURRENT_VERSION = 1
+        const val CURRENT_VERSION = 2
+        const val LEGACY_VERSION = 1
     }
 }
 
@@ -40,6 +45,8 @@ object SidecarCodec {
         root.put("height", sidecar.height)
         root.put("hasSecondary", sidecar.hasSecondary)
         root.put("lens", sidecar.lensLabel)
+        root.put("mirrorFront", sidecar.mirrorFront)
+        sidecar.watermarkText?.let { root.put("watermarkText", it) }
         root.put("style", encodeStyle(sidecar.style))
         root.put("layout", encodeLayout(sidecar.layout))
         return root.toString(2)
@@ -55,6 +62,14 @@ object SidecarCodec {
         if (version <= 0 || version > CaptureSidecar.CURRENT_VERSION) {
             throw SidecarFormatException("不支持的 sidecar 版本：$version")
         }
+        // v1 没有这两个字段；即使文件里混入了同名键，也按当时的默认值解释。
+        val hasMirrorFields = version > CaptureSidecar.LEGACY_VERSION
+        val mirrorFront = if (hasMirrorFields) root.optBoolean("mirrorFront", true) else true
+        val watermarkText = if (hasMirrorFields) {
+            root.optString("watermarkText", "").ifEmpty { null }
+        } else {
+            null
+        }
         return CaptureSidecar(
             version = version,
             capturedAtMillis = root.optLong("capturedAtMillis", 0L),
@@ -62,6 +77,8 @@ object SidecarCodec {
             height = root.optInt("height", 0),
             hasSecondary = root.optBoolean("hasSecondary", false),
             lensLabel = root.optString("lens", "back"),
+            mirrorFront = mirrorFront,
+            watermarkText = watermarkText,
             style = decodeStyle(root.optJSONObject("style")),
             layout = decodeLayout(root.optJSONObject("layout")),
         )

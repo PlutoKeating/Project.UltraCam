@@ -6,6 +6,7 @@ import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.ImageSize
 import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.RawCapturePair
+import com.ultracam.app.core.model.RoleOriginals
 import com.ultracam.app.core.model.StyleParams
 import com.ultracam.app.core.style.StyleComposer
 import com.ultracam.app.core.style.StyleRasterizer
@@ -44,16 +45,17 @@ class ImagePipeline(
     ): RenderOutput = withContext(Dispatchers.Default) {
         val safeLayout = layout.sanitized()
         val safeStyle = style.sanitized()
+        val (mirrorPrimary, mirrorSecondary) = RoleOriginals.mirrorFlags(primaryIsBack, mirrorFront)
         val primaryBitmap = JpegIo.decode(
             primaryJpeg,
             maxLongSide = maxLongSide,
-            mirrorHorizontally = mirrorFront && !primaryIsBack,
+            mirrorHorizontally = mirrorPrimary,
         )
         val secondaryBitmap = secondaryJpeg?.let {
             JpegIo.decode(
                 it,
                 maxLongSide = maxLongSide,
-                mirrorHorizontally = mirrorFront && primaryIsBack,
+                mirrorHorizontally = mirrorSecondary,
             )
         }
 
@@ -108,6 +110,8 @@ class ImagePipeline(
                 height = outputBitmap.height,
                 hasSecondary = secondaryJpeg != null,
                 lensLabel = if (primaryIsBack) "back" else "front",
+                mirrorFront = mirrorFront,
+                watermarkText = watermarkText,
             )
             outputBitmap.recycle()
             RenderOutput(jpeg, plan.canvas.width, plan.canvas.height, sidecar)

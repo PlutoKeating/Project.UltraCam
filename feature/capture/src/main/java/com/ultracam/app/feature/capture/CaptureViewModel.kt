@@ -32,6 +32,7 @@ import com.ultracam.app.core.model.Negotiation
 import com.ultracam.app.core.model.RawCapturePair
 import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.model.RecordingState
+import com.ultracam.app.core.model.RoleOriginals
 import com.ultracam.app.core.model.SettingsSnapshot
 import com.ultracam.app.core.model.Shot
 import com.ultracam.app.core.model.StyleParams
@@ -516,7 +517,22 @@ class CaptureViewModel(
             mirrorFront = mutableState.value.settings.mirrorFront,
             watermarkText = watermarkText(),
         )
-        persist(output, shot.jpeg, null, savedNote = note)
+        persist(output, roleOriginalsOf(shot, null), savedNote = note)
+    }
+
+    /** 原图按 Shot.role 落位；没有后置帧时不存在可再编辑的角色原图。 */
+    private fun roleOriginalsOf(primary: Shot, secondary: Shot?): RoleOriginals? {
+        val back = if (primary.role == LensRole.BACK) {
+            primary.jpeg
+        } else {
+            secondary?.takeIf { it.role == LensRole.BACK }?.jpeg
+        }
+        val front = if (primary.role == LensRole.FRONT) {
+            primary.jpeg
+        } else {
+            secondary?.takeIf { it.role == LensRole.FRONT }?.jpeg
+        }
+        return back?.let { RoleOriginals(it, front) }
     }
 
     fun requestFlip() {
@@ -565,7 +581,7 @@ class CaptureViewModel(
                     mutableState.value.settings.mirrorFront,
                     watermarkText(),
                 )
-                persist(output, primary.jpeg, secondary.jpeg)
+                persist(output, roleOriginalsOf(primary, secondary))
             } catch (error: CancellationException) {
                 keepForRetry = true
                 throw error
@@ -626,7 +642,7 @@ class CaptureViewModel(
             mutableState.value.settings.mirrorFront,
             watermarkText(),
         )
-        persist(output, pair.primary.jpeg, pair.secondary?.jpeg)
+        persist(output, roleOriginalsOf(pair.primary, pair.secondary))
     }
 
     /** HDR 原片直存：不做调色，保留相机写入的增益图。 */
@@ -639,11 +655,15 @@ class CaptureViewModel(
             width = shot.size.width,
             height = shot.size.height,
             hasSecondary = false,
-            lensLabel = "back",
+            lensLabel = if (shot.role == LensRole.BACK) "back" else "front",
+            // HDR 原片不烘焙水印；镜像沿用拍摄时的设置，供再编辑保持一致。
+            mirrorFront = mutableState.value.settings.mirrorFront,
+            watermarkText = null,
         )
-        if (mutableState.value.settings.keepOriginals) {
+        val originals = roleOriginalsOf(shot, null)
+        if (mutableState.value.settings.keepOriginals && originals != null) {
             withContext(Dispatchers.IO) {
-                storage.saveOriginals(captureId, shot.jpeg, null)
+                storage.saveOriginals(captureId, originals)
                 storage.saveSidecar(captureId, sidecar)
             }
         }
@@ -655,14 +675,14 @@ class CaptureViewModel(
 
     private suspend fun persist(
         output: RenderOutput,
-        primaryJpeg: ByteArray,
-        secondaryJpeg: ByteArray?,
+        originals: RoleOriginals?,
         savedNote: String? = null,
     ) {
         val captureId = storage.newCaptureId()
-        if (mutableState.value.settings.keepOriginals) {
+        val keepOriginals = mutableState.value.settings.keepOriginals
+        if (keepOriginals && originals != null) {
             withContext(Dispatchers.IO) {
-                storage.saveOriginals(captureId, primaryJpeg, secondaryJpeg)
+                storage.saveOriginals(captureId, originals)
                 storage.saveSidecar(captureId, output.sidecar)
             }
         }
@@ -679,8 +699,12 @@ class CaptureViewModel(
             }
         }
         val size = "${output.width} × ${output.height}"
+        val note = listOfNotNull(
+            savedNote,
+            if (keepOriginals && originals == null) "单路前置未保留可再编辑原图" else null,
+        ).joinToString(" · ")
         mutableState.value = mutableState.value.copy(
-            lastSaved = if (savedNote == null) size else "$savedNote · $size",
+            lastSaved = if (note.isEmpty()) size else "$note · $size",
         )
     }
 
