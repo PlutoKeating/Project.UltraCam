@@ -1,0 +1,141 @@
+package com.ultracam.app.core.camera
+
+import com.ultracam.app.core.model.RecordingPhase
+import com.ultracam.app.core.model.RecordingState
+import java.io.File
+
+/**
+ * 驱动录像状态机的输入。Signal 来自 CameraX，其余来自 coordinator 的
+ * 请求与持久化结果；页面 attach/detach 只改页面附着标记，不改阶段。
+ */
+sealed interface RecordingEvent {
+    data object Start : RecordingEvent
+    data class PartialReady(val file: File) : RecordingEvent
+    data class Signal(val signal: RecordingSignal) : RecordingEvent
+    data object Stop : RecordingEvent
+    data class Persisted(val file: File) : RecordingEvent
+    data class PersistenceFailed(val error: String) : RecordingEvent
+    data object FinalizeTimedOut : RecordingEvent
+    data object PageDetached : RecordingEvent
+    data object PageAttached : RecordingEvent
+}
+
+/** 状态机内部记忆；公开的可观测投影是 [state]。 */
+data class RecordingMachine(
+    val state: RecordingState = RecordingState(RecordingPhase.IDLE, 0L, null, null),
+    val partial: File? = null,
+    val finalizeSeen: Boolean = false,
+    val pageAttached: Boolean = false,
+)
+
+/** 纯函数 reducer：只依赖输入，不触碰 Android、IO 或时钟；重复/乱序输入一律幂等。 */
+object RecordingStateReducer {
+
+    fun initial(): RecordingMachine = RecordingMachine()
+
+    fun isTerminal(phase: RecordingPhase): Boolean =
+        phase == RecordingPhase.SAVED || phase == RecordingPhase.FAILED
+
+    fun reduce(machine: RecordingMachine, event: RecordingEvent): RecordingMachine = when (event) {
+        RecordingEvent.Start -> onStart(machine)
+        is RecordingEvent.PartialReady -> onPartialReady(machine, event.file)
+        is RecordingEvent.Signal -> onSignal(machine, event.signal)
+        RecordingEvent.Stop -> onStop(machine)
+        is RecordingEvent.Persisted -> onPersisted(machine, event.file)
+        is RecordingEvent.PersistenceFailed -> onPersistenceFailed(machine, event.error)
+        RecordingEvent.FinalizeTimedOut -> onFinalizeTimedOut(machine)
+        RecordingEvent.PageDetached -> machine.copy(pageAttached = false)
+        RecordingEvent.PageAttached -> machine.copy(pageAttached = true)
+    }
+
+    private fun onStart(machine: RecordingMachine): RecordingMachine {
+        val phase = machine.state.phase
+        if (phase != RecordingPhase.IDLE && !isTerminal(phase)) return machine
+        return RecordingMachine(
+            state = RecordingState(RecordingPhase.STARTING, 0L, null, null),
+        )
+    }
+
+    private fun onPartialReady(machine: RecordingMachine, file: File): RecordingMachine {
+        if (machine.state.phase != RecordingPhase.STARTING || machine.partial != null) return machine
+        return machine.copy(
+            state = machine.state.copy(outputFile = file),
+            partial = file,
+        )
+    }
+
+    private fun onSignal(machine: RecordingMachine, signal: RecordingSignal): RecordingMachine =
+        when (signal) {
+            RecordingSignal.Started -> if (machine.state.phase == RecordingPhase.STARTING) {
+                machine.copy(state = machine.state.copy(phase = RecordingPhase.RECORDING))
+            } else {
+                machine
+            }
+
+            is RecordingSignal.Status -> if (machine.state.phase == RecordingPhase.RECORDING) {
+                machine.copy(
+                    state = machine.state.copy(
+                        elapsedNanos = maxOf(machine.state.elapsedNanos, signal.elapsedNanos),
+                    ),
+                )
+            } else {
+                machine
+            }
+
+            is RecordingSignal.Finalized -> onFinalized(machine, signal)
+        }
+
+    private fun onFinalized(machine: RecordingMachine, signal: RecordingSignal.Finalized): RecordingMachine {
+        if (machine.state.phase != RecordingPhase.FINALIZING || machine.finalizeSeen) return machine
+        val partial = machine.partial ?: signal.file
+        val state = machine.state.copy(outputFile = signal.file)
+        return if (signal.errorCode != 0) {
+            machine.copy(
+                state = state.copy(
+                    phase = RecordingPhase.FAILED,
+                    error = "录制未能完成（错误码 ${signal.errorCode}）",
+                ),
+                partial = partial,
+                finalizeSeen = true,
+            )
+        } else {
+            // 还在 FINALIZING：等 finalizeReady + publishReady 完成后才进入终态。
+            machine.copy(state = state, partial = partial, finalizeSeen = true)
+        }
+    }
+
+    private fun onStop(machine: RecordingMachine): RecordingMachine {
+        val phase = machine.state.phase
+        if (phase != RecordingPhase.STARTING && phase != RecordingPhase.RECORDING) return machine
+        return machine.copy(state = machine.state.copy(phase = RecordingPhase.FINALIZING, error = null))
+    }
+
+    private fun onPersisted(machine: RecordingMachine, file: File): RecordingMachine {
+        if (machine.state.phase != RecordingPhase.FINALIZING || !machine.finalizeSeen) return machine
+        return machine.copy(
+            state = machine.state.copy(phase = RecordingPhase.SAVED, outputFile = file, error = null),
+        )
+    }
+
+    private fun onPersistenceFailed(machine: RecordingMachine, error: String): RecordingMachine {
+        if (machine.state.phase != RecordingPhase.FINALIZING) return machine
+        return machine.copy(
+            state = machine.state.copy(
+                phase = RecordingPhase.FAILED,
+                outputFile = machine.partial,
+                error = error,
+            ),
+        )
+    }
+
+    private fun onFinalizeTimedOut(machine: RecordingMachine): RecordingMachine {
+        if (machine.state.phase != RecordingPhase.FINALIZING) return machine
+        return machine.copy(
+            state = machine.state.copy(
+                phase = RecordingPhase.FAILED,
+                outputFile = machine.partial,
+                error = "结束录制超时，原始片段已保留",
+            ),
+        )
+    }
+}

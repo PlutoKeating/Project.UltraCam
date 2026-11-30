@@ -1,6 +1,10 @@
 package com.ultracam.app.feature.capture
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ultracam.app.core.camera.CameraCapabilityProbe
@@ -11,7 +15,9 @@ import com.ultracam.app.core.camera.CaptureResultAggregator
 import com.ultracam.app.core.camera.CaptureSessionReducer
 import com.ultracam.app.core.camera.CaptureSessionState
 import com.ultracam.app.core.camera.FlashSetting
+import com.ultracam.app.core.camera.PreviewSlot
 import com.ultracam.app.core.camera.RawCapturer
+import com.ultracam.app.core.camera.RecordingSessionCoordinator
 import com.ultracam.app.core.camera.SessionWatchdog
 import com.ultracam.app.core.model.CameraCapabilities
 import com.ultracam.app.core.model.CaptureHint
@@ -24,6 +30,7 @@ import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.Negotiation
 import com.ultracam.app.core.model.RawCapturePair
+import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.model.SettingsSnapshot
 import com.ultracam.app.core.model.Shot
 import com.ultracam.app.core.model.StyleParams
@@ -66,7 +73,9 @@ data class CaptureUiState(
     val flash: FlashSetting = FlashSetting.OFF,
     val videoMode: Boolean = false,
     val recording: Boolean = false,
+    val recordingPhase: RecordingPhase = RecordingPhase.IDLE,
     val recordingSeconds: Int = 0,
+    val notificationPermissionRequest: Int = 0,
     val busy: Boolean = false,
     val busyMessage: String? = null,
     val hint: CaptureHint = CaptureHint.NO_CAMERA,
@@ -84,6 +93,9 @@ data class CaptureUiState(
 ) {
     val dualActive: Boolean get() = mode == CaptureMode.CONCURRENT
     val canShoot: Boolean get() = !busy && hint != CaptureHint.NO_CAMERA
+    val recordingActive: Boolean get() = recordingPhase == RecordingPhase.STARTING ||
+        recordingPhase == RecordingPhase.RECORDING ||
+        recordingPhase == RecordingPhase.FINALIZING
 
     /** 模式、提示与视频门控只能从同一个会话状态投影，避免各处独立写入而漂移。 */
     fun applySessionState(session: CaptureSessionState): CaptureUiState = copy(
@@ -113,6 +125,8 @@ class CaptureViewModel(
     private val settings: AppSettings,
     private val heifExporter: HeifExporter,
     private val rawCapturer: RawCapturer,
+    private val coordinator: RecordingSessionCoordinator,
+    private val appContext: Context,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(CaptureUiState(settings = settings.snapshot.value))
@@ -122,6 +136,8 @@ class CaptureViewModel(
     private var owner: androidx.lifecycle.LifecycleOwner? = null
     private var sequentialPrimary: Shot? = null
     private var recordingJob: Job? = null
+    private var pendingRecordingStart = false
+    private var notificationPrompted = false
     private var thumbnailJob: Job? = null
     private var ultraHdrActive = false
     private var sessionState = CaptureSessionState(
@@ -175,6 +191,38 @@ class CaptureViewModel(
                 openSession()
             }
         }
+        viewModelScope.launch {
+            coordinator.state.collect { recording ->
+                val previous = mutableState.value.recordingPhase
+                val activeStates = setOf(
+                    RecordingPhase.STARTING,
+                    RecordingPhase.RECORDING,
+                    RecordingPhase.FINALIZING,
+                )
+                val wasActive = previous in activeStates
+                val active = recording.phase in activeStates
+                mutableState.value = mutableState.value.copy(
+                    recordingPhase = recording.phase,
+                    recording = active,
+                    recordingSeconds = (recording.elapsedNanos / 1_000_000_000L).toInt(),
+                )
+                when {
+                    recording.phase == RecordingPhase.SAVED && previous != RecordingPhase.SAVED ->
+                        mutableState.value = mutableState.value.copy(lastSaved = "已保存到相册")
+
+                    recording.phase == RecordingPhase.FAILED && previous != RecordingPhase.FAILED ->
+                        mutableState.value = mutableState.value.copy(
+                            error = recording.error ?: "录像失败，原始片段已保留",
+                        )
+                }
+                if (wasActive && !active) {
+                    // 终态后 Service 解绑相机；页面仍附着时用页面 owner 重开普通预览会话。
+                    watchdog.stop()
+                    recordingJob?.cancel()
+                    openSession()
+                }
+            }
+        }
     }
 
     private fun applySessionState(next: CaptureSessionState) {
@@ -185,17 +233,30 @@ class CaptureViewModel(
     fun attach(host: CameraPreviewHost, owner: androidx.lifecycle.LifecycleOwner) {
         this.host = host
         this.owner = owner
-        openSession()
+        // 回到页面只换 SurfaceProvider；录制会话属于 Service，不受页面影响。
+        controller.attachPreviewSurface(PreviewSlot.MAIN, host.previewView(PreviewSlot.MAIN))
+        controller.attachPreviewSurface(PreviewSlot.PIP, host.previewView(PreviewSlot.PIP))
+        controller.attachPreviewSurface(PreviewSlot.COMPOSITE, host.previewView(PreviewSlot.COMPOSITE))
+        viewModelScope.launch { coordinator.onPageAttached() }
+        if (!mutableState.value.recordingActive) openSession()
     }
 
     fun detach() {
+        // 只摘 Surface，绝不 unbind/rebind，更不停 Service 里的录制。
+        controller.detachPreviewSurface(PreviewSlot.MAIN)
+        controller.detachPreviewSurface(PreviewSlot.PIP)
+        controller.detachPreviewSurface(PreviewSlot.COMPOSITE)
         host = null
         owner = null
-        recordingJob?.cancel()
-        viewModelScope.launch { controller.release() }
+        viewModelScope.launch {
+            coordinator.onPageDetached()
+            if (!mutableState.value.recordingActive) controller.release()
+        }
     }
 
     private fun openSession() {
+        // 录制期间相机归 Service 所有，页面设置变化不得重绑会话。
+        if (mutableState.value.recordingActive) return
         val host = host ?: return
         val owner = owner ?: return
         val capabilities = mutableState.value.capabilities ?: return
@@ -213,7 +274,7 @@ class CaptureViewModel(
             val pair = if (state.dualVideoAllowed) capabilities.concurrentPair else null
             try {
                 if (state.videoMode) {
-                    controller.openVideo(owner, host, pair, layout)
+                    controller.openVideo(owner, pair, layout)
                 } else {
                     controller.openPhoto(
                         owner,
@@ -260,23 +321,9 @@ class CaptureViewModel(
         watchdog.stop()
         applySessionState(CaptureSessionReducer.degrade(sessionState, reason, capabilities))
         mutableState.value = mutableState.value.copy(degradeNote = degradeNoteFor(reason))
-        if (mutableState.value.recording) {
+        if (mutableState.value.recordingActive) {
             // 录制中只走停止/Finalize，不在写入过程中重绑相机。
-            viewModelScope.launch {
-                try {
-                    controller.stopRecording()
-                    mutableState.value = mutableState.value.copy(
-                        recording = false,
-                        recordingSeconds = 0,
-                        lastSaved = "已保存到相册",
-                    )
-                } catch (error: CaptureFailure) {
-                    mutableState.value = mutableState.value.copy(
-                        recording = false,
-                        error = error.message,
-                    )
-                }
-            }
+            viewModelScope.launch { coordinator.stop() }
             return
         }
         openSession()
@@ -294,6 +341,7 @@ class CaptureViewModel(
     }
 
     fun setLayout(layout: CompositeLayout) {
+        if (mutableState.value.recordingActive) return
         mutableState.value = mutableState.value.copy(layout = layout)
         if (mutableState.value.mode == CaptureMode.CONCURRENT) {
             viewModelScope.launch { controller.updateComposition(layout) }
@@ -302,6 +350,7 @@ class CaptureViewModel(
     }
 
     fun setPreset(entryId: String) {
+        if (mutableState.value.recordingActive) return
         val style = StyleStripEntries.paramsFor(entryId, mutableState.value.style)
         mutableState.value = mutableState.value.copy(
             style = style,
@@ -322,6 +371,7 @@ class CaptureViewModel(
     fun setWarmth(value: Float) = updateStyle { it.copy(warmth = value) }
 
     private fun updateStyle(transform: (StyleParams) -> StyleParams) {
+        if (mutableState.value.recordingActive) return
         val style = transform(mutableState.value.style).sanitized()
         mutableState.value = mutableState.value.copy(
             style = style,
@@ -331,6 +381,7 @@ class CaptureViewModel(
     }
 
     fun toggleMirrorPrimary() {
+        if (mutableState.value.recordingActive) return
         setLayout(mutableState.value.layout.copy(primaryIsBack = !mutableState.value.layout.primaryIsBack))
     }
 
@@ -344,6 +395,7 @@ class CaptureViewModel(
     }
 
     fun setVideoMode(video: Boolean) {
+        if (mutableState.value.recordingActive) return
         val capabilities = mutableState.value.capabilities ?: return
         if (sessionState.videoMode == video) return
         applySessionState(
@@ -358,6 +410,7 @@ class CaptureViewModel(
     }
 
     fun setDualEnabled(enabled: Boolean) {
+        if (mutableState.value.recordingActive) return
         settings.update { it.copy(dualCaptureEnabled = enabled) }
     }
 
@@ -628,50 +681,45 @@ class CaptureViewModel(
     // ------------------------------------------------------------------ 录制
 
     private fun toggleRecording() {
-        if (mutableState.value.recording) {
-            viewModelScope.launch {
-                mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在结束录制")
-                try {
-                    val uri = controller.stopRecording()
-                    mutableState.value = mutableState.value.copy(
-                        recording = false,
-                        recordingSeconds = 0,
-                        lastSaved = uri.lastPathSegment?.let { "已保存到相册" },
-                    )
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: CaptureFailure) {
-                    mutableState.value = mutableState.value.copy(recording = false, error = error.message)
-                } finally {
-                    mutableState.value = mutableState.value.copy(busy = false, busyMessage = null)
-                }
-            }
+        if (mutableState.value.recordingActive) {
+            // 通知与页面共用同一个停止入口。
+            recordingJob?.cancel()
+            recordingJob = viewModelScope.launch { coordinator.stop() }
             return
         }
-        viewModelScope.launch {
-            try {
-                controller.startRecording()
-                mutableState.value = mutableState.value.copy(recording = true, recordingSeconds = 0)
-                recordingJob = viewModelScope.launch {
-                    while (true) {
-                        kotlinx.coroutines.delay(1_000)
-                        val current = mutableState.value
-                        if (!current.recording) break
-                        mutableState.value = current.copy(recordingSeconds = current.recordingSeconds + 1)
-                    }
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                mutableState.value = mutableState.value.copy(error = error.message ?: "开始录制失败")
-            }
+        // 首次录像前问一次通知权限；拒绝也照样启动前台录像。
+        if (!notificationPrompted) {
+            notificationPrompted = true
+            pendingRecordingStart = true
+            mutableState.value = mutableState.value.copy(
+                notificationPermissionRequest = mutableState.value.notificationPermissionRequest + 1,
+            )
+            return
         }
+        startRecordingInternal()
+    }
+
+    /** 页面在通知权限结果回调后调用；允许与拒绝都进入同一个启动路径。 */
+    fun onNotificationPermissionResult() {
+        if (!pendingRecordingStart) return
+        pendingRecordingStart = false
+        startRecordingInternal()
+    }
+
+    private fun startRecordingInternal() {
+        val state = mutableState.value
+        val pair = if (state.dualVideoAllowed) mutableState.value.capabilities?.concurrentPair else null
+        val withAudio = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        coordinator.launch(appContext, pair, state.layout, withAudio)
     }
 
     // ------------------------------------------------------------------ RAW
 
     fun captureRaw() {
-        if (mutableState.value.busy) return
+        if (mutableState.value.busy || mutableState.value.recordingActive) return
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在拍摄 RAW")
             try {
@@ -694,6 +742,7 @@ class CaptureViewModel(
     // ------------------------------------------------------------------ 手动参数
 
     fun toggleManual() {
+        if (mutableState.value.recordingActive) return
         val open = !mutableState.value.manualOpen
         val ranges = if (open) controller.manualRanges() else mutableState.value.manualRanges
         mutableState.value = mutableState.value.copy(manualOpen = open, manualRanges = ranges)
@@ -794,6 +843,7 @@ class CaptureViewModel(
     }
 
     fun swapPrimary() {
+        if (mutableState.value.recordingActive) return
         val videoSession = sessionState.videoMode
         toggleMirrorPrimary()
         // 视频会话里 setLayout 已经更新合成设置，不需要重建会话；

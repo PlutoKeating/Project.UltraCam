@@ -58,6 +58,8 @@ fun UltraCamNavHost(graph: AppGraph) {
                             settings = graph.settings,
                             heifExporter = graph.heifExporter,
                             rawCapturer = graph.rawCapturer,
+                            coordinator = graph.recordingCoordinator,
+                            appContext = context.applicationContext,
                         )
                     }
                 },

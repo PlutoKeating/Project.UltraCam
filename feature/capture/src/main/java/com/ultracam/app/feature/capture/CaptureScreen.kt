@@ -1,7 +1,10 @@
 package com.ultracam.app.feature.capture
 
+import android.Manifest
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -95,7 +98,15 @@ fun CaptureRoute(
     val context = LocalContext.current
     val host = remember(context) { PreviewHost(context) }
     val owner = LocalLifecycleOwner.current
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { viewModel.onNotificationPermissionResult() }
 
+    androidx.compose.runtime.LaunchedEffect(state.notificationPermissionRequest) {
+        if (state.notificationPermissionRequest > 0) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         viewModel.attach(host, owner)
     }
@@ -119,14 +130,14 @@ fun CaptureRoute(
         host = host,
         look = look,
         onShutter = viewModel::shutter,
-        onFlip = viewModel::requestFlip,
-        onPreset = { viewModel.setPreset(it.id) },
-        onLayoutPreset = viewModel::setLayoutPreset,
-        onLayoutChange = viewModel::setLayout,
+        onFlip = { if (!state.recordingActive) viewModel.requestFlip() },
+        onPreset = { preset -> if (!state.recordingActive) viewModel.setPreset(preset.id) },
+        onLayoutPreset = { preset -> if (!state.recordingActive) viewModel.setLayoutPreset(preset) },
+        onLayoutChange = { layout -> if (!state.recordingActive) viewModel.setLayout(layout) },
         onFlash = viewModel::cycleFlash,
-        onSwap = viewModel::swapPrimary,
-        onVideoMode = viewModel::setVideoMode,
-        onRaw = viewModel::captureRaw,
+        onSwap = { if (!state.recordingActive) viewModel.swapPrimary() },
+        onVideoMode = { video -> if (!state.recordingActive) viewModel.setVideoMode(video) },
+        onRaw = { if (!state.recordingActive) viewModel.captureRaw() },
         onOpenGallery = onOpenGallery,
         onOpenSettings = onOpenSettings,
         onOpenCapabilities = onOpenCapabilities,

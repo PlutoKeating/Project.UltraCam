@@ -6,14 +6,25 @@ import com.ultracam.app.core.camera.CameraController
 import com.ultracam.app.core.camera.CameraSession
 import com.ultracam.app.core.camera.CameraXCapabilityProbe
 import com.ultracam.app.core.camera.RawCapturer
+import com.ultracam.app.core.camera.RecordingServiceLocator
+import com.ultracam.app.core.camera.RecordingSessionCoordinator
+import com.ultracam.app.core.camera.RecordingWakeLock
 import com.ultracam.app.core.camera.SessionWatchdog
+import com.ultracam.app.core.model.RecordingRecovery
 import com.ultracam.app.core.render.ImagePipeline
 import com.ultracam.app.core.storage.AppSettings
+import com.ultracam.app.core.storage.CaptureFileStore
+import com.ultracam.app.core.storage.CapturePersistenceService
 import com.ultracam.app.core.storage.CaptureStorage
 import com.ultracam.app.core.storage.FileStyleRepository
 import com.ultracam.app.core.storage.HeifExporter
 import com.ultracam.app.core.storage.MediaStoreGallery
+import com.ultracam.app.core.storage.VideoRecoveryInspector
 import com.ultracam.app.core.style.StyleRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 
 /**
  * 多模块应用的组装层：只创建进程级单例，并把它们注入各 feature 的 ViewModel。
@@ -34,4 +45,27 @@ class AppGraph(context: Context) {
     val controller = CameraController(appContext, session)
     val watchdog = SessionWatchdog()
     val rawCapturer = RawCapturer(appContext, session)
+
+    val videoInspector = VideoRecoveryInspector(appContext)
+    val notificationFactory = AppRecordingNotificationFactory(appContext)
+    val recordingPersistence = CapturePersistenceService(
+        CaptureFileStore(File(appContext.filesDir, "recordings"), videoInspector),
+        gallery,
+    )
+    val recordingCoordinator = RecordingSessionCoordinator(
+        controller = controller,
+        persistence = recordingPersistence,
+        notifications = notificationFactory,
+        wakeLock = RecordingWakeLock(appContext),
+        inspector = videoInspector,
+    )
+    val recordingLocator: RecordingServiceLocator =
+        RecordingServiceLocatorImpl(recordingCoordinator, notificationFactory)
+
+    private val mutableRecoveries = MutableStateFlow(emptyList<RecordingRecovery>())
+    val recordingRecoveries: StateFlow<List<RecordingRecovery>> = mutableRecoveries.asStateFlow()
+
+    fun submitRecoveries(results: List<RecordingRecovery>) {
+        mutableRecoveries.value = results
+    }
 }

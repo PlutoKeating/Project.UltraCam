@@ -35,6 +35,7 @@ dependencies {
     implementation(project(":core:gallery"))
 
     implementation(libs.camera.view)
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

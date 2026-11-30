@@ -53,6 +53,7 @@ ROOTS = [
     ("androidx.activity", "activity-compose", "1.13.0", "aar"),
     ("androidx.core", "core-ktx", "1.19.1", "aar"),
     ("androidx.lifecycle", "lifecycle-runtime-ktx", "2.11.1", "aar"),
+    ("androidx.lifecycle", "lifecycle-service", "2.11.1", "aar"),
     ("androidx.lifecycle", "lifecycle-runtime-compose", "2.11.1", "aar"),
     ("androidx.lifecycle", "lifecycle-viewmodel-compose", "2.11.1", "aar"),
     ("androidx.navigation", "navigation-compose", "2.10.2", "aar"),

@@ -1,11 +1,8 @@
 package com.ultracam.app.core.camera
 
 import android.Manifest
-import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.MediaStore
 import android.util.Log
 import android.util.Size
 import android.view.Surface
@@ -29,7 +26,7 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.video.FallbackStrategy
-import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
@@ -48,17 +45,17 @@ import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.PipCorner
 import com.ultracam.app.core.model.Shot
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.io.File
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
@@ -108,9 +105,12 @@ class CameraController(
 
     private var videoCapture: VideoCapture<Recorder>? = null
     private var recording: Recording? = null
-    private var recordingResult: CompletableDeferred<Uri>? = null
 
-    private var mainPreviewView: PreviewView? = null
+    // 稳定的 Preview：页面 detach 只替换 SurfaceProvider，绝不 unbind/rebind。
+    private var mainPreview: Preview? = null
+    private var pipPreview: Preview? = null
+    private var videoPreview: Preview? = null
+    private val attachedViews = mutableMapOf<PreviewSlot, PreviewView>()
 
     val mode: CaptureMode get() = boundMode
     val primaryRole: LensRole get() = mainRole
@@ -214,9 +214,8 @@ class CameraController(
             captureBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR)
         }
         val capture = captureBuilder.build()
-        val view = host.previewView(PreviewSlot.MAIN)
-        mainPreviewView = view
-        preview.setSurfaceProvider(view.surfaceProvider)
+        mainPreview = preview
+        attachPreviewSurface(PreviewSlot.MAIN, host.previewView(PreviewSlot.MAIN))
         val group = UseCaseGroup.Builder()
             .addUseCase(preview)
             .addUseCase(capture)
@@ -252,10 +251,10 @@ class CameraController(
             .setTargetRotation(Surface.ROTATION_0)
             .build()
 
-        val mainView = host.previewView(PreviewSlot.MAIN)
-        mainPreviewView = mainView
-        mainPreview.setSurfaceProvider(mainView.surfaceProvider)
-        pipPreview.setSurfaceProvider(host.previewView(PreviewSlot.PIP).surfaceProvider)
+        this.mainPreview = mainPreview
+        this.pipPreview = pipPreview
+        attachPreviewSurface(PreviewSlot.MAIN, host.previewView(PreviewSlot.MAIN))
+        attachPreviewSurface(PreviewSlot.PIP, host.previewView(PreviewSlot.PIP))
 
         val mainGroup = UseCaseGroup.Builder()
             .addUseCase(mainPreview)
@@ -386,7 +385,6 @@ class CameraController(
      */
     suspend fun openVideo(
         owner: androidx.lifecycle.LifecycleOwner,
-        host: CameraPreviewHost,
         pair: ConcurrentPair?,
         layout: CompositeLayout,
     ): Boolean = session.withLease {
@@ -407,7 +405,8 @@ class CameraController(
         val preview = Preview.Builder()
             .setTargetRotation(Surface.ROTATION_0)
             .build()
-        preview.setSurfaceProvider(host.previewView(PreviewSlot.COMPOSITE).surfaceProvider)
+        videoPreview = preview
+        applyAttachedSurface(PreviewSlot.COMPOSITE)
         videoCapture = video
 
         if (pair == null) {
@@ -457,62 +456,75 @@ class CameraController(
         true
     }
 
-    suspend fun startRecording(): Unit {
+    /**
+     * 把 CameraX 事件映射成信号流。输出直接写调用方给的 `.partial`：
+     * MediaStore 发布与事务全部交给 RecordingPersistence，页面/Service 退出都不影响写入。
+     */
+    fun startRecording(file: File, withAudio: Boolean): Flow<RecordingSignal> = callbackFlow {
         val video = videoCapture ?: throw CaptureFailure("录制尚未就绪", recoverable = true)
-        val name = "UltraCam_${timestamp()}.mp4"
-        val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, name)
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/UltraCam")
-            put(MediaStore.Video.Media.IS_PENDING, 1)
-        }
-        val options = MediaStoreOutputOptions.Builder(
-            context.contentResolver,
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-        ).setContentValues(values).build()
-
-        val pending = CompletableDeferred<Uri>()
-        recordingResult = pending
-        val prepared = video.output.prepareRecording(context, options)
-        var pendingRecording = prepared
+        val options = FileOutputOptions.Builder(file).build()
+        var prepared = video.output.prepareRecording(context, options)
         if (
+            withAudio &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED
         ) {
-            pendingRecording = prepared.withAudioEnabled()
+            prepared = prepared.withAudioEnabled()
         }
-        recording = pendingRecording.start(mainExecutor) { event ->
+        recording = prepared.start(mainExecutor) { event ->
             when (event) {
-                is VideoRecordEvent.Finalize -> {
-                    val uri = event.outputResults.outputUri
-                    val target = pending
-                    if (event.hasError()) {
-                        target.completeExceptionally(
-                            CaptureFailure("录制未能完成，错误码 ${event.error}"),
-                        )
-                    } else {
-                        target.complete(uri)
-                    }
-                }
+                is VideoRecordEvent.Start -> trySend(RecordingSignal.Started)
+                is VideoRecordEvent.Status -> trySend(
+                    RecordingSignal.Status(event.recordingStats.recordedDurationNanos),
+                )
 
-                else -> Unit
+                is VideoRecordEvent.Finalize -> {
+                    trySend(
+                        RecordingSignal.Finalized(
+                            file,
+                            if (event.hasError()) event.error else 0,
+                        ),
+                    )
+                    recording = null
+                    close()
+                }
             }
+        }
+        awaitClose {
+            // 采集端取消绝不调用 Recording.stop()：停止只由 stopRecording() 显式请求，
+            // 且强引用保持到 Finalize 到达，避免半途取消导致 partial 不可恢复。
         }
     }
 
-    suspend fun stopRecording(): Uri {
-        val pending = recordingResult ?: throw CaptureFailure("当前没有在录制")
-        recording?.stop()
-        recording = null
-        val uri = try {
-            withTimeout(RECORDING_STOP_TIMEOUT_MS) { pending.await() }
-        } catch (error: Throwable) {
-            recordingResult = null
-            throw CaptureFailure("结束录制失败：${error.message}", error, recoverable = true)
-        }
-        finalizePending(uri)
-        recordingResult = null
-        return uri
+    /** 只发出停止请求；Finalize 与持久化仍由 coordinator 在 Service 生命周期内等待。 */
+    suspend fun stopRecording() {
+        val active = recording ?: throw CaptureFailure("当前没有在录制", recoverable = true)
+        active.stop()
+    }
+
+    // ---------------------------------------------------------------- 稳定 Surface
+
+    /** 页面 attach 或 Service 进入 STARTING 时调用；只替换 SurfaceProvider，不重建会话。 */
+    fun attachPreviewSurface(slot: PreviewSlot, view: PreviewView) {
+        attachedViews[slot] = view
+        previewFor(slot)?.setSurfaceProvider(view.surfaceProvider)
+    }
+
+    /** 页面 detach 时调用：CameraX 的 null provider 表示摘掉 Surface，相机与录制照常运行。 */
+    fun detachPreviewSurface(slot: PreviewSlot) {
+        attachedViews.remove(slot)
+        previewFor(slot)?.setSurfaceProvider(null)
+    }
+
+    private fun applyAttachedSurface(slot: PreviewSlot) {
+        val view = attachedViews[slot] ?: return
+        previewFor(slot)?.setSurfaceProvider(view.surfaceProvider)
+    }
+
+    private fun previewFor(slot: PreviewSlot): Preview? = when (slot) {
+        PreviewSlot.MAIN -> mainPreview
+        PreviewSlot.PIP -> pipPreview
+        PreviewSlot.COMPOSITE -> videoPreview
     }
 
     suspend fun updateComposition(layout: CompositeLayout) = withContext(Dispatchers.Main) {
@@ -560,11 +572,6 @@ class CameraController(
             .build()
     }
 
-    private fun finalizePending(uri: Uri) {
-        val values = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
-        runCatching { context.contentResolver.update(uri, values, null, null) }
-    }
-
     // ---------------------------------------------------------------- 交互
 
     fun manualRanges(): ManualRanges? = manualController.ranges(activeCamera)
@@ -587,7 +594,7 @@ class CameraController(
 
     fun focus(x: Float, y: Float) {
         val camera = activeCamera ?: return
-        val view = mainPreviewView ?: return
+        val view = attachedViews[PreviewSlot.MAIN] ?: return
         val point = view.meteringPointFactory.createPoint(x, y)
         val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF)
             .setAutoCancelDuration(FOCUS_AUTO_CANCEL_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
@@ -603,7 +610,6 @@ class CameraController(
     private fun releaseLocked() {
         recording?.stop()
         recording = null
-        recordingResult = null
         provider?.unbindAll()
         concurrentCamera = null
         boundIds = null
@@ -611,7 +617,10 @@ class CameraController(
         mainCapture = null
         pipCapture = null
         videoCapture = null
-        mainPreviewView = null
+        // attachedViews 故意保留：页面仍附着时重开会话可以立即恢复 SurfaceProvider。
+        mainPreview = null
+        pipPreview = null
+        videoPreview = null
     }
 
     private fun applyFlash(capture: ImageCapture, flash: FlashSetting) {
@@ -642,9 +651,6 @@ class CameraController(
         )
         .build()
 
-    private fun timestamp(): String =
-        SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-
     companion object {
         private const val TAG = "UltraCam:Camera"
 
@@ -652,7 +658,6 @@ class CameraController(
         const val CONCURRENT_MAX_WIDTH = 1920
         const val CONCURRENT_MAX_HEIGHT = 1440
         private const val CAPTURE_TIMEOUT_MS = 15_000L
-        private const val RECORDING_STOP_TIMEOUT_MS = 20_000L
         private const val FOCUS_AUTO_CANCEL_SECONDS = 5L
     }
 }

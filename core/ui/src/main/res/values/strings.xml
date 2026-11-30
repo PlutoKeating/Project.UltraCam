@@ -14,6 +14,10 @@
     <string name="capture_mode_single">单摄 · 仅后置</string>
     <string name="capture_mode_video">录制 · 合成输出</string>
     <string name="capture_saved">已保存</string>
+    <string name="recording_channel_name">录像状态</string>
+    <string name="recording_notification_title">UltraCam 正在录像</string>
+    <string name="recording_notification_text">返回取景继续，或点按结束并保存</string>
+    <string name="recording_notification_stop">结束并保存</string>
     <string name="hint_dual_ready">双摄并发就绪</string>
     <string name="hint_sequential">本机不支持并发，已切换到顺序拍摄</string>
     <string name="hint_single_only">单摄模式：本机没有前置或前置不可用</string>

@@ -12,6 +12,10 @@
     <string name="capture_mode_single">Single camera · back only</string>
     <string name="capture_mode_video">Recording · composited</string>
     <string name="capture_saved">Saved</string>
+    <string name="recording_channel_name">Recording status</string>
+    <string name="recording_notification_title">UltraCam is recording</string>
+    <string name="recording_notification_text">Return to the viewfinder, or stop to save</string>
+    <string name="recording_notification_stop">Stop and save</string>
     <string name="hint_dual_ready">Dual camera ready</string>
     <string name="hint_sequential">Concurrency not available, using sequential capture</string>
     <string name="hint_single_only">Single camera: no usable front camera</string>
