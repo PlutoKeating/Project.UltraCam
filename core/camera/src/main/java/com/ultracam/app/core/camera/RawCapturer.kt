@@ -10,8 +10,10 @@ import android.hardware.camera2.DngCreator
 import android.hardware.camera2.TotalCaptureResult
 import android.util.Size
 import android.view.Surface
+import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -33,6 +35,7 @@ import kotlinx.coroutines.withTimeout
  * [DngCreator] 封装。封装时必须拿到这一帧的 [TotalCaptureResult]，
  * 因此通过 Camera2Interop 注册一个会话级 CaptureCallback 来配对。
  */
+@OptIn(ExperimentalCamera2Interop::class)
 class RawCapturer(
     private val context: Context,
     private val session: CameraSession,

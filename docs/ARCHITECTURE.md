@@ -1,6 +1,6 @@
 # 架构设计
 
-> v2（2026-11-29，随 M1–M7 实现回填）。依据见 [RESEARCH.md](RESEARCH.md)。「已确认决策」由人类在需求确认轮拍板；v2 只记录实现期被迫调整的三处，并写明原因。
+> v3（2026-11-30，多模块收口）。依据见 [RESEARCH.md](RESEARCH.md)。「已确认决策」由人类在需求确认轮拍板；实现期调整与当前 Gradle 模块边界以本文件为准。
 
 ---
 
@@ -41,7 +41,7 @@
 
 | # | 调整 | 原因 |
 |---|---|---|
-| 16 | 去掉 Hilt，改显式依赖图 `AppGraph` | 单模块应用只有 11 个单例；Hilt 需要 KSP + Gradle 插件，与 Compose 编译器、AGP 的版本三角是本项目最不可控的构建风险。手写图零插件、可读、启动更快，代价只是多写 30 行。 |
+| 16 | 去掉 Hilt，改显式依赖图 `AppGraph` | 应用只有十来个进程级单例；Hilt 需要 KSP + Gradle 插件，与 Compose 编译器、AGP 的版本三角是本项目最不可控的构建风险。手写图零插件、可读、启动更快，模块化后仍由 `app` 统一组装。 |
 | 17 | 合成与调色统一走 CPU 像素管线，不用 OpenGL | 一台设备上 GPU 路径失败就整条链路失败；而 CPU 路径与风格缩略图、相册再编辑**共用同一份像素运算**，「预览/成片/再编辑」观感天然一致。实测 300 万像素单次成片约 1–2 秒，可接受；优化手段（多线程分块、原地处理）留在需要时再做。 |
 | 18 | 取景实时风格用 RenderEffect 色彩矩阵近似，不用 `CameraEffect` + SurfaceProcessor | CameraX 1.7 的 `CameraEffect` 构造函数是 `@RestrictTo(LIBRARY_GROUP)`，第三方无法实现自己的 SurfaceProcessor 效果；`HeifWriter` 也是系统接口。两条路都只能绕开，见 §6。 |
 
@@ -50,19 +50,35 @@
 ## 3. 分层与模块
 
 ```
-app/                       组装层：Application、导航、主题、依赖图 AppGraph
-core/camera/               能力探测、会话编排（单摄 / 双摄非合成 / 双摄合成）、看门狗
-core/imaging/              EGL、SurfaceProcessor、PiP 合成器、编码
-core/style/                风格模型、sidecar 编解码、内置 LUT/曲线资产
-core/gallery/              MediaStore 读写、缩略图、删除
-feature/capture/           取景、快门、版式切换、手势
-feature/styles/            风格选择、调参、.cube 导入
-feature/gallery/           相册、再编辑、导出
+app/                       组装层：Application、权限入口、导航、AppGraph
+core/model/                跨模块 DTO、几何、风格参数、相机模型、设置快照
+core/style/                曲线、LUT、风格合成、像素渲染、StyleRepository
+core/gallery/              CaptureSidecar 与 sidecar 编解码
+core/camera/               能力探测、会话编排、拍照/录制、看门狗、RAW/手动控制
+core/render/               CPU 合成、ImagePipeline、JPEG、预览近似、水印
+core/storage/              设置、原图、MediaStore、LUT 文件、HEIF 导出
+core/ui/                   共享资源 R、Quetzalcoatl 主题与 Compose 组件
+feature/capture/           取景、快门、风格条、版式、手势、录制、RAW
+feature/gallery/           相册、详情、再编辑、分享、删除
+feature/settings/          设置开关与 .cube 导入
+feature/capabilities/      设备能力报告
 ```
 
-**依赖方向**：`feature/* → core/*`；`core/imaging → core/style`；`core/camera` 不依赖任何 `feature`。`app` 依赖全部。
+**依赖方向**：`feature/* → core/*`；`core/*` 不依赖 `feature` 或 `app`。包名保持 `com.ultracam.app.core.*` / `com.ultracam.app.feature.*`，共享 UI 保留 `com.ultracam.app.ui.*` 包名，资源 R 的 namespace 为 `com.ultracam.app.core.ui`。
 
-**落地形态**：首版单 Gradle 模块 `app`，按上述包名分层。拆分触发条件（写死，避免反复讨论）：`core/imaging` 超过 2000 行，或需要独立 golden test，或 `feature/gallery` 需要复用渲染管线做批量导出。
+| 消费方 | 直接项目依赖 |
+|---|---|
+| `app` | 全部四个 feature；`core:camera`、`core:render`、`core:storage`、`core:style`、`core:ui` |
+| `feature:capture` | `core:camera`、`core:render`、`core:storage`、`core:style`、`core:model`、`core:ui`、`core:gallery` |
+| `feature:gallery` | `core:render`、`core:storage`、`core:style`、`core:model`、`core:ui`、`core:gallery` |
+| `feature:settings` | `core:storage`、`core:style`、`core:model`、`core:ui` |
+| `feature:capabilities` | `core:camera`、`core:model`、`core:ui` |
+| `core:render` / `core:storage` | `core:model`、`core:style`、`core:gallery` |
+| `core:camera` / `core:style` / `core:gallery` | `core:model` |
+| `core:ui` | `core:model`（通过 `api` 公开 Compose 组件使用的模型类型） |
+| `core:model` | 无业务项目依赖 |
+
+**落地形态**：12 个 Gradle 模块（1 个 app、7 个 core、4 个 feature）。`AppGraph` 只在 `app` 创建进程级单例；feature 的 ViewModel 在 `app` 导航中装配。模块测试随源码归属，`tools/typecheck.py` 与 `tools/jvm_tests.sh` 动态扫描 `app`、`core/*`、`feature/*`，新增模块无需再改脚本。
 
 ## 4. 双摄拍照管线
 
@@ -75,7 +91,7 @@ feature/gallery/           相册、再编辑、导出
       v                                              v
 ┌─────────────┐                              ┌────────────────┐
 │ Sequential  │─────────────────────────────>│   Compositor   │
-│ (翻转引导)   │                              │ GL：满幅 + PiP  │
+│ (翻转引导)   │                              │ CPU：满幅 + PiP │
 └─────────────┘                              └───────┬────────┘
                                                      │
                                              ┌───────v────────┐
@@ -105,13 +121,14 @@ feature/gallery/           相册、再编辑、导出
 
 ```kotlin
 data class StyleParams(
-    val presetId: String,      // 内置风格 id 或 "custom"
-    val tone: Float,           // -1..1 色调
-    val warmth: Float,         // -1..1 色温/颜色
-    val intensity: Float,      // 0..1 强度
-    val texture: Texture?,     // SOFT_SKIN / GLOW / FILM
-    val grain: Float,          // 0..1
-    val lutId: String?,        // 可选 .cube
+    val presetId: String = StylePresets.NATURAL_ID,
+    val intensity: Float = 0.85f,   // 0..1
+    val tone: Float = 0f,           // -1..1
+    val warmth: Float = 0f,         // -1..1
+    val grain: Float = 0f,          // 0..1
+    val texture: TextureChoice = TextureChoice.FOLLOW_PRESET,
+    val lutId: String? = null,      // 可选 .cube
+    val lutStrength: Float = 1f,    // 0..1
 )
 ```
 
@@ -138,9 +155,9 @@ data class StyleParams(
 
 ## 8. 线程与生命周期
 
-- 相机操作走 CameraX executor；GL 自带 EGL 线程；编码在并发度 1 的受控池（避免大图 OOM）。
-- `CameraSession` 持有 `ProcessCameraProvider`（`@ActivityRetainedScoped`），**不放进 ViewModel**；ViewModel 只持设置与风格 id。
-- `unbindAll()` 是进程级操作，全局唯一 owner。
+- 相机操作走 CameraX executor；CPU 像素运算走 `Dispatchers.Default`；编码在并发度 1 的受控池（避免大图 OOM）。
+- `AppGraph` 持有进程级 `CameraSession`，后者独占 `ProcessCameraProvider`，**不放进 ViewModel**；feature ViewModel 只编排会话、设置与页面状态。
+- `unbindAll()` 是进程级操作，全局唯一 owner 是 `CameraSession` / `CameraController`。
 - 页面切换必须显式 `unbind()`；相机资源在离开页面时释放。
 
 ## 9. 错误处理
@@ -152,10 +169,10 @@ data class StyleParams(
 
 ## 10. 构建与验证
 
-- 构建：用户在本地 Android Studio（AGP 9.5.x / Gradle 9.6+ / JDK 17 / Kotlin 2.2.10+ / Compose BOM 2026.11.01 / CameraX 1.7.0 / compileSdk 37 / minSdk 33）。见 [QUICK_START.md](QUICK_START.md)。
-- 可选：`.github/workflows/android.yml` 在远端出 APK。
-- 验证分层：单元测试（风格参数编解码、布局几何、降级状态机）→ 真机手动验收（能力探针输出 + 拍摄样张）→ 仪器测试（仅在有设备时）。
-- 本机无法编译，因此每次交付必须显式列出「用户侧验证步骤」。
+- 构建：JDK 17、AGP 9.5.3、Gradle 9.9.3、Kotlin 2.4.21、Compose BOM 2026.11.01、CameraX 1.7.0、compileSdk 37.1 / minSdk 33 / targetSdk 36。见 [QUICK_START.md](QUICK_START.md)。
+- 根任务门控：`JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest lintDebug assembleDebug`；离线补充检查为 `python3 tools/typecheck.py` 与 `bash tools/jvm_tests.sh`。
+- 可选 CI 模板：`docs/ci/android.yml`，启用后使用同样的三个根任务并上传 APK、测试与 lint 报告。
+- 验证分层：Gradle 单元测试与 lint → 离线类型检查 / 纯 JVM 测试 → 真机手动验收（能力探针输出 + 拍摄样张）→ 仪器测试（仅在有设备时）。当前环境与结果见 [VERIFICATION.md](VERIFICATION.md)。
 
 ## 11. 路线图
 

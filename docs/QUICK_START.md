@@ -1,7 +1,7 @@
 # 快速开始
 
 > 目标：让任何一个开发者（或未来的 Agent）在 30 分钟内把项目跑起来。
-> 开发者环境是手机 proot（aarch64），**不能编译本项目**；构建在本地电脑的 Android Studio 完成。
+> 当前验证环境是 x86_64 Ubuntu 26.04 + JDK 17 + Android SDK，可直接执行 Gradle 根任务；Android Studio 与真机不是编译 Debug APK 的前提。
 
 ---
 
@@ -10,12 +10,12 @@
 | 组件 | 版本 | 说明 |
 |---|---|---|
 | Android Studio | Narwhal 及以上 | 需支持 AGP 9.x |
-| JDK | 17 | Android Studio 自带，注意不要混用 21 以下的旧 JDK |
-| Android SDK Platform | API 37 | `compileSdk = 37` |
+| JDK | 17 | 本机路径 `/usr/lib/jvm/java-17-openjdk-amd64` |
+| Android SDK Platform | API 37.1 | `compileSdk = 37.1` |
 | Build Tools | 36.0.0 | AGP 9.5 的默认版本，Sync 时自动下载 |
 | 设备 | Android 13+（API 33） | 双摄需要设备本身支持并发相机 |
 
-本项目固定：AGP 9.5.3、Gradle 9.9.3（wrapper 已带）、Compose BOM 2026.11.01、CameraX 1.7.0、minSdk 33 / compileSdk 37。
+本项目固定：AGP 9.5.3、Gradle 9.9.3（wrapper 已带）、Compose BOM 2026.11.01、CameraX 1.7.0、minSdk 33 / targetSdk 36 / compileSdk 37.1。
 
 > AGP 9 起 Kotlin 编译已内建：**不要**再应用 `org.jetbrains.kotlin.android`，否则 Sync 会直接失败（报 `The 'org.jetbrains.kotlin.android' plugin is no longer required for Kotlin support since AGP 9.0`）。Compose 编译器仍是独立插件 `org.jetbrains.kotlin.plugin.compose`，它会把 Kotlin Gradle 插件对齐到 2.4.21。
 
@@ -25,7 +25,7 @@
 git clone https://github.com/PlutoKeating/Project.UltraCam.git
 cd Project.UltraCam
 # 用 Android Studio 打开，等待 Gradle Sync 完成（会自动下载 AGP、CameraX、Compose）
-./gradlew :app:assembleDebug
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew assembleDebug
 ```
 
 不打开 Android Studio 也能构建，但需要本机已装 JDK 17 与 Android SDK（`ANDROID_HOME` 指向 SDK 根目录）。
@@ -59,6 +59,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 |---|---|---|
 | Sync 报 `org.jetbrains.kotlin.android plugin is no longer required` | AGP 9 内建 Kotlin，项目里多应用了 kotlin-android | 删掉该插件；本项目已处理，确认没有本地改动加回来 |
 | Sync 报 `Minimum supported Gradle version` | 用了过旧的 Gradle | 用仓库自带 wrapper（9.9.3），不要用系统 Gradle |
+| 依赖检查要求 compileSdk 37.1 | 本机只装了 android-37.0 | 安装 Android SDK Platform 37.1；所有模块使用相同 compileSdk |
 | 编译报 `Unresolved reference: ConcurrentCamera` | CameraX 版本被降级 | 确认 `camera-*` 全为 1.7.0 |
 | 首次打开黑屏 | 相机被其他 App 占用 | 关闭其他相机应用后重进 |
 | 双摄入口不见了 | 本机不支持并发 | 查看「设备能力」页，属于预期降级 |
@@ -80,15 +81,21 @@ adb shell dumpsys media.camera | head -100
 adb uninstall com.ultracam.app && adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## 7. 不装 Android Studio 也能做的自检
+## 7. 完整门控与离线自检
 
 ```bash
-python3 tools/typecheck.py     # 全量类型检查（自动下依赖，不产出 APK）
-bash tools/jvm_tests.sh        # 55 项纯 JVM 单元测试
+# 完整 Gradle 门控：全部模块测试 + lint + Debug APK
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest lintDebug assembleDebug
+
+# 不装 Android Studio 也能做的补充自检
+python3 tools/typecheck.py
+bash tools/jvm_tests.sh
 ```
+
+`typecheck.py` 动态扫描 `app`、`core/*`、`feature/*` 并生成 `core:ui` R / app BuildConfig 桩；`jvm_tests.sh` 动态扫描全部模块的纯 JVM 源文件与测试。
 
 详见 [VERIFICATION.md](VERIFICATION.md)。
 
 ## 8. 可选：云端构建
 
-`docs/ci/android.yml` 是可直接使用的 GitHub Actions 构建脚本（在干净环境里构建并上传 `ultracam-debug` artifact）。当前 gh token 缺 `workflow` scope，所以它放在 `docs/ci/` 而不是直接生效。启用方式写在文件头部：网页端粘贴到 `.github/workflows/android.yml`，或本地 `gh auth refresh -s workflow` 后复制过去。
+`docs/ci/android.yml` 是 GitHub Actions 构建模板，在 JDK 17 下运行根任务 `testDebugUnitTest`、`lintDebug`、`assembleDebug`，并上传 APK、全部模块测试报告与 lint 报告。启用方式写在文件头部：网页端粘贴到 `.github/workflows/android.yml`，或本地 `gh auth refresh -s workflow` 后复制过去。

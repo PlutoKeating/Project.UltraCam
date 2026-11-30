@@ -21,7 +21,7 @@
 它不是 Apple 产品的移植，也不包含 Apple 的任何私有参数或 LUT。
 
 > [!NOTE]
-> M1–M7 的功能已全部实现并通过静态校验与 55 项单元测试；本仓库不含真机样张，第一张双摄成片需要你在自己手机上按下快门。构建与自检命令见 [QUICK_START](docs/QUICK_START.md)，验证记录见 [VERIFICATION](docs/VERIFICATION.md)。
+> M1–M7 的功能已全部实现；多模块 Gradle 测试（55 项）、lint（0 error）与 Debug APK 构建通过。本仓库不含真机样张，第一张双摄成片需要你在自己手机上按下快门。构建与自检命令见 [QUICK_START](docs/QUICK_START.md)，验证记录见 [VERIFICATION](docs/VERIFICATION.md)。
 
 ## 为什么又造一个相机 App
 
@@ -80,6 +80,25 @@ UltraCam 补的就是这块空白：把**照片级**的前后同框做成可复�
 
 <sub>五个职责边界清晰的阶段，加一条明确的降级阶梯。</sub>
 
+代码按 Gradle 模块拆分，包名保持 `com.ultracam.app.*`：
+
+```text
+app/                   Application、权限入口、导航、AppGraph 组装
+core/model/            跨模块 DTO、几何、风格参数与设置快照
+core/style/            曲线、LUT、风格合成与像素渲染
+core/gallery/          sidecar 数据与编解码
+core/camera/           能力探测、会话编排、拍照/录制、RAW/手动控制
+core/render/           CPU 合成、ImagePipeline、JPEG、预览近似、水印
+core/storage/          设置、原图、MediaStore、LUT 文件、HEIF 导出
+core/ui/               共享资源 R、Quetzalcoatl 主题与 Compose 组件
+feature/capture/       取景、快门、风格条、版式、录制与 RAW
+feature/gallery/       相册、详情、再编辑、分享与删除
+feature/settings/      设置开关与 .cube 导入
+feature/capabilities/  设备能力报告
+```
+
+依赖方向是 `feature/* → core/*`。`app` 依赖全部 feature，以及组装直接使用的 `core:camera`、`core:render`、`core:storage`、`core:style`、`core:ui`；完整边界见 [ARCHITECTURE](docs/ARCHITECTURE.md)。
+
 ## 设计语言
 
 界面遵循 **Quetzalcoatl design system**：纯黑画布、几乎看不见的冰蓝与琥珀光、1px 发丝线分组、白色是唯一的实心。颜色只承载两种含义——冰蓝是「自动、已验证、已完成」，琥珀是「需要人」。
@@ -104,12 +123,12 @@ UltraCam 补的就是这块空白：把**照片级**的前后同框做成可复�
 
 ## 安装
 
-目前没有发布 Release，请从源码构建（需要 JDK 17 与 Android Studio）：
+目前没有发布 Release，请从源码构建（需要 JDK 17 与 Android SDK；Android Studio 可选）：
 
 ```bash
 git clone https://github.com/PlutoKeating/Project.UltraCam.git
 cd Project.UltraCam
-./gradlew :app:assembleDebug
+./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -125,7 +144,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | 相机 | CameraX 1.7（并发相机、合成模式、Camera2Interop） |
 | 渲染 | 自建像素管线（Kotlin，含 3D LUT 四面体插值）· RenderEffect 色彩矩阵取景近似 |
 | 存储 | MediaStore + `IS_PENDING`，成片写 `Pictures/UltraCam`，RAW 写 `DCIM/UltraCam` |
-| 依赖 / 构建 | 显式依赖图 `AppGraph` · AGP 9.5.3 · Gradle 9.9.3 · Kotlin 2.4.21 · minSdk 33 / compileSdk 37 |
+| 依赖 / 构建 | 12 个 Gradle 模块 + 显式依赖图 `AppGraph` · AGP 9.5.3 · Gradle 9.9.3 · Kotlin 2.4.21 · minSdk 33 / compileSdk 37.1 |
 
 ## 路线图
 
@@ -195,6 +214,8 @@ AOSP 相机逻辑、CameraX 等依赖均为 Apache-2.0，与 AGPL-3.0 兼容。�
 **Project.UltraCam** is a native Android camera app (Kotlin, Jetpack Compose, CameraX 1.7) that captures the front and rear cameras simultaneously and composites them into a single picture-in-picture photo, then applies an iPhone-style photographic-look pipeline (tone curve, 3D LUT, skin-softening, glow, film grain).
 
 The iPhone's Dual Capture is video-only, and OEM "dual view" modes are private to their own camera apps. UltraCam builds the missing piece in the open: photo-grade front+back compositing, with a truthful capability probe and a sequential-capture fallback for devices that lack concurrent streaming.
+
+The repository contains 12 Gradle modules: one `app` assembly module, seven `core/*` modules, and four `feature/*` modules. Features depend on core modules; the app owns navigation and the explicit `AppGraph`.
 
 Licensed under AGPL-3.0. Not affiliated with Apple; no Apple assets or parameters are used.
 

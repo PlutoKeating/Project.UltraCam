@@ -16,8 +16,8 @@ import com.ultracam.app.core.storage.MediaStoreGallery
 import com.ultracam.app.core.style.StyleRepository
 
 /**
- * 显式依赖图。单模块应用只有十来个单例，手写比引入注解处理器更透明：
- * 构建脚本里少一个 KSP 环节，出问题也更容易定位。
+ * 多模块应用的组装层：只创建进程级单例，并把它们注入各 feature 的 ViewModel。
+ * 手写依赖图不引入注解处理器，模块边界与对象生命周期都保持显式。
  */
 class AppGraph(context: Context) {
 

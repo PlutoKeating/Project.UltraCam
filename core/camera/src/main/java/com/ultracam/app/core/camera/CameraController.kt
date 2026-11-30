@@ -1,7 +1,9 @@
 package com.ultracam.app.core.camera
 
+import android.Manifest
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Size
@@ -408,8 +410,14 @@ class CameraController(
         val pending = CompletableDeferred<Uri>()
         recordingResult = pending
         val prepared = video.output.prepareRecording(context, options)
-        val withAudio = if (hasAudioPermission()) prepared.withAudioEnabled() else prepared
-        recording = withAudio.start(mainExecutor) { event ->
+        var pendingRecording = prepared
+        if (
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingRecording = prepared.withAudioEnabled()
+        }
+        recording = pendingRecording.start(mainExecutor) { event ->
             when (event) {
                 is VideoRecordEvent.Finalize -> {
                     val uri = event.outputResults.outputUri
@@ -557,10 +565,6 @@ class CameraController(
             ),
         )
         .build()
-
-    private fun hasAudioPermission(): Boolean =
-        ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
 
     private fun timestamp(): String =
         SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())

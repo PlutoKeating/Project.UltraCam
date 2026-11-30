@@ -262,18 +262,14 @@ def main() -> int:
     root = root_dir
     sources = []
     source_roots = [
-        os.path.join(root, "app/src/main/java"),
-        os.path.join(root, "core/model/src/main/java"),
-        os.path.join(root, "core/style/src/main/java"),
-        os.path.join(root, "core/gallery/src/main/java"),
-        os.path.join(root, "core/camera/src/main/java"),
-        os.path.join(root, "core/render/src/main/java"),
-        os.path.join(root, "core/storage/src/main/java"),
-        os.path.join(root, "core/ui/src/main/java"),
-        os.path.join(root, "feature/capture/src/main/java"),
-        os.path.join(root, "feature/gallery/src/main/java"),
-        os.path.join(root, "feature/settings/src/main/java"),
-        os.path.join(root, "feature/capabilities/src/main/java"),
+        path
+        for pattern in (
+            "app/src/main/java",
+            "core/*/src/main/java",
+            "feature/*/src/main/java",
+        )
+        for path in sorted(glob.glob(os.path.join(root_dir, pattern)))
+        if os.path.isdir(path)
     ]
     for source_root in source_roots:
         for base, _, files in os.walk(source_root):

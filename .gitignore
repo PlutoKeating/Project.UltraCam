@@ -22,6 +22,10 @@ captures/
 # Kotlin
 .kotlin/
 
+# Python
+__pycache__/
+*.pyc
+
 # Secrets / local
 .env
 keystore.properties

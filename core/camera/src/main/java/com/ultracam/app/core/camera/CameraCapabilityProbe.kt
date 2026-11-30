@@ -7,7 +7,9 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.params.StreamConfigurationMap
 import android.os.Build
+import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -32,6 +34,7 @@ interface CameraCapabilityProbe {
  * 并发前后摄是设备可选能力：只有 [ProcessCameraProvider.availableConcurrentCameraInfos]
  * 里真的存在「后置 + 前置」的组合，才认为本机支持同拍。
  */
+@OptIn(ExperimentalCamera2Interop::class)
 class CameraXCapabilityProbe(
     private val context: Context,
     private val session: CameraSession,

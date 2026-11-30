@@ -1,7 +1,26 @@
-# 模块接口契约（v2，与实现同步）
+# 模块接口契约（v3，与多模块实现同步）
 
 > 约束：这是**模块之间的公开契约**。实现变更不得悄悄改变这里的签名与语义；破坏性变更必须同时改本文件。
 > 除界面层外，所有阻塞操作都必须在给定的调度器上执行，不允许在主线程做像素运算或磁盘 IO。
+
+## Gradle 模块与归属
+
+| Gradle 模块 | Kotlin 包 / namespace | 公开边界 |
+|---|---|---|
+| `:app` | `com.ultracam.app` | `UltraCamApplication`、`MainActivity`、导航与 `AppGraph` 组装 |
+| `:core:model` | `com.ultracam.app.core.model` | 跨模块 DTO、几何、风格参数、相机模型、设置快照 |
+| `:core:style` | `com.ultracam.app.core.style` | 曲线/LUT/合成/渲染与 `StyleRepository` |
+| `:core:gallery` | `com.ultracam.app.core.gallery` | `CaptureSidecar` 与 `SidecarCodec` |
+| `:core:camera` | `com.ultracam.app.core.camera` | 能力探测、相机控制、RAW 与手动参数 |
+| `:core:render` | `com.ultracam.app.core.render` | CPU 像素管线、JPEG、预览近似与水印 |
+| `:core:storage` | `com.ultracam.app.core.storage` | 设置、原图、MediaStore、LUT 文件与 HEIF |
+| `:core:ui` | `com.ultracam.app.core.ui`（R）/ `com.ultracam.app.ui.*`（组件） | 共享资源、主题、设计令牌与 Compose 组件 |
+| `:feature:capture` | `com.ultracam.app.feature.capture` | 取景、拍摄、风格条、版式与录制 |
+| `:feature:gallery` | `com.ultracam.app.feature.gallery` | 相册、详情、再编辑、分享与删除 |
+| `:feature:settings` | `com.ultracam.app.feature.settings` | 设置开关与 `.cube` 导入 |
+| `:feature:capabilities` | `com.ultracam.app.feature.capabilities` | 设备能力报告 |
+
+依赖方向与直接项目依赖见 [ARCHITECTURE.md §3](ARCHITECTURE.md#3-分层与模块)。feature 不依赖 `app`，`core/*` 不依赖 feature。
 
 ---
 
@@ -45,6 +64,30 @@ object CompositeGeometry {
 
 **语义**：画布永远等于主图尺寸；副图被安排进画幅内部；`uv` 采用 cover 裁切，不拉伸。
 
+```kotlin
+data class StyleParams(presetId, intensity, tone, warmth, grain, texture, lutId, lutStrength) {
+    fun sanitized(): StyleParams
+    val preset: StylePreset
+    val effectiveTexture: TextureMode
+    val effectiveGrain: Float; val effectiveWarmth: Float
+    companion object { val NEUTRAL }
+}
+enum class TextureMode { NONE, SOFT_SKIN, GLOW, FILM }
+enum class TextureChoice { FOLLOW_PRESET, NONE, SOFT_SKIN, GLOW, FILM }
+data class StylePreset(id, nameZh, nameEn, tagZh, tagEn, /* 固定观感参数 */)
+object StylePresets { val ALL: List<StylePreset>; fun byId(id: String): StylePreset; fun isBuiltIn(id: String): Boolean }
+
+data class SettingsSnapshot(
+    dualCaptureEnabled: Boolean = true, mirrorFront: Boolean = true,
+    gridEnabled: Boolean = false, watermarkEnabled: Boolean = false,
+    watermarkText: String = "UltraCam", exportHeif: Boolean = false,
+    ultraHdrPreferred: Boolean = false, keepOriginals: Boolean = true,
+    flashMode: String = "OFF",
+)
+```
+
+相机 DTO 同样归属 `core:model`：`CameraCapabilities`、`CameraSummary`、`ConcurrentPair`、`Negotiation`、`CaptureMode`、`CaptureHint`、`LensRole`、`DegradeReason`、`Shot`、`RawCapturePair`。这样 `core:render` 无需反向依赖 `core:camera`。
+
 ---
 
 ## core/camera
@@ -52,18 +95,6 @@ object CompositeGeometry {
 ```kotlin
 interface CameraCapabilityProbe { suspend fun probe(): CameraCapabilities }   // 幂等、结果缓存
 
-data class CameraCapabilities(
-    val hasBack: Boolean, val hasFront: Boolean,
-    val concurrentPair: ConcurrentPair?,
-    val supportsRealtimeEffect: Boolean,
-    val supportsUltraHdr: Boolean, val supportsRaw: Boolean, val supportsHeif: Boolean,
-    val cameras: List<CameraSummary>, val probeError: String? = null,
-)
-data class ConcurrentPair(backId, frontId, backMaxJpeg: ImageSize, frontMaxJpeg: ImageSize)
-
-enum class CaptureMode { CONCURRENT, SEQUENTIAL, SINGLE_BACK }
-enum class CaptureHint { DUAL_READY, SEQUENTIAL, SINGLE_ONLY, NO_CAMERA }
-enum class LensRole { BACK, FRONT }
 enum class FlashSetting { AUTO, ON, OFF }
 enum class PreviewSlot { MAIN, PIP, COMPOSITE }
 
@@ -87,6 +118,7 @@ class CameraController(context: Context, session: CameraSession) {
     suspend fun startRecording(); suspend fun stopRecording(): Uri
     suspend fun updateComposition(layout: CompositeLayout)
     suspend fun release()
+    fun manualRanges(): ManualRanges?; suspend fun applyManual(settings: ManualSettings)
     fun setTorch(on: Boolean); fun setZoom(ratio: Float); fun focus(x: Float, y: Float)
 }
 ```
@@ -97,10 +129,11 @@ class CameraController(context: Context, session: CameraSession) {
 - 并发绑定失败抛 `CaptureFailure(recoverable = true)`，调用方必须走降级，**不允许静默降级**。
 - `captureBoth` 两路 `takePicture` 并行发起，单路超时 15 秒。
 - `openVideo` 走 CameraX 合成模式：两个 `SingleCameraConfig` 共享同一个 `Preview` + `VideoCapture`，`CompositionSettings` 控制位置/缩放/圆角/描边。
+- `startRecording` 只在显式检查 `RECORD_AUDIO == PERMISSION_GRANTED` 后启用音轨；拒绝麦克风权限仍可录制无声视频。
+- Camera2Interop 调用点使用 `androidx.annotation.OptIn(ExperimentalCamera2Interop::class)`；`core:camera` 清单声明 `RECORD_AUDIO`，与 app 清单合并后不改变最终权限集合。
 
 ```kotlin
 class SessionWatchdog { fun watch(camera: Camera, onDegrade: (DegradeReason) -> Unit); fun stop() }
-enum class DegradeReason { CAMERA_DEVICE_ERROR, PROVIDER_RESTART, FRAME_STALL, BIND_FAILED }
 
 class RawCapturer { suspend fun captureDng(): ByteArray }   // Camera2Interop 抓 TotalCaptureResult → DngCreator
 
@@ -117,18 +150,7 @@ class ManualController(context) {
 
 ## core/style —— 风格模型与像素运算（无 Android 依赖）
 
-```kotlin
-data class StyleParams(presetId, intensity, tone, warmth, grain, texture, lutId, lutStrength) {
-    fun sanitized(): StyleParams
-    val preset: StylePreset
-    val effectiveTexture: TextureMode
-    val effectiveGrain: Float; val effectiveWarmth: Float
-    companion object { val NEUTRAL }
-}
-enum class TextureMode { NONE, SOFT_SKIN, GLOW, FILM }
-enum class TextureChoice { FOLLOW_PRESET, NONE, SOFT_SKIN, GLOW, FILM }
-object StylePresets { val ALL: List<StylePreset>; fun byId(id: String): StylePreset; fun isBuiltIn(id: String): Boolean }
-```
+风格参数 DTO 与内置预设定义在 `core:model`；本模块消费它们完成纯 JVM 运算。
 
 ```kotlin
 class StyleLook(presetId, curve: FloatArray(256), matrix: FloatArray(9),
@@ -143,7 +165,7 @@ object CubeParser    { fun parse(text: String, id: String? = null): CubeLut }  /
 object StyleRasterizer { fun apply(source: IntArray, width: Int, height: Int, look: StyleLook): IntArray }
 ```
 
-**渲染顺序**（GPU 与 CPU 一致，唯一的实现就是这一份）：分离色调 → 颜色矩阵 → 曲线 → 3D LUT → 质感 → 暗角 → 颗粒 → 按强度与原片混合。
+**渲染顺序**（唯一 CPU 实现）：分离色调 → 颜色矩阵 → 曲线 → 3D LUT → 质感 → 暗角 → 颗粒 → 按强度与原片混合。取景预览只使用同一风格折算出的色彩矩阵近似。
 
 ```kotlin
 interface StyleRepository {
@@ -190,6 +212,8 @@ object WatermarkPainter { fun paint(bitmap: Bitmap, text: String) }
 
 ## core/gallery & core/storage
 
+`CaptureSidecar` / `SidecarCodec` 属于 `core:gallery`；设置、原图、MediaStore、风格资产文件与 HEIF 导出属于 `core:storage`。
+
 ```kotlin
 data class CaptureSidecar(version, capturedAtMillis, style, layout, width, height, hasSecondary, lensLabel)
 object SidecarCodec { fun encode(sidecar): String; fun decode(text): CaptureSidecar }   // 版本不符/坏 JSON 抛 SidecarFormatException
@@ -212,7 +236,7 @@ class MediaStoreGallery(context) {
 
 class AppSettings(context) { val snapshot: StateFlow<SettingsSnapshot>; fun update(transform) }
 class FileStyleRepository(context) : StyleRepository
-object StyleStripEntries {                                   // 风格条 = 10 款内置 + 导入的 .cube
+object StyleStripEntries {                                   // core:style；10 款内置 + 导入的 .cube
     fun build(repository: StyleRepository): List<StylePreset>
     fun paramsFor(entryId: String, current: StyleParams): StyleParams
     fun entryIdOf(params: StyleParams): String
@@ -224,6 +248,26 @@ class HeifExporter(context) { suspend fun export(bitmap: Bitmap): Uri }   // HEV
 
 ---
 
+## core/ui
+
+```kotlin
+object R                         // namespace = com.ultracam.app.core.ui
+object Qz                        // 颜色、间距、字体、圆角令牌
+@Composable fun UltraCamTheme(content: @Composable () -> Unit)
+@Composable fun PermissionScreen(permanentlyDenied, onRequest, onOpenSettings)
+@Composable fun ScreenHeader(...); @Composable fun StyleStrip(...)
+```
+
+`app_name` 是不可翻译资源。共享 UI 通过 `api(project(":core:model"))` 公开组件签名中的模型类型；feature 只消费主题与组件，不反向依赖 `app`。
+
+---
+
+## app
+
+`AppGraph` 创建 `AppSettings`、`CameraSession`、`CameraXCapabilityProbe`、`FileStyleRepository`、`CaptureStorage`、`MediaStoreGallery`、`ImagePipeline`、`HeifExporter`、`CameraController`、`SessionWatchdog`、`RawCapturer`。导航留在 `app`，负责把这些进程级对象装配进 feature ViewModel。
+
+---
+
 ## feature/*
 
 | 模块 | 职责 | 关键状态 |
@@ -231,6 +275,6 @@ class HeifExporter(context) { suspend fun export(bitmap: Bitmap): Uri }   // HEV
 | `feature/capture` | 取景、快门、版式、风格条、翻转引导、录制、RAW | `CaptureUiState`（不可变快照）+ `SequentialStage` |
 | `feature/gallery` | 相册栅格、详情、再编辑、分享、删除 | `GalleryUiState` / `DetailUiState` |
 | `feature/capabilities` | 设备能力报告 | `CapabilityUiState` |
-| `feature/settings` | 设置开关 | `SettingsSnapshot` |
+| `feature/settings` | 设置开关与 `.cube` 导入 | `SettingsSnapshot` / `LutUiState` |
 
-界面层不得直接 import CameraX 类型，只能通过 `CameraPreviewHost`（返回 `PreviewView`）与 `CameraController` 交互。
+界面 Composable 不直接调用 `CameraController`；`feature:capture` 的 `PreviewHost` 实现 `CameraPreviewHost` 并持有 `PreviewView`，ViewModel 通过 `CameraPreviewHost` 与 `CameraController` 交互。

@@ -1,32 +1,35 @@
 # 验证记录
 
-> 记录时间：2026-11-29。对应提交见文末。所有命令都可复现。
+> 记录时间：2026-11-30。对应 Task 8 多模块收口提交；所有命令都可复现。
 
 ## 1. 环境与方法
 
-本机是 Android 手机上的 proot Ubuntu 24.04（aarch64），**没有 Android SDK、没有 Android Studio、没有连接设备**。
-因此验证分三层，能做的全做，做不到的写清楚为什么。
+本机环境：Ubuntu 26.04 LTS / x86_64，OpenJDK 17.0.21.1（`/usr/lib/jvm/java-17-openjdk-amd64`），Android SDK Platform 37.1，Build Tools 36.0.0。`adb devices -l` 没有已连接设备，因此本次执行构建、静态检查与 JVM 测试，不执行真机安装和拍摄验收。
 
 | 层 | 手段 | 覆盖内容 |
 |---|---|---|
-| A 构建配置 | Gradle 9.9.3 + AGP 9.5.3 真实执行 `projects` / `dependencies` | 构建脚本语法、插件组合、版本目录、全部依赖解析 |
-| B 类型检查 | kotlinc 2.4.21 + Compose 编译器插件 + 真实依赖类库 + Android API 37 类库 | 全部 49 个源文件的类型正确性、API 签名、资源引用 |
-| C 单元测试 | JUnit 4 + 纯 JVM 源文件 | 几何、曲线、矩阵、LUT、合成、sidecar、降级裁决 |
+| A Gradle 门控 | Gradle 9.9.3 + AGP 9.5.3 根任务 `testDebugUnitTest lintDebug assembleDebug` | 全部 12 个模块的 Debug 单测、lint、编译与 APK 打包 |
+| B 离线类型检查 | kotlinc 2.4.21 + Compose 编译器插件 + 真实依赖类库 + Android API 37 类库 | `app`、`core/*`、`feature/*` 主源码、API 签名、`core:ui` R 与 app BuildConfig 桩 |
+| C 纯 JVM 测试 | JUnit 4 + 动态发现的纯 JVM 源文件和测试 | 几何、曲线、矩阵、LUT、合成、sidecar、降级裁决 |
+| D 真机验收 | 安装 APK 后按第 5 节执行 | 相机 HAL、双摄、录制、RAW/HDR/HEIF、取景与性能 |
 
 ## 2. 结果
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 工程可配置 | `gradle projects` | 通过，输出 `Project 'Project.UltraCam'` + `:app` |
-| 依赖可解析 | `gradle :app:dependencies --configuration debugCompileClasspath` | 通过，`FAILED` 计数 0 |
-| 全量类型检查 | `python3 tools/typecheck.py` | **0 error**，编译 49 个源文件 |
-| 单元测试 | `bash tools/jvm_tests.sh` | **55 项全通过** |
-| 资源引用 | 由 `tools/gen_rstub.py` 从 `res/` 生成 R 桩后编译 | 通过；代码引用不存在的资源会直接编译失败 |
-| 清单与 XML | `aapt` 不在本机，改用 `xml.etree` 全量解析 | 全部 `res/**/*.xml` 与 `AndroidManifest.xml` 格式合法 |
+| 根单元测试 | `./gradlew testDebugUnitTest` | **55 项全通过**，0 failure / 0 error / 0 skipped |
+| 全模块 lint | `./gradlew lintDebug` | **0 error**；12 warnings、1 hint |
+| Debug APK | `./gradlew assembleDebug` | **通过**，`app/build/outputs/apk/debug/app-debug.apk`（约 61 MB） |
+| 离线类型检查 | `python3 tools/typecheck.py` | **0 error**，编译 53 个 Kotlin 文件（51 个主源码 + R/BuildConfig 桩） |
+| 纯 JVM 测试 | `bash tools/jvm_tests.sh` | **55 项全通过**；17 个纯 JVM 源文件、8 个测试文件 |
+| 资源引用 | `tools/gen_rstub.py` 从 `core/ui/src/main/res` 生成 R 桩 | 100 个资源条目；不存在的资源引用会直接编译失败 |
+| APK 标识 | `aapt dump badging` | package `com.ultracam.app`，versionName `1.0.0`，minSdk 33 / targetSdk 36；权限仅 `CAMERA`、`RECORD_AUDIO` |
 
-依赖解析到的关键版本（与 `gradle/libs.versions.toml` 一致）：CameraX 1.7.0（core / camera2 / lifecycle / view / video / effects）、Compose BOM 2026.11.01 → compose-ui 1.13.0、Material3 1.5.0、activity-compose 1.13.0、navigation-compose 2.10.2、lifecycle 2.11.1、coroutines 1.11.0、exifinterface 1.4.2。
+完整 Gradle 命令输出 `BUILD SUCCESSFUL`。依赖解析到的关键版本与 `gradle/libs.versions.toml` 一致：CameraX 1.7.0、Compose BOM 2026.11.01、Kotlin 2.4.21、coroutines 1.11.0、exifinterface 1.4.2。所有模块的 `compileSdk` DSL 均为 API 37 minor 1。
 
-代码规模：49 个源文件 / 7588 行 Kotlin；8 个测试文件 / 788 行；100 个资源（88 条字符串、5 个字体、2 个 mipmap、1 个 drawable、2 个 xml、1 个 style、1 个 color）。
+代码规模：51 个主源文件 / 7606 行 Kotlin；8 个测试文件 / 792 行；`core:ui` 有 14 个资源文件，对应 100 个 R 资源条目（88 条字符串、5 个字体、2 个 mipmap、1 个 drawable、2 个 xml、1 个 style、1 个 color）。
+
+离线类型检查解析到 187 个依赖，仍有 10 个既有传递依赖包未取到；Kotlin 编译退出码为 0，实际 Gradle 编译、测试与打包均通过。JVM 工具链会输出 JDK 对 `System.load` / `Unsafe.invokeCleaner` 的警告，不影响测试结果。
 
 ### 2.1 风格渲染的视觉证据
 
@@ -36,29 +39,21 @@
 ![十款风格在同一画面上的渲染结果](assets/verification/styles.jpg)
 
 结论：十款风格两两可区分——暖负片整体偏暖、冷负片偏青、高调整体提亮、低调压暗四角、褪色抬黑位、
-石墨去色、天际线暗部青亮部橙、柔肤磨平纹理、光晕在亮部散开。这张图只能证明「运算与区分度」，
-真实照片上的观感仍需你在手机上确认。
+石墨去色、天际线暗部青亮部橙、柔肤磨平纹理、光晕在亮部散开。真实照片上的观感仍需在手机上确认。
 
-## 3. 验证中抓到的真实问题
+## 3. 本次收口验证
 
-这一层的价值就在这里：有三个问题只有真的跑构建/编译才会暴露。
+1. **动态模块发现**：临时夹具加入新的 `core/dynamic`、`feature/dynamic` 与 `core/ui` 源/测试根。旧脚本的 JVM 检查因目录不存在而失败，类型检查遗漏新 core 源文件；更新后两个脚本都发现新根，JVM 夹具 2 项测试通过，类型检查编译 5 个 Kotlin 文件（3 个夹具源码 + R/BuildConfig 桩）。正式仓库仍为 55 项测试。
+2. **app 依赖边界**：`app` 保留四个 feature 与组装直接使用的 `core:camera`、`core:render`、`core:storage`、`core:style`、`core:ui`；移除已迁移源码对应的重复外部依赖。Gradle 编译和 APK 打包通过。
+3. **lint 机械修复**：录音权限检查改为显式 `ContextCompat.checkSelfPermission(...) == PERMISSION_GRANTED`；Camera2Interop 使用 `androidx.annotation.OptIn`；`app_name` 标记 `translatable="false"`。`core:camera` 清单声明 `RECORD_AUDIO`，与 app 清单合并后最终权限集合不变。
+4. **CI 与文档**：CI 模板使用三个根任务并收集全部模块报告；README、ARCHITECTURE、API、QUICK_START 与本文件同步真实模块树、compileSdk 37.1、根命令和当前环境。
 
-1. **AGP 9.5.3 内置 Kotlin，拒绝 `org.jetbrains.kotlin.android`**
-   `gradle help` 直接失败：`The 'org.jetbrains.kotlin.android' plugin is no longer required for Kotlin support since AGP 9.0`。
-   已移除该插件，改由 AGP 内置 Kotlin 编译；Compose 编译器插件（`org.jetbrains.kotlin.plugin.compose` 2.4.21）按官方规则把 KGP 对齐到 2.4.21。
-   若没这一步，仓库在任何人机器上都会**第一行构建脚本就失败**。
-2. `Camera2CameraInfo.cameraCharacteristics` 在 1.7 不存在 → 改用 `CameraManager.getCameraCharacteristics(id)`。类型检查抓到。
-3. `SingleCameraConfig` 是 `ConcurrentCamera` 的嵌套类，不是 `camera-lifecycle` 的顶层类。类型检查抓到。
+## 4. 本机未验证的部分
 
-另有 5 处纯逻辑缺陷由单元测试抓到并修正：合成器边界像素覆盖率、黑白矩阵断言、LUT 恒等性、明暗枢轴方向、胶片质感通道串扰。
-
-## 4. 本机无法验证的部分（需要你的机器）
-
-| 项 | 为什么做不到 | 在你的机器上怎么补 |
+| 项 | 为什么没执行 | 怎么补 |
 |---|---|---|
-| `assembleDebug` 出 APK | 没有 aarch64 的 Android build-tools（aapt2 只发布 x86_64），也没有平台资源包 | 用 Android Studio 打开仓库 → Run；或 `./gradlew :app:assembleDebug` |
-| 安装与启动 | 无 adb、无设备 | `adb install -r app/build/outputs/apk/debug/app-debug.apk` |
-| 双摄并发真机行为 | 依赖具体 HAL | 见下方验收清单第 3 项 |
+| 安装与启动 | `adb devices -l` 没有设备 | `adb install -r app/build/outputs/apk/debug/app-debug.apk` |
+| 双摄并发真机行为 | 依赖具体 HAL | 见下方验收清单第 2、3、8 项 |
 | Ultra HDR / RAW / HEIF | 依赖设备编码器与相机能力 | 见验收清单第 7 项 |
 | 取景观感、性能、耗电 | 需要真实屏幕与传感器 | 见验收清单第 1、4 项 |
 
@@ -91,7 +86,7 @@
 2. 选「暖负片」→ 取景画面整体偏暖（近似），缩略图与成片是完整效果。
 3. 调强度到 0 → 成片等于原片。
 - 预期：同一风格在缩略图与成片里观感一致。
-- 已知差异：取景只用色彩矩阵近似，缺少颗粒/暗角/质感；这是 §6 的取舍，见 ARCHITECTURE 2.1。
+- 已知差异：取景只用色彩矩阵近似，缺少颗粒/暗角/质感；这是 ARCHITECTURE 2.1 的取舍。
 
 ### 5. 相册与再编辑（M5）
 1. 相册按三列栅格排列，无卡片。
@@ -103,8 +98,8 @@
 ### 6. 录制（M6）
 1. 切到「视频」→ 取景变成合成画面（小窗已在画面里）。
 2. 按快门开始录制，计时器走秒；再按停止。
-3. 相册（系统）里出现 MP4，播放时画中画在右下角。
-- 预期：一条可播放的 MP4，音轨存在（授予了麦克风）。
+3. 系统相册里出现 MP4，播放时画中画在右下角。
+- 预期：一条可播放的 MP4；授予麦克风时音轨存在，拒绝麦克风时仍可录制无声视频。
 - 分屏版式在录制时会退化为小窗，这是 CameraX 合成模式的限制。
 
 ### 7. 进阶（M7）
@@ -122,18 +117,20 @@
 ## 6. 复现命令
 
 ```bash
-# 1. 全量类型检查（无需 Android SDK；首次会下依赖，约 200 MB）
+# 1. 完整 Gradle 门控
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest lintDebug assembleDebug
+
+# 2. 离线类型检查（动态扫描 app、core/*、feature/*）
 python3 tools/typecheck.py
 
-# 2. 单元测试（纯 JVM，秒级）
+# 3. 纯 JVM 单元测试（动态扫描所有模块源文件与测试）
 bash tools/jvm_tests.sh
 
-# 3. 构建配置与依赖解析（需要本机有 Gradle 9.9+，或用 ./gradlew）
-./gradlew projects
-./gradlew :app:dependencies --configuration debugCompileClasspath
+# 4. 安装真机验收
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-两个脚本都依赖 `/tmp/kt` 下的工具链，`tools/typecheck.py` 会在缺依赖时自动下载。它们**不能**打包 APK，只做静态与逻辑校验。
+两个离线脚本使用 `/tmp/kt` 下的工具链；`typecheck.py` 会在缺依赖时自动下载。它们不打包 APK，APK 由 Gradle `assembleDebug` 生成。
 
 ## 7. 已知风险与观测点
 
@@ -144,7 +141,8 @@ bash tools/jvm_tests.sh
 | HEIF 编码器缺失或拒绝 HEVC | 提示「HEIF 导出失败」 | JPEG 已落盘，功能不受影响 |
 | CPU 成片耗时（300 万像素约 1–2 秒） | 快门到「已保存」的间隔 | 期间有「正在合成」遮罩；后续可改多线程分块 |
 | 取景色彩近似与成片有差距 | 对比风格缩略图与成片 | 缩略图是完整渲染，用户拍前就能看到准确结果 |
+| 离线依赖解析有 10 个包缺失 | `python3 tools/typecheck.py` 的 `missing` 列表 | Gradle 真实依赖解析与完整构建作为最终门控 |
 
 ## 8. 对应提交
 
-见 `git log --oneline`。验证结果对应的提交是引入 M1–M7 实现的那一笔，之后若有修改，重跑第 6 节命令即可复现。
+见 `git log --oneline`。本次提交信息：`refactor: 完成多模块迁移并更新开发工具链`。

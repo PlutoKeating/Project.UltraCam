@@ -1,14 +1,12 @@
 # GitHub Actions 构建模板（不是生效的 workflow）
+# 环境：JDK 17、compileSdk 37.1；使用仓库根任务覆盖全部 12 个模块。
 #
 # 生效方式（二选一）：
 #   1. 在 GitHub 网页端把本文件内容粘贴到 .github/workflows/android.yml；
 #   2. 本地授予 workflow 权限后复制：
 #        gh auth refresh -s workflow
 #        mkdir -p .github/workflows && cp docs/ci/android.yml .github/workflows/android.yml
-#        git add .github/workflows/android.yml && git commit -m "ci: 启用 Android 构建" && git push
-#
-# 之所以放在 docs/ci/：当前机器的 gh token 没有 workflow scope，
-# 直接推送 .github/workflows/* 会被 GitHub 拒绝。
+#        git add .github/workflows/android.yml && git commit -m "ci: 启用 Android 构建"
 #
 name: Android CI
 
@@ -38,10 +36,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Lint
+        run: ./gradlew lintDebug --stacktrace
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -50,10 +51,18 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Upload unit test report
+      - name: Upload unit test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest/
+          path: '**/build/reports/tests/testDebugUnitTest/'
+          if-no-files-found: ignore
+
+      - name: Upload lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: '**/build/reports/lint-results-debug.*'
           if-no-files-found: ignore
