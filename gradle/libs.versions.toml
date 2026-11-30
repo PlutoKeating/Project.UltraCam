@@ -8,6 +8,7 @@ lifecycle = "2.11.1"
 navigation = "2.10.2"
 camerax = "1.7.0"
 exifinterface = "1.4.2"
+heifwriter = "1.2.0"
 coroutines = "1.11.0"
 json = "20240303"
 junit = "4.13.2"
@@ -24,6 +25,7 @@ androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-ru
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
 androidx-exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "exifinterface" }
+androidx-heifwriter = { module = "androidx.heifwriter:heifwriter", version.ref = "heifwriter" }
 
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }

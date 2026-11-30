@@ -27,6 +27,7 @@ dependencies {
     implementation(project(":core:gallery"))
     implementation(project(":core:camera"))
     implementation(libs.androidx.exifinterface)
+    implementation(libs.androidx.heifwriter)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.json)
 

@@ -1,190 +1,175 @@
 package com.ultracam.app.core.storage
 
+import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.net.Uri
 import android.provider.MediaStore
-import java.nio.ByteBuffer
+import androidx.heifwriter.HeifWriter
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /**
  * HEIF 导出。
  *
- * 平台没有公开的 HEIF 编码 API（`HeifWriter` 是系统接口，第三方应用不可用），
- * 因此走「HEVC 编码 + MediaMuxer(MUXER_OUTPUT_HEIF)」这条路：把成片作为单帧
- * 送进硬件编码器，再封装成 .heic。
+ * 使用公开的 [HeifWriter]（`androidx.heifwriter`）把成片编码成单帧 HEIC，先写到
+ * 应用私有缓存目录，再复制到 MediaStore 的 pending 行并原子发布。公开 writer 负责
+ * 编码器的 EOS 等待与关闭；本类额外提供编码器/解码器门控、总超时，以及异常安全
+ * 的临时文件与 pending 行清理。
  *
- * 该路径依赖设备的 HEVC 编码器，失败时抛异常由调用方提示，JPEG 成片不受影响。
+ * 导出失败只影响本次 HEIF：已经发布的 JPEG 不受影响。
  */
-class HeifExporter(private val context: Context) {
+class HeifExporter internal constructor(
+    private val context: Context,
+    private val probe: HeifEncoderProbe,
+    private val encoder: HeifEncoder,
+    private val totalTimeoutMs: Long,
+) {
+
+    constructor(context: Context) : this(
+        context = context,
+        probe = HeifEncoderProbe(context),
+        encoder = HeifWriterEncoder(),
+        totalTimeoutMs = EXPORT_TIMEOUT_MS,
+    )
 
     suspend fun export(bitmap: Bitmap): Uri = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
-        val displayName = "UltraCam_${timestamp()}.heic"
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
-            put(MediaStore.Images.Media.MIME_TYPE, MIME_HEIF)
-            put(MediaStore.Images.Media.RELATIVE_PATH, MediaStoreGallery.RELATIVE_PATH)
-            put(MediaStore.Images.Media.IS_PENDING, 1)
-        }
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            ?: throw IllegalStateException("无法在相册中创建 HEIF 条目")
+        val temp = File(context.cacheDir, "$TEMP_PREFIX${UUID.randomUUID()}.heic")
+        var pendingUri: Uri? = null
+        var published = false
         try {
-            resolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
-                encodeHeif(bitmap, descriptor.fileDescriptor)
-            } ?: throw IllegalStateException("无法打开 HEIF 目标文件")
+            val status = probe.status()
+            if (!status.available) {
+                throw IllegalStateException("HEIF 导出不可用：${status.reason ?: "未知原因"}")
+            }
+            val displayName = "UltraCam_${timestamp()}.heic"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Images.Media.MIME_TYPE, MIME_HEIF)
+                put(MediaStore.Images.Media.RELATIVE_PATH, MediaStoreGallery.RELATIVE_PATH)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("无法在相册中创建 HEIF 条目")
+            pendingUri = uri
+
+            encodeToTemp(bitmap, temp)
+
+            val stream = resolver.openOutputStream(uri)
+                ?: throw IllegalStateException("无法打开 HEIF 目标文件")
+            stream.use { output ->
+                temp.inputStream().use { input -> input.copyTo(output) }
+            }
+
             val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-            resolver.update(uri, publish, null, null)
+            val updated = resolver.update(uri, publish, null, null)
+            if (updated != 1) {
+                throw IllegalStateException("HEIF 发布未生效：update 影响了 $updated 行")
+            }
+            published = true
             uri
-        } catch (error: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
-            throw error
-        }
-    }
-
-    private fun encodeHeif(bitmap: Bitmap, fileDescriptor: java.io.FileDescriptor) {
-        // 编码器对宽高有对齐要求，先把画面裁到偶数尺寸。
-        val width = bitmap.width - (bitmap.width % 2)
-        val height = bitmap.height - (bitmap.height % 2)
-        val format = MediaFormat.createVideoFormat(MIME_HEVC, width, height).apply {
-            setInteger(
-                MediaFormat.KEY_COLOR_FORMAT,
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
-            )
-            setInteger(
-                MediaFormat.KEY_BIT_RATE,
-                (width.toLong() * height * BITS_PER_PIXEL).toInt(),
-            )
-            setInteger(MediaFormat.KEY_FRAME_RATE, 1)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-        }
-        val codec = MediaCodec.createEncoderByType(MIME_HEVC)
-        val muxer = MediaMuxer(fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_HEIF)
-        var trackIndex = -1
-        var muxerStarted = false
-        try {
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            codec.start()
-            val pixels = IntArray(width * height)
-            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-            queueFrame(codec, pixels, width, height)
-
-            val info = MediaCodec.BufferInfo()
-            var sawOutput = false
-            while (true) {
-                val outputIndex = codec.dequeueOutputBuffer(info, DEQUEUE_TIMEOUT_US)
-                when {
-                    outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                        if (sawOutput) break
-                    }
-
-                    outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        trackIndex = muxer.addTrack(codec.outputFormat)
-                        muxer.start()
-                        muxerStarted = true
-                    }
-
-                    outputIndex >= 0 -> {
-                        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
-                            info.size = 0
-                        }
-                        if (info.size > 0 && muxerStarted) {
-                            val buffer: ByteBuffer = codec.getOutputBuffer(outputIndex)
-                                ?: throw IllegalStateException("HEVC 编码器没有给出输出缓冲")
-                            buffer.position(info.offset)
-                            buffer.limit(info.offset + info.size)
-                            muxer.writeSampleData(trackIndex, buffer, info)
-                            sawOutput = true
-                        }
-                        codec.releaseOutputBuffer(outputIndex, false)
-                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
-                    }
+        } finally {
+            temp.delete()
+            if (!published) {
+                pendingUri?.let { uri ->
+                    runCatching { resolver.delete(uri, null, null) }
                 }
             }
-        } finally {
-            runCatching { codec.stop() }
-            codec.release()
-            if (muxerStarted) {
-                runCatching { muxer.stop() }
-            }
-            runCatching { muxer.release() }
         }
     }
 
-    private fun queueFrame(codec: MediaCodec, pixels: IntArray, width: Int, height: Int) {
-        val inputIndex = codec.dequeueInputBuffer(DEQUEUE_TIMEOUT_US)
-        if (inputIndex < 0) throw IllegalStateException("HEVC 编码器没有空闲输入口")
-        val image = codec.getInputImage(inputIndex)
-            ?: throw IllegalStateException("HEVC 编码器不支持 YUV 输入")
-
-        val lumaPlane = image.planes[0]
-        val uPlane = image.planes[1]
-        val vPlane = image.planes[2]
-
-        for (row in 0 until height) {
-            val rowBase = row * lumaPlane.rowStride
-            for (col in 0 until width) {
-                val pixel = pixels[row * width + col]
-                lumaPlane.buffer.put(rowBase + col * lumaPlane.pixelStride, luma(pixel).toByte())
+    /**
+     * 私有临时文件是唯一交给 writer 的输出；总超时覆盖 start/addBitmap/stop 全流程。
+     * 公开 writer 的 `stop(STOP_TIMEOUT_MS)` 自带 10 秒等待上限，这里的更外层超时
+     * 负责兜住 start/addBitmap 等其余阻塞步骤。
+     */
+    private suspend fun encodeToTemp(bitmap: Bitmap, output: File) {
+        try {
+            withTimeout(totalTimeoutMs) {
+                runInterruptible(Dispatchers.IO) { encoder.encode(bitmap, output) }
             }
+        } catch (timeout: TimeoutCancellationException) {
+            throw IllegalStateException("HEIF 编码超时（${totalTimeoutMs} ms）", timeout)
         }
-        var row = 0
-        while (row < height) {
-            var col = 0
-            while (col < width) {
-                val pixel = pixels[row * width + col]
-                val (u, v) = chroma(pixel)
-                val uIndex = (row / 2) * uPlane.rowStride + (col / 2) * uPlane.pixelStride
-                val vIndex = (row / 2) * vPlane.rowStride + (col / 2) * vPlane.pixelStride
-                uPlane.buffer.put(uIndex, u.toByte())
-                vPlane.buffer.put(vIndex, v.toByte())
-                col += 2
-            }
-            row += 2
+        if (!output.isFile || output.length() == 0L) {
+            throw IllegalStateException("HEIF 编码器没有生成有效文件")
         }
-
-        codec.queueInputBuffer(
-            inputIndex,
-            0,
-            width * height * 3 / 2,
-            0,
-            MediaCodec.BUFFER_FLAG_END_OF_STREAM,
-        )
-    }
-
-    private fun luma(pixel: Int): Int {
-        val r = (pixel shr 16) and 0xFF
-        val g = (pixel shr 8) and 0xFF
-        val b = pixel and 0xFF
-        return ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
-    }
-
-    private fun chroma(pixel: Int): Pair<Int, Int> {
-        val r = (pixel shr 16) and 0xFF
-        val g = (pixel shr 8) and 0xFF
-        val b = pixel and 0xFF
-        val u = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
-        val v = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
-        return u.coerceIn(0, 255) to v.coerceIn(0, 255)
     }
 
     private fun timestamp(): String =
         SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
 
     companion object {
-        private const val MIME_HEVC = MediaFormat.MIMETYPE_VIDEO_HEVC
-        private const val MUXER_OUTPUT_HEIF = MediaMuxer.OutputFormat.MUXER_OUTPUT_HEIF
-        private const val DEQUEUE_TIMEOUT_US = 10_000L
-        private const val BITS_PER_PIXEL = 2.0
         const val MIME_HEIF = "image/heic"
+
+        /**
+         * 传给 [HeifWriter.stop] 的等待上限。
+         *
+         * API Javadoc 写的是 microsec，但 AOSP `WriterBase.ResultWaiter` 实际用
+         * `System.currentTimeMillis()` 与 `Object.wait(ms)`，所以这里按毫秒传 10 秒。
+         */
+        internal const val STOP_TIMEOUT_MS = 10_000L
+
+        /** 整个编码阶段的总预算，必须大于 [STOP_TIMEOUT_MS]。 */
+        internal const val EXPORT_TIMEOUT_MS = 30_000L
+
+        private const val TEMP_PREFIX = "ultracam_heif_"
+    }
+}
+
+private const val HEIF_QUALITY = 95
+
+/** 可替换的编码阶段，便于仪器测试注入 EOS 超时、configure/write 失败。 */
+internal fun interface HeifEncoder {
+    fun encode(bitmap: Bitmap, output: File)
+}
+
+internal class HeifWriterEncoder : HeifEncoder {
+
+    // HeifWriter 的公开用法要求 stop 后 close()；close 继承自 @RestrictTo(LIBRARY)
+    // 的 WriterBase，lint 只能按注解报 RestrictedApi，这里按公开文档局部抑制。
+    @SuppressLint("RestrictedApi")
+    override fun encode(bitmap: Bitmap, output: File) {
+        // 编码器对宽高有对齐要求，先把画面裁到偶数尺寸。
+        val width = bitmap.width - (bitmap.width % 2)
+        val height = bitmap.height - (bitmap.height % 2)
+        if (width <= 0 || height <= 0) {
+            throw IllegalArgumentException("HEIF 导出尺寸无效：${bitmap.width} × ${bitmap.height}")
+        }
+        val source = if (width == bitmap.width && height == bitmap.height) {
+            bitmap
+        } else {
+            Bitmap.createBitmap(bitmap, 0, 0, width, height)
+        }
+        try {
+            val writer = HeifWriter.Builder(
+                output.absolutePath,
+                width,
+                height,
+                HeifWriter.INPUT_MODE_BITMAP,
+            )
+                .setQuality(HEIF_QUALITY)
+                .build()
+            try {
+                writer.start()
+                writer.addBitmap(source)
+                // stop 在未等到 EOS 时抛 TimeoutException；不把未完成的文件当成功。
+                writer.stop(HeifExporter.STOP_TIMEOUT_MS)
+            } finally {
+                writer.close()
+            }
+        } finally {
+            if (source !== bitmap) source.recycle()
+        }
     }
 }
