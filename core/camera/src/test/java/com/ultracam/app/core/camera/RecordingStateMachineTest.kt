@@ -222,4 +222,81 @@ class RecordingStateMachineTest {
         assertEquals(null, next.state.error)
         assertFalse(next.finalizeSeen)
     }
+
+    // ------------------------------------------------------- fix round 1 回归
+
+    @Test
+    fun `Finalize 早于 Stop 且错误码非零时 Stop 后进入 FAILED 并保留 partial`() {
+        val recording = startedMachine()
+
+        // CameraX 自发 Finalize（存储满/相机错误）：先暂存，不改变 RECORDING。
+        val early = RecordingStateReducer.reduce(
+            recording,
+            RecordingEvent.Signal(RecordingSignal.Finalized(partial, 8)),
+        )
+        assertEquals(RecordingPhase.RECORDING, early.state.phase)
+        assertFalse(early.finalizeSeen)
+        assertSame(recording.state, early.state)
+
+        // 用户点停止后重放暂存的 Finalize：必须立即进入 FAILED 且 finalizeSeen。
+        val stopped = RecordingStateReducer.reduce(early, RecordingEvent.Stop)
+        assertEquals(RecordingPhase.FAILED, stopped.state.phase)
+        assertTrue(stopped.finalizeSeen)
+        assertSame(partial, stopped.state.outputFile)
+        assertNotNull(stopped.state.error)
+
+        // 重复停止/迟到 Finalize 都不改变终态。
+        val again = RecordingStateReducer.reduce(stopped, RecordingEvent.Stop)
+        val late = RecordingStateReducer.reduce(
+            again,
+            RecordingEvent.Signal(RecordingSignal.Finalized(partial, 0)),
+        )
+        assertSame(stopped.state, late.state)
+        assertSame(partial, late.state.outputFile)
+    }
+
+    @Test
+    fun `Finalize 早于 Stop 且成功时 Stop 后可持久化到 SAVED`() {
+        val recording = startedMachine()
+        val early = RecordingStateReducer.reduce(
+            recording,
+            RecordingEvent.Signal(RecordingSignal.Finalized(partial, 0)),
+        )
+        assertEquals(RecordingPhase.RECORDING, early.state.phase)
+        assertFalse(early.finalizeSeen)
+
+        val stopped = RecordingStateReducer.reduce(early, RecordingEvent.Stop)
+        assertEquals(RecordingPhase.FINALIZING, stopped.state.phase)
+        assertTrue(stopped.finalizeSeen)
+
+        val saved = RecordingStateReducer.reduce(stopped, RecordingEvent.Persisted(ready))
+        assertEquals(RecordingPhase.SAVED, saved.state.phase)
+        assertSame(ready, saved.state.outputFile)
+    }
+
+    @Test
+    fun `Start 保留 pageAttached 以便终态由页面重开预览`() {
+        var machine = RecordingStateReducer.reduce(
+            RecordingStateReducer.initial(),
+            RecordingEvent.PageAttached,
+        )
+        assertTrue(machine.pageAttached)
+
+        machine = RecordingStateReducer.reduce(machine, RecordingEvent.Start)
+        assertTrue("STARTING 必须记住页面仍附着", machine.pageAttached)
+
+        machine = RecordingStateReducer.reduce(machine, RecordingEvent.PartialReady(partial))
+        machine = RecordingStateReducer.reduce(machine, RecordingEvent.Signal(RecordingSignal.Started))
+        assertEquals(RecordingPhase.RECORDING, machine.state.phase)
+        assertTrue("RECORDING 必须记住页面仍附着", machine.pageAttached)
+
+        machine = RecordingStateReducer.reduce(machine, RecordingEvent.Stop)
+        machine = RecordingStateReducer.reduce(
+            machine,
+            RecordingEvent.Signal(RecordingSignal.Finalized(partial, 0)),
+        )
+        machine = RecordingStateReducer.reduce(machine, RecordingEvent.Persisted(ready))
+        assertEquals(RecordingPhase.SAVED, machine.state.phase)
+        assertTrue("终态必须保留 pageAttached，供页面 owner 重开预览", machine.pageAttached)
+    }
 }

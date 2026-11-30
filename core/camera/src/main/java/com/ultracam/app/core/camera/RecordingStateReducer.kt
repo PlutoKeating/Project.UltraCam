@@ -26,6 +26,11 @@ data class RecordingMachine(
     val partial: File? = null,
     val finalizeSeen: Boolean = false,
     val pageAttached: Boolean = false,
+    /**
+     * 早于停止请求到达的 Finalize（存储满、相机错误等自发结束）。暂存而不改 phase，
+     * 等 Stop 时重放：否则 deferred 已完成但 reducer 从未记住，会永久停在 FINALIZING。
+     */
+    val bufferedFinalize: RecordingSignal.Finalized? = null,
 )
 
 /** 纯函数 reducer：只依赖输入，不触碰 Android、IO 或时钟；重复/乱序输入一律幂等。 */
@@ -51,8 +56,12 @@ object RecordingStateReducer {
     private fun onStart(machine: RecordingMachine): RecordingMachine {
         val phase = machine.state.phase
         if (phase != RecordingPhase.IDLE && !isTerminal(phase)) return machine
-        return RecordingMachine(
+        // 保留 pageAttached：普通录制期间页面一直附着，终态才能用它决定由谁重开预览。
+        return machine.copy(
             state = RecordingState(RecordingPhase.STARTING, 0L, null, null),
+            partial = null,
+            finalizeSeen = false,
+            bufferedFinalize = null,
         )
     }
 
@@ -86,7 +95,21 @@ object RecordingStateReducer {
         }
 
     private fun onFinalized(machine: RecordingMachine, signal: RecordingSignal.Finalized): RecordingMachine {
-        if (machine.state.phase != RecordingPhase.FINALIZING || machine.finalizeSeen) return machine
+        if (machine.finalizeSeen || isTerminal(machine.state.phase)) return machine
+        return when (machine.state.phase) {
+            RecordingPhase.FINALIZING -> applyFinalized(machine, signal)
+            RecordingPhase.STARTING, RecordingPhase.RECORDING ->
+                // 自发 Finalize 早于停止请求：暂存，Stop 时重放，绝不悄悄丢弃。
+                machine.copy(bufferedFinalize = signal)
+
+            else -> machine
+        }
+    }
+
+    private fun applyFinalized(
+        machine: RecordingMachine,
+        signal: RecordingSignal.Finalized,
+    ): RecordingMachine {
         val partial = machine.partial ?: signal.file
         val state = machine.state.copy(outputFile = signal.file)
         return if (signal.errorCode != 0) {
@@ -97,17 +120,26 @@ object RecordingStateReducer {
                 ),
                 partial = partial,
                 finalizeSeen = true,
+                bufferedFinalize = null,
             )
         } else {
             // 还在 FINALIZING：等 finalizeReady + publishReady 完成后才进入终态。
-            machine.copy(state = state, partial = partial, finalizeSeen = true)
+            machine.copy(
+                state = state,
+                partial = partial,
+                finalizeSeen = true,
+                bufferedFinalize = null,
+            )
         }
     }
 
     private fun onStop(machine: RecordingMachine): RecordingMachine {
         val phase = machine.state.phase
         if (phase != RecordingPhase.STARTING && phase != RecordingPhase.RECORDING) return machine
-        return machine.copy(state = machine.state.copy(phase = RecordingPhase.FINALIZING, error = null))
+        var next = machine.copy(state = machine.state.copy(phase = RecordingPhase.FINALIZING, error = null))
+        // 重放早到的 Finalize：错误直接进 FAILED，成功则标记 finalizeSeen 让持久化继续。
+        machine.bufferedFinalize?.let { next = applyFinalized(next, it) }
+        return next
     }
 
     private fun onPersisted(machine: RecordingMachine, file: File): RecordingMachine {
