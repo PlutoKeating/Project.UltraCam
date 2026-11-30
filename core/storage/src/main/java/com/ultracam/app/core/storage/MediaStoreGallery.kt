@@ -293,7 +293,8 @@ class MediaStoreGallery internal constructor(
             )
             putStringArray(
                 ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
-                arrayOf("$RELATIVE_PATH%", "$RAW_RELATIVE_PATH%"),
+                // 必须带斜杠：`Pictures/UltraCamSibling` 不是本应用的目录。
+                arrayOf("$RELATIVE_PATH/%", "$RAW_RELATIVE_PATH/%"),
             )
         }
         val result = ArrayList<Uri>()
@@ -414,7 +415,7 @@ class MediaStoreGallery internal constructor(
         return null
     }
 
-    suspend fun delete(uri: Uri) = withContext(Dispatchers.IO) {
+    suspend fun delete(uri: Uri): Int = withContext(Dispatchers.IO) {
         // 走同一个行端口，仪器测试才能观察到删除；真实实现仍是 resolver.delete。
         photoRows.delete(uri)
     }
@@ -519,7 +520,7 @@ internal interface PhotoRowStore {
     fun write(uri: Uri, jpeg: ByteArray)
     fun writeCaptureId(uri: Uri, captureId: String)
     fun publish(uri: Uri): Int
-    fun delete(uri: Uri)
+    fun delete(uri: Uri): Int
 }
 
 private class ContentResolverPhotoRowStore(
@@ -564,7 +565,5 @@ private class ContentResolverPhotoRowStore(
         null,
     )
 
-    override fun delete(uri: Uri) {
-        resolver.delete(uri, null, null)
-    }
+    override fun delete(uri: Uri): Int = resolver.delete(uri, null, null)
 }

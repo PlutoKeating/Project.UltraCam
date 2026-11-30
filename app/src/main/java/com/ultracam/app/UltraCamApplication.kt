@@ -3,6 +3,7 @@ package com.ultracam.app
 import android.app.Application
 import android.util.Log
 import com.ultracam.app.core.camera.RecordingServiceRegistry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,14 +21,22 @@ class UltraCamApplication : Application() {
         graph = AppGraph(this)
         RecordingServiceRegistry.install(graph.recordingLocator)
         ioScope.launch {
-            runCatching { graph.recordingPersistence.recover() }
-                .onSuccess(graph::submitRecoveries)
-                .onFailure { Log.e(TAG, "录像恢复失败", it) }
+            try {
+                graph.submitRecoveries(graph.recordingPersistence.recover())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                Log.e(TAG, "录像恢复失败", error)
+            }
         }
         ioScope.launch {
-            runCatching { graph.recordingPersistence.recoverCaptures() }
-                .onSuccess(graph::submitCaptureRecovery)
-                .onFailure { Log.e(TAG, "照片恢复失败", it) }
+            try {
+                graph.submitCaptureRecovery(graph.recordingPersistence.recoverCaptures())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                Log.e(TAG, "照片恢复失败", error)
+            }
         }
     }
 

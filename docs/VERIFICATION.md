@@ -221,8 +221,8 @@ Task 6 的根门控、离线检查与提交证据在 `.superpowers/sdd/2026-11-3
 | 层 | 结果 |
 |---|---|
 | Gradle 单元测试（12 模块中 6 个含 JVM 测试） | **202 项全通过**，0 failure / 0 error / 0 skipped |
-| `core:storage` 仪器测试（API 34 模拟器） | **40 项，39 通过 / 0 failure / 1 skipped**（`RawPublishTest` 的既有模拟器 RAW 跳过） |
-| `CaptureRecoveryTest` | **10/10**，API 34 模拟器与 API 36 物理机各一次 |
+| `core:storage` 仪器测试（API 34 模拟器） | **47 项，46 通过 / 0 failure / 1 skipped**（`RawPublishTest` 的既有模拟器 RAW 跳过） |
+| `CaptureRecoveryTest` | **17/17**，API 34 模拟器与 API 36 物理机各一次 |
 | `PhotoPublicationTest` | **13/13**，API 34 模拟器与 API 36 物理机各一次 |
 | Lint | **0 error**；11 warnings、1 hint |
 | Debug APK | `./gradlew assembleDebug` 通过 |
@@ -238,7 +238,7 @@ Task 6 的根门控、离线检查与提交证据在 `.superpowers/sdd/2026-11-3
 
 `PhotoPublicationTest`（13 项仪器）覆盖：insert / write / EXIF / publisher / 取消失败都回滚暂存并删除 pending 行；`IS_PENDING=0` 影响 0 行按失败；成功提交角色原图与 sidecar；无原图路径走注入的 `PhotoPublisher`；**commit 失败只删除新发布行并保留旧照片原图**；真实 MediaStore 的 captureId 关联与真实 EXIF 失败清理；错误文案为本地可操作提示。
 
-`CaptureRecoveryTest`（10 项仪器）覆盖：
+`CaptureRecoveryTest`（17 项仪器）覆盖：
 
 | 用例 | 断言 |
 |---|---|
@@ -252,16 +252,51 @@ Task 6 的根门控、离线检查与提交证据在 `.superpowers/sdd/2026-11-3
 | `saveAsNewSharesOriginalsAndKeepsItsOwnSidecar` | 另存为不复制原图；新 capture 有自己的 sidecar；删除后源原图保留 |
 | `galleryItemsAndPublishedScanExposeCaptureId` | 相册列表与恢复扫描都能解析 captureId；EXIF 关联可读 |
 | `newCaptureIdNeverRepeatsWithinTheSameMillisecond` | 同毫秒连续生成 8 个 captureId 互不重复 |
+| `saveAsNewFromUnledgeredSourceSurvivesDeletingTheCopy` | 源照片无账本记录时，另存为先补登源引用；删除副本不破坏源原图 |
+| `recoveryRegistersPublishedSourceBeforeDroppingCopyReference` | 旧账本只有副本引用时，恢复先补登已发布源照片，再释放副本引用 |
+| `concurrentCopyDeleteAndRecoveryKeepTheSourceOriginals` | 删除副本与恢复并发时共享锁保证源原图保留 |
+| `corruptLedgerIsQuarantinedWithoutDeletingPrivateDirectories` | 损坏账本改名保留；本轮不删私有目录；常规引用重建 |
+| `corruptSidecarIsReportedAndOriginalsSurviveRepeatedRecovery` | 损坏 sidecar 保留原图并报告；重复恢复 `hasMutations=false` |
+| `recoveryRecordsPerEntryFailureAndContinues` | 单条隔离失败记录 `RECOVERY_FAILED`，其他恢复动作继续 |
+| `saveAsNewMissingOriginalSetDropsPreRegisteredReference` | 发布前的空引用在检查失败时被清掉 |
 
 ### 10.3 TDD 记录（RED → GREEN）
 
 1. `CaptureReferenceLedgerTest` 先写并运行 `:core:storage:testDebugUnitTest`，编译器报 `Unresolved reference 'CaptureReferenceLedger'`（RED）；实现账本后同命令 11/11 通过。
 2. `PhotoFileStoreTest` 增加暂存根清理、共享 sidecar、目录扫描/删除/隔离用例；运行后报 `Unresolved reference 'stageMetadata' / 'CORRUPT_DIR' / 'committedDirectories'` 等（RED）；实现后 17/17 通过。
 3. `PhotoPublicationTest` 新增 commit 失败用例首次运行真实失败：第二次同 captureId 事务失败后，旧 `back.jpg` 被删除（`FileNotFoundException`）。修复为「commit 失败只删本次发布行、不删已存在原图」后 13/13 通过。
-4. `CaptureRecoveryTest` 在 API 34 模拟器与 API 36 物理机均 10/10 通过。
+4. `CaptureRecoveryTest` 在 API 34 模拟器与 API 36 物理机均 17/17 通过。
 
 ### 10.4 仍未由本批次证明的部分
 
 - 真机 HAL 的双摄并发、双 RAW、并发 JPEG_R、gain-map HDR 行为仍按第 5 / 9.3 节真机门控验收；模拟器与单台物理机不能替代其他机型。
 - 本批次没有在物理机上重跑录像 UI 仪器测试；只验证了 app 仪器测试可编译。
 - 启动恢复的并发窗口按「同一 `CapturePersistenceService` 实例的互斥锁」设计；跨进程同时写入不在本应用模型内。
+
+### 10.5 Fix round 1（共享源原图、恢复容错与边界修正）
+
+审查发现：`saveAsNewReference` 只登记副本引用，而源照片可能没有账本记录；删除副本或恢复释放引用时会把仍在相册里的源照片原图当孤儿删除。测试之所以漏掉，是因为旧用例预先登记了源引用。
+
+修复与验证：
+
+1. `saveAsNewReference` 在源集合没有账本记录时先补登 `originalSetId → originalSetId`，再登记副本；解析共享源时跟随到真正的原图集合。
+2. `recoverCaptures()` 把「已发布但缺账本 → 补引用」移到「媒体已删 → 释放引用」之前，旧账本只剩副本引用时也不会删除源原图。
+3. `CaptureStorage.saveAsNewReference` / `deleteReference` 改为挂起函数，并与 `CapturePersistenceService` 共用 `photoMutex`；发布、另存为、删除引用与启动恢复串行化。
+4. 恢复改为逐条容错：pending 删除检查实际影响行数（`delete` 返回行数），单条异常记录 `RECOVERY_FAILED` 后继续；`CancellationException` 继续抛出；隔离失败的原图目录被保护，后续账本清理不删除。
+5. pending 扫描使用 `RELATIVE_PATH LIKE 'Pictures/UltraCam/%'` / `'DCIM/UltraCam/%'`，不再误删 `Pictures/UltraCamSibling` 等兄弟目录。
+6. `saveAsNew` 的原图集合检查移入清理 `try`，失败时移除发布前登记的空引用。
+7. `CaptureRecoveryReport` 增加 `hasMutations`；KDoc 明确损坏 sidecar 是诊断条目、可能重复报告，幂等以「无状态变更 + 文件字节不变」判断。
+8. `UltraCamApplication` 的恢复 `runCatching` 改为显式 `try/catch`，`CancellationException` 重新抛出。
+9. `DetailViewModel` KDoc 改为共享原图语义。
+
+TDD 记录：新增 7 项仪器测试后先运行，17 项中 6 项失败（源原图被删、并发删除被删、pending 兄弟目录被删、恢复首条异常中断、发布前引用残留），随后实现上述修复，同一命令 17/17 通过。聚焦结果：
+
+```text
+CaptureRecoveryTest (API 34 模拟器)   17/17
+CaptureRecoveryTest (API 36 物理机)   17/17
+core:storage connected               47 项，46 通过 / 1 skipped
+根 JVM 测试                          202 项全通过
+lint                                 0 error；11 warnings、1 hint
+python3 tools/typecheck.py           exit 0，88 个 Kotlin 文件
+bash tools/jvm_tests.sh              OK (186 tests)
+```

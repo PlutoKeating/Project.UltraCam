@@ -502,8 +502,9 @@ class CaptureStorage(context) {
     fun originalSetOf(captureId): String?                              // 账本解析；无记录回退同名目录
     fun loadOriginals(captureId): RoleOriginals?                       // 跟随 originalSetId
     fun loadSidecar(captureId): CaptureSidecar?                        // 先自己，再原图集合
-    fun saveAsNewReference(newCaptureId, originalSetId)                // 只加引用，不复制文件
-    fun deleteReference(captureId)                                     // 计数归零才删原图
+    suspend fun saveAsNewReference(newCaptureId, originalSetId)        // 只加引用，不复制；源集合无账本时先补登
+    suspend fun deleteReference(captureId)                             // 计数归零才删原图
+    val photoMutex: Mutex                                              // 与发布/恢复共用，串行化引用变更
     fun totalBytes(): Long
     val photoStore: PhotoFileStore; val references: CaptureReferenceLedger
 }
@@ -531,10 +532,10 @@ class MediaStoreGallery(context) : PhotoPublisher {
     suspend fun saveVideo(file: File, metadata: RecordingMetadata): Uri  // DCIM/UltraCam，确定性文件名
     suspend fun items(limit = 400, knownCaptureIds: Map<String, String> = emptyMap()): List<GalleryItem>
     suspend fun publishedPhotos(knownCaptureIds: Map<String, String> = emptyMap()): List<PublishedPhoto>
-    suspend fun pendingUltraCamImages(): List<Uri>                  // 仅 Pictures/UltraCam 与 DCIM/UltraCam
+    suspend fun pendingUltraCamImages(): List<Uri>                  // 仅 Pictures/UltraCam 与 DCIM/UltraCam 的直接子项
     suspend fun loadBitmap(uri, maxSize): Bitmap?; suspend fun loadThumbnail(uri, size): Bitmap?
     suspend fun captureIdOf(uri): String?                          // EXIF UserComment / DNG ImageDescription / DESCRIPTION
-    suspend fun delete(uri)
+    suspend fun delete(uri): Int                                   // 返回实际删除行数
 }
 
 class CaptureFileStore(root: File, inspector: VideoPlaybackInspector) { /* 见录像事务 */ }
@@ -546,9 +547,12 @@ class CapturePersistenceService(fileStore, gallery, photoStore, references, publ
 }
 enum class CaptureRecoveryAction { COMMITTED_STAGING, ROLLED_BACK_STAGING, DELETED_PENDING_MEDIA,
     REPAIRED_LEDGER, DROPPED_REFERENCE, DELETED_ORPHAN_ORIGINALS, QUARANTINED_ORIGINALS,
-    CORRUPT_SIDECAR, CORRUPT_LEDGER }
+    CORRUPT_SIDECAR, CORRUPT_LEDGER, RECOVERY_FAILED }
 data class CaptureRecovery(action, captureId, originalSetId, detail)
-data class CaptureRecoveryReport(val entries: List<CaptureRecovery>, val ledgerCorrupt: Boolean)
+data class CaptureRecoveryReport(val entries: List<CaptureRecovery>, val ledgerCorrupt: Boolean) {
+    val isEmpty: Boolean
+    val hasMutations: Boolean          // 诊断-only 条目不算变更
+}
 
 class AppSettings(context) { val snapshot: StateFlow<SettingsSnapshot>; fun update(transform) }
 class FileStyleRepository(context) : StyleRepository
@@ -568,7 +572,7 @@ class HeifExporter(context) { suspend fun export(bitmap: Bitmap): Uri }
 
 **照片发布事务**：`savePhoto` 的顺序固定为 `stage → publish（pending=0 正好 1 行）→ commit 原图/sidecar → 写引用账本`。需要原图时先写 `captures/.staging/<captureId>`，发布成功后原子 rename；任何一步失败都删除 pending/published 行与暂存目录。若 `commit` 因同名目录已存在而失败，只删除本次发布的行，**旧照片的原图必须原样保留**。发布与提交在 `NonCancellable` 中完成，取消仍在外层下一个挂起点继续传播。账本写入失败时，普通拍摄仍保留照片（同名原图目录可在下次启动补账本），另存为则回滚整笔事务。
 
-**共享原图**：`saveAsNew` 不复制原图，只写新 captureId 的 `sidecar.json` 与引用账本；`loadOriginals(captureId)` 跟随 `originalSetId`，`loadSidecar` 先读自己的目录再回退原图集合。删除照片时先解析 captureId，再 `deleteReference`；同一 `originalSetId` 的剩余引用为 0 才删除原图目录。`newCaptureId` 对同毫秒冲突追加序号，避免覆盖已有原图。
+**共享原图**：`saveAsNew` 不复制原图，只写新 captureId 的 `sidecar.json` 与引用账本；`loadOriginals(captureId)` 跟随 `originalSetId`，`loadSidecar` 先读自己的目录再回退原图集合。`saveAsNewReference` 发现源集合没有账本记录时（升级前数据或账本丢失），会先补登 `originalSetId → originalSetId`，因此删除新副本不会把仍在相册里的源照片原图当成零引用孤儿。`deleteReference` 与发布/恢复共用 `photoMutex`，删除照片时先解析 captureId；同一 `originalSetId` 的剩余引用为 0 才删除原图目录。`newCaptureId` 对同毫秒冲突追加序号，避免覆盖已有原图。
 
 **HEIF 导出语义**：`HeifEncoderProbe.status()` 同时确认系统有 HEVC 编码器且
 `ImageDecoder` 支持 `image/heic`；任一缺失时 `export` 在创建媒体行前明确失败。
@@ -587,14 +591,15 @@ app 的能力探测与设置页 HEIF 开关注入同一结论，因此“编码�
 
 **相册与删除**：`items()` 的 `captureId` 由调用方传入的账本映射（`mediaUri → captureId`）填充，没有映射的旧照片在删除时由 `captureIdOf` 回退读 EXIF。相册列表删除与详情删除都先解析 captureId 再 `deleteReference`，不会只删 MediaStore 行而遗留私有原图。
 
-**启动恢复契约**：`recoverCaptures()` 幂等，只触碰 `Pictures/UltraCam` / `DCIM/UltraCam` 的 UltraCam 行与 `captures/` 私有目录：
-1. 删除崩溃残留的 pending 行；
+**启动恢复契约**：`recoverCaptures()` 只触碰 `Pictures/UltraCam` / `DCIM/UltraCam` 的直接子项与 `captures/` 私有目录，逐条容错：
+1. 删除崩溃残留的 pending 行；`delete` 返回 0 行按失败记录，不报告成功；
 2. 已发布但只有 staged 原图的，补提交并补账本；
 3. 没有媒体行的 staged 事务回滚；
-4. 已发布但缺账本的补引用（旧数据与 commit 后崩溃）；
+4. **先**为已发布但缺账本的照片补引用（旧数据与 commit 后崩溃），**再**释放媒体已删的引用；顺序颠倒会把仍被副本引用、但自身未登记的源照片原图删除；
 5. 媒体已删的引用释放，引用计数归零才删原图；
-6. 损坏原图整体移入 `captures/.corrupt/<captureId>`，不静默删除；损坏 sidecar 原图保留并报告；
-7. 第二次执行不得再报告或改动任何东西。损坏的账本改名保留，本轮不删除原图目录。
+6. 损坏原图整体移入 `captures/.corrupt/<captureId>`，不静默删除；隔离失败时保留现场；损坏 sidecar 原图保留并报告；
+7. 单条动作抛异常时记录 `RECOVERY_FAILED` 并继续处理其他条目；`CancellationException` 继续向上抛出；
+8. 幂等性以 `hasMutations == false` 与文件字节不变为准：损坏 sidecar 的诊断条目可能每次启动重复出现，不能用 `isEmpty` 断言幂等。损坏的账本改名保留，本轮不删除原图目录。
 
 **HDR 原片顺序与严格行数**：HDR 原片先于 SDR 处理版发布，SDR 失败不会删除已发布的 HDR 原片；照片发布要求 `IS_PENDING=0` 的 update 正好影响 1 行，0 行或多行都按失败回滚。
 
@@ -618,7 +623,7 @@ object Qz                        // 颜色、间距、字体、圆角令牌
 
 ## app
 
-`AppGraph` 创建 `AppSettings`、`CameraSession`、`CameraXCapabilityProbe`、`FileStyleRepository`、`CaptureStorage`、`MediaStoreGallery`、`ImagePipeline`、`HeifExporter`、`CameraController`、`SessionWatchdog`、`RawCapturer`，以及录像链路的 `CaptureFileStore` / `CapturePersistenceService` / `VideoRecoveryInspector` / `AppRecordingNotificationFactory` / `RecordingSessionCoordinator` / `RecordingServiceLocatorImpl`。`CapturePersistenceService` 与 `CaptureStorage` 共用同一个 `CaptureReferenceLedger` 实例。`Application.onCreate` 安装 locator，并在两个独立的 IO scope 中执行录像恢复与照片恢复：结果分别放入 `recordingRecoveries: StateFlow<List<RecordingRecovery>>` 与 `captureRecovery: StateFlow<CaptureRecoveryReport>`；恢复失败只记录日志，不阻塞启动。导航留在 `app`，负责把这些进程级对象装配进 feature ViewModel。
+`AppGraph` 创建 `AppSettings`、`CameraSession`、`CameraXCapabilityProbe`、`FileStyleRepository`、`CaptureStorage`、`MediaStoreGallery`、`ImagePipeline`、`HeifExporter`、`CameraController`、`SessionWatchdog`、`RawCapturer`，以及录像链路的 `CaptureFileStore` / `CapturePersistenceService` / `VideoRecoveryInspector` / `AppRecordingNotificationFactory` / `RecordingSessionCoordinator` / `RecordingServiceLocatorImpl`。`CapturePersistenceService` 与 `CaptureStorage` 共用同一个 `CaptureReferenceLedger` 与同一个 `photoMutex`，发布、另存为、删除引用与启动恢复因此串行。`Application.onCreate` 安装 locator，并在两个独立的 IO scope 中执行录像恢复与照片恢复：结果分别放入 `recordingRecoveries: StateFlow<List<RecordingRecovery>>` 与 `captureRecovery: StateFlow<CaptureRecoveryReport>`；恢复失败只记录日志，不阻塞启动，`CancellationException` 继续向上抛出。导航留在 `app`，负责把这些进程级对象装配进 feature ViewModel。
 
 ---
 

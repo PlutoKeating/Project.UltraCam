@@ -45,6 +45,9 @@ enum class CaptureRecoveryAction {
 
     /** 账本本身损坏：已隔离并重建常规引用。 */
     CORRUPT_LEDGER,
+
+    /** 单条恢复动作失败；报告继续处理其他条目，不中断整轮恢复。 */
+    RECOVERY_FAILED,
 }
 
 data class CaptureRecovery(
@@ -57,8 +60,9 @@ data class CaptureRecovery(
 /**
  * 一次启动恢复的结果。
  *
- * 报告只描述真正发生的修复；重复执行恢复不会重复报告同一个动作，
- * 因此第二次调用返回空报告即可证明恢复是幂等的。
+ * [entries] 同时包含状态变更和诊断信息（例如损坏 sidecar）。诊断条目在后续
+ * 启动中可能重复出现，因此幂等性以 [hasMutations] 为准：第二次恢复应为
+ * `hasMutations == false`，且文件字节不变；不能仅用 [isEmpty] 判断。
  */
 data class CaptureRecoveryReport(
     val entries: List<CaptureRecovery> = emptyList(),
@@ -66,7 +70,23 @@ data class CaptureRecoveryReport(
 ) {
     val isEmpty: Boolean get() = entries.isEmpty() && !ledgerCorrupt
 
+    /** 本轮是否真的改变过文件或账本；诊断-only 条目不算变更。 */
+    val hasMutations: Boolean get() = entries.any { it.action in MUTATING_ACTIONS }
+
     fun count(action: CaptureRecoveryAction): Int = entries.count { it.action == action }
+
+    private companion object {
+        val MUTATING_ACTIONS = setOf(
+            CaptureRecoveryAction.COMMITTED_STAGING,
+            CaptureRecoveryAction.ROLLED_BACK_STAGING,
+            CaptureRecoveryAction.DELETED_PENDING_MEDIA,
+            CaptureRecoveryAction.REPAIRED_LEDGER,
+            CaptureRecoveryAction.DROPPED_REFERENCE,
+            CaptureRecoveryAction.DELETED_ORPHAN_ORIGINALS,
+            CaptureRecoveryAction.QUARANTINED_ORIGINALS,
+            CaptureRecoveryAction.CORRUPT_LEDGER,
+        )
+    }
 }
 
 /**
@@ -83,9 +103,9 @@ class CapturePersistenceService(
     private val references: CaptureReferenceLedger =
         CaptureReferenceLedger(File(photoStore.root, CaptureReferenceLedger.FILE_NAME)),
     private val publisher: PhotoPublisher = gallery,
+    /** 与 [CaptureStorage.photoMutex] 共用，保证发布/删除/恢复不会交叉。 */
+    private val photoLock: Mutex = Mutex(),
 ) : RecordingPersistence, PhotoPersistence {
-
-    private val photoLock = Mutex()
 
     override suspend fun newPartial(capturedAtMillis: Long, hasAudio: Boolean): PartialRecording =
         withContext(Dispatchers.IO) { fileStore.newPartial(capturedAtMillis, hasAudio) }
@@ -146,11 +166,11 @@ class CapturePersistenceService(
         originalSetId: String,
     ): Uri = photoLock.withLock {
         withContext(Dispatchers.IO) {
-            check(photoStore.hasOriginals(photoStore.committedDirectory(originalSetId))) {
-                "原图集合不存在：$originalSetId"
-            }
             var staged: File? = null
             try {
+                check(photoStore.hasOriginals(photoStore.committedDirectory(originalSetId))) {
+                    "原图集合不存在：$originalSetId"
+                }
                 staged = photoStore.stageMetadata(captureId, sidecar)
                 withContext(NonCancellable) {
                     publishAndCommit(staged, jpeg, captureId, sidecar, originalSetId)
@@ -291,15 +311,47 @@ class CapturePersistenceService(
     private suspend fun recoverCapturesLocked(): CaptureRecoveryReport {
         val report = mutableListOf<CaptureRecovery>()
 
-        // 1. 崩溃残留的 pending 行：只删 UltraCam 两个目录里的行。
-        for (uri in gallery.pendingUltraCamImages()) {
-            val captureId = runCatching { gallery.captureIdOf(uri) }.getOrNull()
-            gallery.delete(uri)
+        fun failure(captureId: String?, detail: String) {
             report += CaptureRecovery(
-                action = CaptureRecoveryAction.DELETED_PENDING_MEDIA,
+                action = CaptureRecoveryAction.RECOVERY_FAILED,
                 captureId = captureId,
-                detail = uri.toString(),
+                detail = detail,
             )
+        }
+
+        // 1. 崩溃残留的 pending 行：只删 UltraCam 两个目录里的行。
+        val pending = try {
+            gallery.pendingUltraCamImages()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            failure(null, "扫描 pending 失败：${error.message}")
+            emptyList()
+        }
+        for (uri in pending) {
+            try {
+                val captureId = try {
+                    gallery.captureIdOf(uri)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    null
+                }
+                val deleted = gallery.delete(uri)
+                if (deleted > 0) {
+                    report += CaptureRecovery(
+                        action = CaptureRecoveryAction.DELETED_PENDING_MEDIA,
+                        captureId = captureId,
+                        detail = uri.toString(),
+                    )
+                } else {
+                    failure(captureId, "pending 行删除未生效：$uri")
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                failure(null, "删除 pending 行失败：$uri：${error.message}")
+            }
         }
 
         // 2. 账本损坏时先隔离并重建常规引用；本轮不删除任何原图目录。
@@ -308,27 +360,46 @@ class CapturePersistenceService(
             references.references()
         } catch (error: CaptureLedgerException) {
             ledgerCorrupt = true
-            val quarantined = runCatching { references.quarantineCorrupt() }.getOrNull()
+            val quarantined = try {
+                references.quarantineCorrupt()
+            } catch (cleanup: CancellationException) {
+                throw cleanup
+            } catch (cleanup: Throwable) {
+                failure(null, "隔离损坏账本失败：${cleanup.message}")
+                null
+            }
             report += CaptureRecovery(
                 action = CaptureRecoveryAction.CORRUPT_LEDGER,
                 detail = quarantined?.name,
             )
             emptyList()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            failure(null, "读取引用账本失败：${error.message}")
+            return CaptureRecoveryReport(report)
         }
+
         // 账本已记录媒体 URI 的照片无需再逐行读 EXIF；只有升级前/未补账本的行才回退。
         val knownCaptureIds = ledger.mapNotNull { reference ->
             reference.mediaUri?.let { it to reference.captureId }
         }.toMap()
-        val published = gallery.publishedPhotos(knownCaptureIds)
-            .associateBy { it.captureId }
+        val published = try {
+            gallery.publishedPhotos(knownCaptureIds).associateBy { it.captureId }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            failure(null, "扫描已发布照片失败：${error.message}")
+            return CaptureRecoveryReport(report, ledgerCorrupt)
+        }
 
-        // 3. staging：已发布则补提交，否则回滚。
+        // 3. staging：已发布则补提交，否则回滚。单条失败只报告，不中断整轮。
         for (staged in photoStore.stagingDirectories()) {
             val captureId = staged.name
-            val media = published[captureId]
-            val committed = photoStore.committedDirectory(captureId)
-            if (media != null && !committed.exists()) {
-                try {
+            try {
+                val media = published[captureId]
+                val committed = photoStore.committedDirectory(captureId)
+                if (media != null && !committed.exists()) {
                     photoStore.commit(staged)
                     val knownSet = ledger.firstOrNull { it.captureId == captureId }?.originalSetId
                     val set = when {
@@ -344,151 +415,193 @@ class CapturePersistenceService(
                         captureId = captureId,
                         originalSetId = set,
                     )
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Throwable) {
-                    // 保留 staged 供下次启动重试；不报告成功。
+                } else {
+                    photoStore.rollback(staged)
+                    report += CaptureRecovery(
+                        action = CaptureRecoveryAction.ROLLED_BACK_STAGING,
+                        captureId = captureId,
+                    )
                 }
-            } else {
-                photoStore.rollback(staged)
-                report += CaptureRecovery(
-                    action = CaptureRecoveryAction.ROLLED_BACK_STAGING,
-                    captureId = captureId,
-                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                // 保留 staged 供下次启动重试；不报告成功。
+                failure(captureId, "提交/回滚暂存失败：${error.message}")
             }
         }
 
         if (ledgerCorrupt) {
             // 只重建「媒体行 + 同名原图目录」的常规引用，避免下次把正常照片当孤儿。
             for (media in published.values) {
-                val directory = photoStore.committedDirectory(media.captureId)
-                if (photoStore.hasOriginals(directory)) {
-                    runCatching {
+                try {
+                    val directory = photoStore.committedDirectory(media.captureId)
+                    if (photoStore.hasOriginals(directory)) {
                         references.record(media.captureId, media.captureId, media.uri.toString())
                     }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    failure(media.captureId, "重建引用失败：${error.message}")
                 }
             }
             return CaptureRecoveryReport(report, ledgerCorrupt = true)
         }
 
         // 4. 先隔离损坏的原图目录：账本清理绝不能把「有字节但不可读」的原图当孤儿删掉。
+        val protectedOrphans = mutableSetOf<String>()
         for (directory in photoStore.committedDirectories()) {
             if (!photoStore.hasOriginalFiles(directory)) continue
             if (photoStore.hasOriginals(directory)) continue
             val captureId = directory.name
-            val quarantined = photoStore.quarantineCommitted(directory)
-            for (reference in references.referencesTo(captureId)) {
-                references.remove(reference.captureId)
-                if (reference.captureId != captureId) {
-                    photoStore.deleteCommitted(reference.captureId)
+            try {
+                val quarantined = photoStore.quarantineCommitted(directory)
+                for (reference in references.referencesTo(captureId)) {
+                    references.remove(reference.captureId)
+                    if (reference.captureId != captureId) {
+                        photoStore.deleteCommitted(reference.captureId)
+                    }
                 }
+                report += CaptureRecovery(
+                    action = CaptureRecoveryAction.QUARANTINED_ORIGINALS,
+                    captureId = captureId,
+                    originalSetId = captureId,
+                    detail = quarantined.name,
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                // 隔离失败时保留现场，后续账本清理不得删除这份损坏数据。
+                protectedOrphans += captureId
+                failure(captureId, "隔离损坏原图失败：${error.message}")
             }
-            report += CaptureRecovery(
-                action = CaptureRecoveryAction.QUARANTINED_ORIGINALS,
-                captureId = captureId,
-                originalSetId = captureId,
-                detail = quarantined.name,
-            )
         }
 
-        // 5. 账本 → 媒体：媒体已删的引用要释放；计数归零才删原图。
-        for (reference in ledger) {
-            if (references.reference(reference.captureId) == null) continue
-            val media = published[reference.captureId]
-            if (media == null) {
-                val removal = references.remove(reference.captureId)
-                if (reference.originalSetId != null && reference.originalSetId != reference.captureId) {
-                    photoStore.deleteCommitted(reference.captureId)
-                }
-                if (removal.remainingForSet == 0 && reference.originalSetId != null) {
-                    photoStore.deleteCommitted(reference.originalSetId)
+        // 5. 已发布照片缺少账本：必须先补引用，再释放「媒体已删」的引用。
+        //    否则旧账本里只有副本引用时，会先把仍在相册的源照片原图删掉。
+        for (media in published.values) {
+            try {
+                if (references.reference(media.captureId) != null) continue
+                val directory = photoStore.committedDirectory(media.captureId)
+                if (photoStore.hasOriginals(directory)) {
+                    references.record(media.captureId, media.captureId, media.uri.toString())
                     report += CaptureRecovery(
-                        action = CaptureRecoveryAction.DELETED_ORPHAN_ORIGINALS,
-                        captureId = reference.captureId,
-                        originalSetId = reference.originalSetId,
+                        action = CaptureRecoveryAction.REPAIRED_LEDGER,
+                        captureId = media.captureId,
+                        originalSetId = media.captureId,
                     )
-                } else {
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                failure(media.captureId, "补账本失败：${error.message}")
+            }
+        }
+
+        // 6. 账本 → 媒体：媒体已删的引用要释放；计数归零才删原图。
+        for (reference in ledger) {
+            try {
+                if (references.reference(reference.captureId) == null) continue
+                val media = published[reference.captureId]
+                if (media == null) {
+                    val removal = references.remove(reference.captureId)
+                    if (reference.originalSetId != null && reference.originalSetId != reference.captureId) {
+                        photoStore.deleteCommitted(reference.captureId)
+                    }
+                    if (removal.remainingForSet == 0 && reference.originalSetId != null) {
+                        if (reference.originalSetId in protectedOrphans) {
+                            report += CaptureRecovery(
+                                action = CaptureRecoveryAction.DROPPED_REFERENCE,
+                                captureId = reference.captureId,
+                                originalSetId = reference.originalSetId,
+                                detail = "隔离失败，保留损坏原图",
+                            )
+                        } else {
+                            photoStore.deleteCommitted(reference.originalSetId)
+                            report += CaptureRecovery(
+                                action = CaptureRecoveryAction.DELETED_ORPHAN_ORIGINALS,
+                                captureId = reference.captureId,
+                                originalSetId = reference.originalSetId,
+                            )
+                        }
+                    } else {
+                        report += CaptureRecovery(
+                            action = CaptureRecoveryAction.DROPPED_REFERENCE,
+                            captureId = reference.captureId,
+                            originalSetId = reference.originalSetId,
+                        )
+                    }
+                    continue
+                }
+                val set = reference.originalSetId
+                if (set == null) {
+                    if (reference.mediaUri != media.uri.toString()) {
+                        references.linkMedia(reference.captureId, media.uri.toString())
+                    }
+                    continue
+                }
+                val directory = photoStore.committedDirectory(set)
+                if (!photoStore.hasOriginalFiles(directory)) {
+                    references.remove(reference.captureId)
+                    if (set != reference.captureId) photoStore.deleteCommitted(reference.captureId)
                     report += CaptureRecovery(
                         action = CaptureRecoveryAction.DROPPED_REFERENCE,
                         captureId = reference.captureId,
-                        originalSetId = reference.originalSetId,
+                        originalSetId = set,
+                        detail = "原图目录不存在",
                     )
+                    continue
                 }
-                continue
-            }
-            val set = reference.originalSetId
-            if (set == null) {
                 if (reference.mediaUri != media.uri.toString()) {
                     references.linkMedia(reference.captureId, media.uri.toString())
                 }
-                continue
-            }
-            val directory = photoStore.committedDirectory(set)
-            if (!photoStore.hasOriginalFiles(directory)) {
-                references.remove(reference.captureId)
-                if (set != reference.captureId) photoStore.deleteCommitted(reference.captureId)
-                report += CaptureRecovery(
-                    action = CaptureRecoveryAction.DROPPED_REFERENCE,
-                    captureId = reference.captureId,
-                    originalSetId = set,
-                    detail = "原图目录不存在",
-                )
-                continue
-            }
-            if (reference.mediaUri != media.uri.toString()) {
-                references.linkMedia(reference.captureId, media.uri.toString())
-            }
-        }
-
-        // 6. 已发布照片缺少账本：补引用（升级前数据与「commit 后崩溃」）。
-        for (media in published.values) {
-            if (references.reference(media.captureId) != null) continue
-            val directory = photoStore.committedDirectory(media.captureId)
-            if (photoStore.hasOriginals(directory)) {
-                references.record(media.captureId, media.captureId, media.uri.toString())
-                report += CaptureRecovery(
-                    action = CaptureRecoveryAction.REPAIRED_LEDGER,
-                    captureId = media.captureId,
-                    originalSetId = media.captureId,
-                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                failure(reference.captureId, "释放引用失败：${error.message}")
             }
         }
 
         // 7. 扫描私有目录：清理无引用孤儿，报告损坏的 sidecar。
         for (directory in photoStore.committedDirectories()) {
             val captureId = directory.name
-            if (photoStore.hasOriginalFiles(directory)) {
-                // 损坏原图已在第 4 步隔离；这里只会看到可用原图。
-                if (!photoStore.hasOriginals(directory)) continue
-                if (references.referencesTo(captureId).isEmpty()) {
-                    photoStore.deleteCommitted(captureId)
-                    report += CaptureRecovery(
-                        action = CaptureRecoveryAction.DELETED_ORPHAN_ORIGINALS,
-                        captureId = captureId,
-                        originalSetId = captureId,
-                    )
-                } else if (photoStore.sidecarCorruption(captureId)) {
-                    report += CaptureRecovery(
-                        action = CaptureRecoveryAction.CORRUPT_SIDECAR,
-                        captureId = captureId,
-                        originalSetId = captureId,
-                    )
+            try {
+                if (photoStore.hasOriginalFiles(directory)) {
+                    // 损坏原图已在第 4 步隔离；这里只会看到可用原图。
+                    if (!photoStore.hasOriginals(directory)) continue
+                    if (references.referencesTo(captureId).isEmpty()) {
+                        photoStore.deleteCommitted(captureId)
+                        report += CaptureRecovery(
+                            action = CaptureRecoveryAction.DELETED_ORPHAN_ORIGINALS,
+                            captureId = captureId,
+                            originalSetId = captureId,
+                        )
+                    } else if (photoStore.sidecarCorruption(captureId)) {
+                        report += CaptureRecovery(
+                            action = CaptureRecoveryAction.CORRUPT_SIDECAR,
+                            captureId = captureId,
+                            originalSetId = captureId,
+                        )
+                    }
+                } else {
+                    // 只有 sidecar 的目录属于共享 capture。媒体仍在时保留，
+                    // 即使账本丢失也不删除用户的再编辑设置。
+                    if (references.reference(captureId) == null && published[captureId] == null) {
+                        photoStore.deleteCommitted(captureId)
+                        report += CaptureRecovery(
+                            action = CaptureRecoveryAction.DELETED_ORPHAN_ORIGINALS,
+                            captureId = captureId,
+                        )
+                    } else if (photoStore.sidecarCorruption(captureId)) {
+                        report += CaptureRecovery(
+                            action = CaptureRecoveryAction.CORRUPT_SIDECAR,
+                            captureId = captureId,
+                        )
+                    }
                 }
-            } else {
-                // 只有 sidecar 的目录属于共享 capture。媒体仍在时保留，
-                // 即使账本丢失也不删除用户的再编辑设置。
-                if (references.reference(captureId) == null && published[captureId] == null) {
-                    photoStore.deleteCommitted(captureId)
-                    report += CaptureRecovery(
-                        action = CaptureRecoveryAction.DELETED_ORPHAN_ORIGINALS,
-                        captureId = captureId,
-                    )
-                } else if (photoStore.sidecarCorruption(captureId)) {
-                    report += CaptureRecovery(
-                        action = CaptureRecoveryAction.CORRUPT_SIDECAR,
-                        captureId = captureId,
-                    )
-                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                failure(captureId, "清理私有目录失败：${error.message}")
             }
         }
 

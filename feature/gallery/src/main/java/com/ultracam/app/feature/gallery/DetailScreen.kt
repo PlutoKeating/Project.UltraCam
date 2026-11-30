@@ -81,8 +81,9 @@ data class DetailUiState(
 /**
  * 详情与再编辑。
  *
- * 只要原图还在（`filesDir/captures/<id>/`），改风格/改版式就是重新渲染一次，
- * 不动原始文件；保存会写成一张新照片，并把原图复制给新 id，保证两张都能再编辑。
+ * 只要原图还在（`filesDir/captures/<id>/` 或其共享原图集合），改风格/改版式就是
+ * 重新渲染一次，不动原始文件；另存为会写成一张新照片并引用同一个原图集合，
+ * 不复制原图，两张都能继续再编辑。
  */
 class DetailViewModel(
     private val gallery: MediaStoreGallery,

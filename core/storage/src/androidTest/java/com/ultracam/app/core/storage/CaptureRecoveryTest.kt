@@ -14,6 +14,9 @@ import com.ultracam.app.core.model.RoleOriginals
 import com.ultracam.app.core.model.StyleParams
 import com.ultracam.app.core.model.VideoPlaybackInfo
 import com.ultracam.app.core.model.VideoPlaybackInspector
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -65,6 +68,7 @@ class CaptureRecoveryTest {
             gallery = gallery,
             photoStore = storage.photoStore,
             references = storage.references,
+            photoLock = storage.photoMutex,
         )
     }
 
@@ -196,6 +200,11 @@ class CaptureRecoveryTest {
             "keep_$token.jpg",
             "image/jpeg",
         )
+        val sibling = insertPending(
+            "Pictures/UltraCamSibling",
+            "keep_sibling_$token.jpg",
+            "image/jpeg",
+        )
         try {
             val report = service.recoverCaptures()
 
@@ -203,8 +212,10 @@ class CaptureRecoveryTest {
             assertFalse(rowExists(picture))
             assertFalse(rowExists(raw))
             assertTrue("不得删除其他目录的媒体", rowExists(foreign))
+            assertTrue("前缀 LIKE 不得误删同名兄弟目录", rowExists(sibling))
         } finally {
             context.contentResolver.delete(foreign, null, null)
+            context.contentResolver.delete(sibling, null, null)
         }
     }
 
@@ -343,5 +354,156 @@ class CaptureRecoveryTest {
         assertTrue(
             gallery.publishedPhotos().any { it.captureId == id && it.uri == uri },
         )
+    }
+
+    @Test
+    fun saveAsNewFromUnledgeredSourceSurvivesDeletingTheCopy() = runBlocking {
+        val source = newId()
+        publish(source)
+        commitOriginals(source, RoleOriginals(back, null))
+        // 模拟升级前/账本丢失：源照片仍在相册，但账本里没有它。
+        assertNull(storage.references.reference(source))
+        val copy = "copy_${newId()}"
+
+        storage.saveAsNewReference(copy, source)
+        storage.deleteReference(copy)
+
+        assertTrue(
+            "删除共享副本不得摧毁仍在相册里的源照片原图",
+            File(root, source).isDirectory,
+        )
+        assertArrayEquals(
+            back,
+            File(File(root, source), RoleOriginalStore.BACK_FILE).readBytes(),
+        )
+        assertNotNull(storage.references.reference(source))
+    }
+
+    @Test
+    fun recoveryRegistersPublishedSourceBeforeDroppingCopyReference() = runBlocking {
+        val source = newId()
+        publish(source)
+        commitOriginals(source, RoleOriginals(back, null))
+        val copy = "copy_${newId()}"
+        // 旧账本/崩溃窗口：只有副本引用，源照片没有引用。
+        storage.references.record(copy, source, mediaUri = null)
+
+        val report = service.recoverCaptures()
+
+        assertTrue(
+            "恢复必须先登记已发布源照片，再释放副本引用",
+            File(root, source).isDirectory,
+        )
+        assertArrayEquals(
+            back,
+            File(File(root, source), RoleOriginalStore.BACK_FILE).readBytes(),
+        )
+        assertNotNull(storage.references.reference(source))
+        assertNull(storage.references.reference(copy))
+        assertEquals(1, report.count(CaptureRecoveryAction.REPAIRED_LEDGER))
+    }
+
+    @Test
+    fun concurrentCopyDeleteAndRecoveryKeepTheSourceOriginals() = runBlocking {
+        val source = newId()
+        publish(source)
+        commitOriginals(source, RoleOriginals(back, null))
+        val copy = "copy_${newId()}"
+        storage.saveAsNewReference(copy, source)
+
+        coroutineScope {
+            val delete = async(Dispatchers.Default) {
+                storage.deleteReference(copy)
+            }
+            val recovery = async(Dispatchers.Default) {
+                service.recoverCaptures()
+            }
+            delete.await()
+            recovery.await()
+        }
+
+        assertTrue("删除与恢复并发时源照片原图必须保留", File(root, source).isDirectory)
+    }
+
+    @Test
+    fun corruptLedgerIsQuarantinedWithoutDeletingPrivateDirectories() = runBlocking {
+        val published = newId()
+        publish(published)
+        commitOriginals(published, RoleOriginals(back, null))
+        val orphan = "orphan_${newId()}"
+        commitOriginals(orphan, RoleOriginals(back, null))
+        File(root, CaptureReferenceLedger.FILE_NAME).writeText("{ not json")
+
+        val report = service.recoverCaptures()
+
+        assertTrue(report.ledgerCorrupt)
+        assertEquals(1, report.count(CaptureRecoveryAction.CORRUPT_LEDGER))
+        assertTrue("损坏账本本轮不得删除任何私有目录", File(root, orphan).isDirectory)
+        assertTrue(
+            "损坏账本必须改名保留",
+            File(root, "${CaptureReferenceLedger.FILE_NAME}.corrupt").isFile,
+        )
+        assertEquals(
+            "已发布照片的常规引用要重建",
+            published,
+            storage.references.reference(published)?.originalSetId,
+        )
+        storage.references.record(orphan, orphan, null)
+        assertEquals(orphan, storage.references.reference(orphan)?.originalSetId)
+    }
+
+    @Test
+    fun corruptSidecarIsReportedAndOriginalsSurviveRepeatedRecovery() = runBlocking {
+        val id = newId()
+        val uri = publish(id)
+        commitOriginals(id, RoleOriginals(back, null))
+        val directory = File(root, id)
+        File(directory, RoleOriginalStore.SIDECAR_FILE).writeText("{ broken")
+        storage.references.record(id, id, uri.toString())
+
+        val first = service.recoverCaptures()
+        assertEquals(1, first.count(CaptureRecoveryAction.CORRUPT_SIDECAR))
+        assertArrayEquals(back, File(directory, RoleOriginalStore.BACK_FILE).readBytes())
+
+        val second = service.recoverCaptures()
+        assertEquals("损坏 sidecar 的诊断可以重复报告", 1, second.count(CaptureRecoveryAction.CORRUPT_SIDECAR))
+        assertFalse("重复恢复不得再改变状态", second.hasMutations)
+        assertArrayEquals(back, File(directory, RoleOriginalStore.BACK_FILE).readBytes())
+        assertTrue(File(directory, RoleOriginalStore.SIDECAR_FILE).isFile)
+    }
+
+    @Test
+    fun recoveryRecordsPerEntryFailureAndContinues() = runBlocking {
+        // 让隔离目标 `.corrupt` 变成普通文件，使损坏原图的移动失败。
+        root.mkdirs()
+        File(root, PhotoFileStore.CORRUPT_DIR).writeText("not a directory")
+        val broken = newId()
+        val brokenDir = File(root, broken).apply { mkdirs() }
+        File(brokenDir, RoleOriginalStore.BACK_FILE).writeBytes(ByteArray(0))
+        storage.references.record(broken, broken, null)
+        val staged = newId()
+        storage.photoStore.stage(staged, RoleOriginals(back, null), sidecar())
+
+        val report = service.recoverCaptures()
+
+        assertTrue("单条失败必须记录到报告", report.count(CaptureRecoveryAction.RECOVERY_FAILED) >= 1)
+        assertEquals(1, report.count(CaptureRecoveryAction.ROLLED_BACK_STAGING))
+        assertTrue("单条失败不得中断其他恢复动作", report.hasMutations)
+        assertFalse(File(root, PhotoFileStore.STAGING_DIR).exists())
+        assertTrue("隔离失败时损坏原图必须保留", brokenDir.isDirectory)
+    }
+
+    @Test
+    fun saveAsNewMissingOriginalSetDropsPreRegisteredReference() = runBlocking {
+        val copy = "copy_${newId()}"
+        val missing = "missing_${newId()}"
+        storage.references.record(copy, missing, null)
+
+        val error = runCatching {
+            service.saveAsNew(jpegBytes(), copy, sidecar(), missing)
+        }.exceptionOrNull()
+
+        assertNotNull(error)
+        assertNull("检查失败也必须清掉发布前登记的引用", storage.references.reference(copy))
     }
 }

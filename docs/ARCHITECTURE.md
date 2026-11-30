@@ -98,15 +98,16 @@ captures/references.json         （临时文件 + 原子替换）
 ```
 
 - 任一步失败都删除本次 pending/published 行与暂存目录；`commit` 因同名目录已存在而失败时只删新行，**旧照片原图不动**。发布与提交在 `NonCancellable` 中完成，取消仍继续向上传播。
-- 另存为不复制原图：新 captureId 只写自己的 `sidecar.json` 并通过引用账本指向同一 `originalSetId`。删除时先减引用，计数归零才删除原图目录；相册列表删除与详情删除走同一条路径。
-- 启动恢复由 `CapturePersistenceService.recoverCaptures()` 执行，幂等且只触碰 `Pictures/UltraCam` / `DCIM/UltraCam` 的 UltraCam 行与 `captures/`：
-  1. 删除崩溃残留 pending 行；
+- 另存为不复制原图：新 captureId 只写自己的 `sidecar.json` 并通过引用账本指向同一 `originalSetId`。源集合若还没有账本记录（升级前数据/账本丢失），先补登源引用再登记副本，避免删除副本时把仍在相册里的源照片原图当孤儿。删除时先减引用，计数归零才删除原图目录；相册列表删除与详情删除走同一条路径，并与发布/恢复共用同一把 `photoMutex`。
+- 启动恢复由 `CapturePersistenceService.recoverCaptures()` 执行，只触碰 `Pictures/UltraCam` / `DCIM/UltraCam` 的直接子项与 `captures/`：
+  1. 删除崩溃残留 pending 行，`delete` 返回 0 行按失败记录；
   2. 已发布 + staged 原图 → 补提交、补账本；
   3. 无媒体行的 staged 事务 → 回滚；
-  4. 已发布但缺账本 → 补引用；
-  5. 媒体已删的引用 → 释放，计数归零才删原图；
-  6. 损坏原图整体移入 `captures/.corrupt/`，损坏 sidecar 保留并报告；
-  7. 重复执行不产生新动作。损坏的账本改名保留，本轮不删除任何原图目录。
+  4. **先**补登已发布但缺账本的照片，**再**释放媒体已删的引用；顺序颠倒会删掉仍被旧副本引用、但自身未登记的源照片原图；
+  5. 计数归零才删原图；
+  6. 损坏原图整体移入 `captures/.corrupt/`，隔离失败时保留现场；损坏 sidecar 保留并报告；
+  7. 单条失败记录 `RECOVERY_FAILED` 后继续，`CancellationException` 继续抛出；
+  8. 幂等以 `hasMutations == false` 与文件字节不变为准；损坏 sidecar 诊断可能重复出现。损坏的账本改名保留，本轮不删除任何原图目录。
 - HDR 原片先于 SDR 处理版发布，是独立可重试的媒体记录；SDR 事务失败不会删除已发布的 HDR 原片。
 
 ## 4. 双摄拍照管线

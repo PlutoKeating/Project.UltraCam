@@ -61,6 +61,7 @@ class AppGraph(context: Context) {
         gallery,
         captureStorage.photoStore,
         references = captureStorage.references,
+        photoLock = captureStorage.photoMutex,
     )
     val recordingCoordinator = RecordingSessionCoordinator(
         controller = controller,

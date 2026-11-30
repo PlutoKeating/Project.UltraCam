@@ -411,11 +411,13 @@ class PhotoPublicationTest {
             return publishRows
         }
 
-        override fun delete(uri: Uri) {
+        override fun delete(uri: Uri): Int {
+            val existed = uri in pending || uri in published
             pending -= uri
             published -= uri
             captureIds -= uri
             bytes -= uri
+            return if (existed) 1 else 0
         }
     }
 }

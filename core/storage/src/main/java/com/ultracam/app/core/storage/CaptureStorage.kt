@@ -7,6 +7,8 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 原图、sidecar 与引用账本的私有存储。
@@ -15,6 +17,10 @@ import java.util.Locale
  * 系统清理，保证「再编辑」永远有原片可用。共享原图由
  * [CaptureReferenceLedger] 记录 `captureId → originalSetId`，另存为只增加引用，
  * 删除时引用计数归零才删除原图目录。
+ *
+ * [photoMutex] 与 [CapturePersistenceService] 共用：引用变更、发布事务与启动
+ * 恢复必须串行，否则恢复可能在 `deleteReference` 减计数的间隙把仍在相册里的
+ * 源照片原图当成孤儿删除。
  */
 class CaptureStorage internal constructor(private val root: File) {
 
@@ -27,6 +33,9 @@ class CaptureStorage internal constructor(private val root: File) {
 
     /** captureId → 原图集合 / 媒体 URI 的引用账本。 */
     val references = CaptureReferenceLedger(File(root, CaptureReferenceLedger.FILE_NAME))
+
+    /** 照片发布、另存为、删除引用与启动恢复共享的互斥锁。 */
+    val photoMutex = Mutex()
 
     private val idLock = Any()
     private var lastStamp: String? = null
@@ -80,15 +89,25 @@ class CaptureStorage internal constructor(private val root: File) {
     /**
      * 另存为：把新 captureId 引用到同一份原图集合，不复制文件。
      *
-     * 先登记引用再发布成片：发布失败时服务会移除这条引用；即使进程在两步之间
-     * 崩溃，恢复扫描也只会丢弃没有媒体行的引用，不会删除仍被源照片使用的原图。
+     * 源照片可能来自升级前数据或账本丢失，账本里还没有它自己的引用。这里先
+     * 补登「源集合 → 源集合」，否则删除新副本时会把仍在相册里的源照片原图
+     * 当成零引用孤儿删掉。先登记再发布；发布失败由服务移除新引用。
      */
-    fun saveAsNewReference(newCaptureId: String, originalSetId: String) {
-        require(newCaptureId != originalSetId) { "另存为必须使用新的 captureId" }
-        check(store.load(originalSetId) != null) { "原图集合不存在：$originalSetId" }
+    suspend fun saveAsNewReference(newCaptureId: String, originalSetId: String) = photoMutex.withLock {
+        // 源 capture 自己可能也是共享副本；解析到真正的原图集合。
+        val set = references.reference(originalSetId)?.originalSetId ?: originalSetId
+        require(newCaptureId != set) { "另存为必须使用新的 captureId" }
+        check(store.load(set) != null) { "原图集合不存在：$set" }
+        if (references.reference(set) == null) {
+            references.record(
+                captureId = set,
+                originalSetId = set,
+                mediaUri = null,
+            )
+        }
         references.record(
             captureId = newCaptureId,
-            originalSetId = originalSetId,
+            originalSetId = set,
             mediaUri = null,
         )
     }
@@ -96,29 +115,27 @@ class CaptureStorage internal constructor(private val root: File) {
     /**
      * 删除一张照片的引用；原图集合的引用计数归零才删除私有原图。
      *
-     * 先删 MediaStore 行还是先减引用都可以：恢复扫描会把「账本有、媒体没了」
-     * 的引用清掉，也会把「媒体在、账本没补上」的引用补回来。
+     * 与发布/恢复共用 [photoMutex]。源照片的引用由 [saveAsNewReference] 或启动
+     * 恢复先行登记，因此删除副本不会把仍在相册里的源照片原图当成孤儿。
      */
-    fun deleteReference(captureId: String) {
-        synchronized(idLock) {
-            val removal = references.remove(captureId)
-            val reference = removal.reference
-            if (reference == null) {
-                // 升级前的照片没有账本记录；只有确实没有其他引用指向这个目录时才删。
-                if (references.referencesTo(captureId).isEmpty()) {
-                    photoStore.deleteCommitted(captureId)
-                }
-                return
-            }
-            val set = reference.originalSetId
-            if (set == null) {
+    suspend fun deleteReference(captureId: String) = photoMutex.withLock {
+        val removal = references.remove(captureId)
+        val reference = removal.reference
+        if (reference == null) {
+            // 升级前的照片没有账本记录；只有确实没有其他引用指向这个目录时才删。
+            if (references.referencesTo(captureId).isEmpty()) {
                 photoStore.deleteCommitted(captureId)
-                return
             }
-            // 共享 capture 自己只有一个 sidecar 目录；原图集合可能仍被其他 capture 引用。
-            if (set != captureId) photoStore.deleteCommitted(captureId)
-            if (removal.remainingForSet == 0) photoStore.deleteCommitted(set)
+            return@withLock
         }
+        val set = reference.originalSetId
+        if (set == null) {
+            photoStore.deleteCommitted(captureId)
+            return@withLock
+        }
+        // 共享 capture 自己只有一个 sidecar 目录；原图集合可能仍被其他 capture 引用。
+        if (set != captureId) photoStore.deleteCommitted(captureId)
+        if (removal.remainingForSet == 0) photoStore.deleteCommitted(set)
     }
 
     fun totalBytes(): Long = store.totalBytes()
