@@ -15,6 +15,7 @@ import com.ultracam.app.core.render.ImagePipeline
 import com.ultracam.app.core.storage.AppSettings
 import com.ultracam.app.core.storage.CaptureFileStore
 import com.ultracam.app.core.storage.CapturePersistenceService
+import com.ultracam.app.core.storage.CaptureRecoveryReport
 import com.ultracam.app.core.storage.CaptureStorage
 import com.ultracam.app.core.storage.FileStyleRepository
 import com.ultracam.app.core.storage.HeifEncoderProbe
@@ -59,6 +60,7 @@ class AppGraph(context: Context) {
         CaptureFileStore(File(appContext.filesDir, "recordings"), videoInspector),
         gallery,
         captureStorage.photoStore,
+        references = captureStorage.references,
     )
     val recordingCoordinator = RecordingSessionCoordinator(
         controller = controller,
@@ -73,7 +75,14 @@ class AppGraph(context: Context) {
     private val mutableRecoveries = MutableStateFlow(emptyList<RecordingRecovery>())
     val recordingRecoveries: StateFlow<List<RecordingRecovery>> = mutableRecoveries.asStateFlow()
 
+    private val mutableCaptureRecovery = MutableStateFlow(CaptureRecoveryReport())
+    val captureRecovery: StateFlow<CaptureRecoveryReport> = mutableCaptureRecovery.asStateFlow()
+
     fun submitRecoveries(results: List<RecordingRecovery>) {
         mutableRecoveries.value = results
+    }
+
+    fun submitCaptureRecovery(report: CaptureRecoveryReport) {
+        mutableCaptureRecovery.value = report
     }
 }

@@ -207,3 +207,61 @@ git diff --check
 ```
 
 Task 6 的根门控、离线检查与提交证据在 `.superpowers/sdd/2026-11-30-camera-recording-reliability/task-6-report.md`。本任务没有提交 APK、缓存、凭据或个人机器路径。
+
+---
+
+## 10. 数据与格式正确性（Task 1–8，2026-12-01）
+
+### 10.1 环境与结果
+
+- 模拟器：`emulator-5556`（`PixoTapTest`，`sdk_gphone64_x86_64`，Android 14 / API 34）。
+- 物理机：`e3832d36`（`2201123G`，Android 16 / API 36）。
+- 根门控：`JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest lintDebug assembleDebug :core:storage:connectedDebugAndroidTest` → `BUILD SUCCESSFUL`。
+
+| 层 | 结果 |
+|---|---|
+| Gradle 单元测试（12 模块中 6 个含 JVM 测试） | **202 项全通过**，0 failure / 0 error / 0 skipped |
+| `core:storage` 仪器测试（API 34 模拟器） | **40 项，39 通过 / 0 failure / 1 skipped**（`RawPublishTest` 的既有模拟器 RAW 跳过） |
+| `CaptureRecoveryTest` | **10/10**，API 34 模拟器与 API 36 物理机各一次 |
+| `PhotoPublicationTest` | **13/13**，API 34 模拟器与 API 36 物理机各一次 |
+| Lint | **0 error**；11 warnings、1 hint |
+| Debug APK | `./gradlew assembleDebug` 通过 |
+| 离线类型检查 | `python3 tools/typecheck.py` exit 0，编译 **88** 个 Kotlin 文件；仍是既有的 10 个传递依赖包缺失 |
+| 纯 JVM 测试 | `bash tools/jvm_tests.sh` → **OK (186 tests)** |
+| app 仪器测试编译 | `:app:compileDebugAndroidTestKotlin` 通过（录像 UI 测试未在本任务重跑） |
+
+### 10.2 照片事务、共享原图与恢复覆盖
+
+`PhotoFileStoreTest`（17 项 JVM）覆盖：staging 只写 `.staging`、sidecar/角色文件、提交原子 rename、重复提交幂等、拒绝覆盖已提交目录、失败只回滚暂存、提交后清理空暂存根、共享 capture 只写 sidecar、扫描/删除/隔离目录。
+
+`CaptureReferenceLedgerTest`（11 项 JVM）覆盖：记录/重载、upsert、共享引用计数、删除最后一条归零、`linkMedia` 保留原图集合、无原图引用、原子替换无临时文件、损坏账本抛 `CaptureLedgerException` 且保留原文件、未来版本拒绝、批量写入后重载一致。
+
+`PhotoPublicationTest`（13 项仪器）覆盖：insert / write / EXIF / publisher / 取消失败都回滚暂存并删除 pending 行；`IS_PENDING=0` 影响 0 行按失败；成功提交角色原图与 sidecar；无原图路径走注入的 `PhotoPublisher`；**commit 失败只删除新发布行并保留旧照片原图**；真实 MediaStore 的 captureId 关联与真实 EXIF 失败清理；错误文案为本地可操作提示。
+
+`CaptureRecoveryTest`（10 项仪器）覆盖：
+
+| 用例 | 断言 |
+|---|---|
+| `publishedPhotoWithStagedOriginalsIsCommittedAndLedgerRepaired` | 已发布 + staged → 补提交、补账本；第二次恢复空报告 |
+| `stagedTransactionWithoutPublishedPhotoIsRolledBack` | 无媒体行的 staged → 回滚，暂存根消失 |
+| `pendingUltraCamRowsAreDeletedButForeignDirectoriesAreUntouched` | 只删 `Pictures/UltraCam` 与 `DCIM/UltraCam` pending，`Pictures/OtherUltraCamTest` 保留 |
+| `publishedPhotoWithoutLedgerIsRepaired` | 已发布 + 已提交原图但缺账本 → 补引用 |
+| `sharedOriginalsSurviveUntilTheLastReferenceIsDeleted` | 删一张共享照片不破坏另一张；最后一条引用删除才清理原图 |
+| `recoveryDropsReferencesWhoseMediaIsGoneAndReclaimsOriginals` | 媒体已删 → 引用释放；计数归零删原图；恢复幂等 |
+| `corruptOriginalsAreQuarantinedNotDeleted` | 空 `back.jpg` 整体移入 `.corrupt` 并保留字节 |
+| `saveAsNewSharesOriginalsAndKeepsItsOwnSidecar` | 另存为不复制原图；新 capture 有自己的 sidecar；删除后源原图保留 |
+| `galleryItemsAndPublishedScanExposeCaptureId` | 相册列表与恢复扫描都能解析 captureId；EXIF 关联可读 |
+| `newCaptureIdNeverRepeatsWithinTheSameMillisecond` | 同毫秒连续生成 8 个 captureId 互不重复 |
+
+### 10.3 TDD 记录（RED → GREEN）
+
+1. `CaptureReferenceLedgerTest` 先写并运行 `:core:storage:testDebugUnitTest`，编译器报 `Unresolved reference 'CaptureReferenceLedger'`（RED）；实现账本后同命令 11/11 通过。
+2. `PhotoFileStoreTest` 增加暂存根清理、共享 sidecar、目录扫描/删除/隔离用例；运行后报 `Unresolved reference 'stageMetadata' / 'CORRUPT_DIR' / 'committedDirectories'` 等（RED）；实现后 17/17 通过。
+3. `PhotoPublicationTest` 新增 commit 失败用例首次运行真实失败：第二次同 captureId 事务失败后，旧 `back.jpg` 被删除（`FileNotFoundException`）。修复为「commit 失败只删本次发布行、不删已存在原图」后 13/13 通过。
+4. `CaptureRecoveryTest` 在 API 34 模拟器与 API 36 物理机均 10/10 通过。
+
+### 10.4 仍未由本批次证明的部分
+
+- 真机 HAL 的双摄并发、双 RAW、并发 JPEG_R、gain-map HDR 行为仍按第 5 / 9.3 节真机门控验收；模拟器与单台物理机不能替代其他机型。
+- 本批次没有在物理机上重跑录像 UI 仪器测试；只验证了 app 仪器测试可编译。
+- 启动恢复的并发窗口按「同一 `CapturePersistenceService` 实例的互斥锁」设计；跨进程同时写入不在本应用模型内。

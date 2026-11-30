@@ -15,9 +15,10 @@ import java.nio.file.StandardCopyOption
  * 才原子 rename 成 `root/<captureId>`；发布失败时 [rollback] 只删除暂存目录，
  * 已经提交的数据永远不受影响。
  */
-class PhotoFileStore(private val root: File) {
+class PhotoFileStore(internal val root: File) {
 
     private val stagingRoot = File(root, STAGING_DIR)
+    private val corruptRoot = File(root, CORRUPT_DIR)
 
     /** 把角色原图与 sidecar 写进暂存目录；写入中途失败会清掉本次暂存。 */
     fun stage(captureId: String, originals: RoleOriginals, sidecar: CaptureSidecar): File {
@@ -27,6 +28,24 @@ class PhotoFileStore(private val root: File) {
             store.save(captureId, originals)
             File(staged, RoleOriginalStore.SIDECAR_FILE)
                 .writeText(SidecarCodec.encode(sidecar))
+            staged
+        } catch (error: Throwable) {
+            runCatching { staged.deleteRecursively() }
+            throw error
+        }
+    }
+
+    /**
+     * 只为「另存为」的新 captureId 暂存 sidecar，不复制原图。
+     *
+     * 原图集合由引用账本按 originalSetId 共享；这里只把一个 capture 自己的
+     * 再编辑设置落到私有目录，避免复制整份 JPEG。
+     */
+    fun stageMetadata(captureId: String, sidecar: CaptureSidecar): File {
+        val staged = File(stagingRoot, RoleOriginalStore.safeName(captureId))
+        return try {
+            check(staged.mkdirs() || staged.isDirectory) { "无法创建照片暂存目录：${staged.name}" }
+            File(staged, RoleOriginalStore.SIDECAR_FILE).writeText(SidecarCodec.encode(sidecar))
             staged
         } catch (error: Throwable) {
             runCatching { staged.deleteRecursively() }
@@ -52,6 +71,7 @@ class PhotoFileStore(private val root: File) {
         }
         target.parentFile?.mkdirs()
         move(staged, target)
+        removeEmptyStagingRoot()
     }
 
     /** 只清理暂存目录；正式目录（已提交数据）绝不删除。 */
@@ -66,6 +86,79 @@ class PhotoFileStore(private val root: File) {
             throw IllegalStateException("无法清理照片暂存目录：${staged.name}")
         }
         removeEmptyStagingRoot()
+    }
+
+    /** 已提交的 capture 目录（不含 `.staging` / `.corrupt` 等内部目录）。 */
+    fun committedDirectories(): List<File> = directories(root)
+
+    /** 崩溃后残留的暂存事务目录。 */
+    fun stagingDirectories(): List<File> = directories(stagingRoot)
+
+    fun committedDirectory(captureId: String): File =
+        File(root, RoleOriginalStore.safeName(captureId))
+
+    /** 是否含有可再编辑的后置原图；只有 sidecar 的共享 capture 返回 false。 */
+    fun hasOriginals(directory: File): Boolean {
+        val back = File(directory, RoleOriginalStore.BACK_FILE)
+        if (back.isFile && back.length() > 0L) return true
+        // 升级前的 primary/secondary 仍可迁移，不能被当成损坏原图隔离。
+        return File(directory, RoleOriginalStore.PRIMARY_FILE).isFile &&
+            File(directory, RoleOriginalStore.SECONDARY_FILE).isFile
+    }
+
+    /** 目录里是否有任意原始图像文件（后置或前置）；用来区分损坏原图与纯 sidecar 目录。 */
+    fun hasOriginalFiles(directory: File): Boolean =
+        ORIGINAL_FILES.any { File(directory, it).isFile }
+
+    /** sidecar 存在但无法解析时返回 true；不存在或可读都返回 false。 */
+    fun sidecarCorruption(captureId: String): Boolean {
+        val file = File(committedDirectory(captureId), RoleOriginalStore.SIDECAR_FILE)
+        if (!file.isFile) return false
+        return try {
+            SidecarCodec.decode(file.readText())
+            false
+        } catch (error: Exception) {
+            true
+        }
+    }
+
+    fun deleteCommitted(captureId: String) {
+        val directory = committedDirectory(captureId)
+        if (directory.exists()) {
+            check(directory.deleteRecursively()) { "无法删除照片目录：${directory.name}" }
+        }
+    }
+
+    /** 把损坏的原图目录整体移入 `.corrupt`，保留字节供诊断。 */
+    fun quarantineCommitted(directory: File): File {
+        check(isCommitted(directory)) { "只能隔离已提交的照片目录：${directory.absolutePath}" }
+        check(directory.exists()) { "照片目录不存在：${directory.name}" }
+        corruptRoot.mkdirs()
+        var target = File(corruptRoot, directory.name)
+        if (target.exists()) {
+            target = File(corruptRoot, "${directory.name}.${System.currentTimeMillis()}")
+        }
+        move(directory, target)
+        return target
+    }
+
+    /** 读取一个 capture 自己的 sidecar；共享原图由调用方回退到原图集合目录。 */
+    fun loadSidecar(captureId: String): CaptureSidecar? {
+        val file = File(committedDirectory(captureId), RoleOriginalStore.SIDECAR_FILE)
+        if (!file.isFile) return null
+        return try {
+            SidecarCodec.decode(file.readText())
+        } catch (error: Throwable) {
+            null
+        }
+    }
+
+    private fun directories(parent: File): List<File> {
+        if (!parent.isDirectory) return emptyList()
+        return parent.listFiles()
+            .orEmpty()
+            .filter { it.isDirectory && !it.name.startsWith(".") }
+            .sortedBy { it.name }
     }
 
     private fun removeEmptyStagingRoot() {
@@ -85,17 +178,28 @@ class PhotoFileStore(private val root: File) {
     private fun isInStaging(staged: File): Boolean =
         staged.parentFile?.canonicalFile == stagingRoot.canonicalFile
 
+    private fun isCommitted(directory: File): Boolean =
+        directory.parentFile?.canonicalFile == root.canonicalFile
+
     private fun move(source: File, target: File) {
         try {
             Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
         } catch (error: AtomicMoveNotSupportedException) {
             if (!source.renameTo(target)) {
-                throw IllegalStateException("无法提交照片暂存目录：${source.name}", error)
+                throw IllegalStateException("无法移动照片目录：${source.name}", error)
             }
         }
     }
 
     companion object {
         const val STAGING_DIR = ".staging"
+        const val CORRUPT_DIR = ".corrupt"
+
+        private val ORIGINAL_FILES = listOf(
+            RoleOriginalStore.BACK_FILE,
+            RoleOriginalStore.FRONT_FILE,
+            RoleOriginalStore.PRIMARY_FILE,
+            RoleOriginalStore.SECONDARY_FILE,
+        )
     }
 }

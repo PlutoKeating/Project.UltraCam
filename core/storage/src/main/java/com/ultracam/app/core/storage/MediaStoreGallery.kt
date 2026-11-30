@@ -13,6 +13,7 @@ import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.RAW_CAPTURE_ID_MARKER
 import com.ultracam.app.core.model.RecordingMetadata
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -25,7 +26,15 @@ data class GalleryItem(
     val addedAtMillis: Long,
     val width: Int,
     val height: Int,
+    /** 可再编辑的 captureId；没有关联（例如 HDR 原片）时为 null。 */
+    val captureId: String? = null,
 )
+
+/** 一条已发布的 UltraCam 照片：captureId 与它的 MediaStore 行。 */
+data class PublishedPhoto(val captureId: String, val uri: Uri)
+
+/** EXIF captureId 写入失败；消息是可直接展示的本地操作提示，不泄漏第三方库原文。 */
+class ExifLinkException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 /**
  * 成片入库。写入 `Pictures/UltraCam/`，用 IS_PENDING 保证半成品不会被相册扫到。
@@ -56,6 +65,8 @@ class MediaStoreGallery internal constructor(
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             put(MediaStore.Images.Media.RELATIVE_PATH, RELATIVE_PATH)
             put(MediaStore.Images.Media.DATE_TAKEN, sidecar.capturedAtMillis)
+            // DESCRIPTION 是恢复与相册删除的索引列；EXIF 才是可再编辑的权威关联。
+            put(MediaStore.Images.ImageColumns.DESCRIPTION, "$CAPTURE_ID_PREFIX$captureId")
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = photoRows.insert(values)
@@ -68,15 +79,17 @@ class MediaStoreGallery internal constructor(
                 // 不需要再编辑时 captureId 只是可选的关联信息，写不进去不应丢掉成片。
                 try {
                     photoRows.writeCaptureId(uri, captureId)
-                } catch (error: Exception) {
-                    // 仅吞掉可恢复的文件写入错误；取消与致命错误不在这里发生。
+                } catch (error: ExifLinkException) {
+                    // 仅吞掉可恢复的 EXIF 关联失败；取消与致命错误不在这里发生。
+                } catch (error: IOException) {
+                    // 同上：no-originals 路径的成片优先于可选的 captureId。
                 }
             }
             val updated = photoRows.publish(uri)
             check(updated == 1) { "照片发布未生效：update 影响了 $updated 行" }
             uri
         } catch (error: Throwable) {
-            runCatching { photoRows.delete(uri) }
+            runCatching { photoRows.delete(uri) }.onFailure { error.addSuppressed(it) }
             throw error
         }
     }
@@ -85,7 +98,8 @@ class MediaStoreGallery internal constructor(
         jpeg: ByteArray,
         captureId: String,
         sidecar: CaptureSidecar,
-    ): Uri = savePhoto(jpeg, captureId, sidecar, requireCaptureId = true)
+        requireCaptureId: Boolean,
+    ): Uri = savePhoto(jpeg, captureId, sidecar, requireCaptureId = requireCaptureId)
 
     /**
      * 保留 Ultra HDR 原片（JPEG_R）为独立媒体记录。
@@ -125,7 +139,7 @@ class MediaStoreGallery internal constructor(
             check(updated > 0) { "无法发布 HDR 原片条目: $uri" }
             uri
         } catch (error: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
+            runCatching { resolver.delete(uri, null, null) }.onFailure { error.addSuppressed(it) }
             throw error
         }
     }
@@ -166,13 +180,17 @@ class MediaStoreGallery internal constructor(
         return null
     }
 
-    suspend fun items(limit: Int = 400): List<GalleryItem> = withContext(Dispatchers.IO) {
+    suspend fun items(
+        limit: Int = 400,
+        knownCaptureIds: Map<String, String> = emptyMap(),
+    ): List<GalleryItem> = withContext(Dispatchers.IO) {
         val projection = arrayOf(
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DISPLAY_NAME,
             MediaStore.Images.Media.DATE_ADDED,
             MediaStore.Images.Media.WIDTH,
             MediaStore.Images.Media.HEIGHT,
+            MediaStore.Images.ImageColumns.DESCRIPTION,
         )
         val selection = "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? AND " +
             "${MediaStore.Images.Media.IS_PENDING} = 0"
@@ -190,19 +208,106 @@ class MediaStoreGallery internal constructor(
             val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
             val widthColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
             val heightColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
+            val descriptionColumn =
+                cursor.getColumnIndexOrThrow(MediaStore.Images.ImageColumns.DESCRIPTION)
             while (cursor.moveToNext() && result.size < limit) {
                 val id = cursor.getLong(idColumn)
+                val uri = Uri.withAppendedPath(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    id.toString(),
+                )
                 result.add(
                     GalleryItem(
-                        uri = Uri.withAppendedPath(
-                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                            id.toString(),
-                        ),
+                        uri = uri,
                         displayName = cursor.getString(nameColumn) ?: "UltraCam",
                         addedAtMillis = (cursor.getLong(dateColumn) ?: 0L) * 1000L,
                         width = cursor.getInt(widthColumn),
                         height = cursor.getInt(heightColumn),
+                        captureId = knownCaptureIds[uri.toString()]
+                            ?: cursor.getString(descriptionColumn)
+                                ?.removePrefix(CAPTURE_ID_PREFIX)
+                                ?.takeIf { it.isNotEmpty() },
                     ),
+                )
+            }
+        }
+        result
+    }
+
+    /**
+     * 已发布的 UltraCam 照片（`Pictures/UltraCam`，非 pending）。
+     *
+     * captureId 优先使用调用方从引用账本给出的映射；升级前没有账本记录的行
+     * 才回退到 EXIF，避免启动恢复对所有照片逐个打开文件。
+     */
+    suspend fun publishedPhotos(
+        knownCaptureIds: Map<String, String> = emptyMap(),
+    ): List<PublishedPhoto> = withContext(Dispatchers.IO) {
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.ImageColumns.DESCRIPTION,
+        )
+        val selection = "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? AND " +
+            "${MediaStore.Images.Media.IS_PENDING} = 0"
+        val args = arrayOf("$RELATIVE_PATH%")
+        val result = ArrayList<PublishedPhoto>()
+        resolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            selection,
+            args,
+            null,
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val descriptionColumn =
+                cursor.getColumnIndexOrThrow(MediaStore.Images.ImageColumns.DESCRIPTION)
+            while (cursor.moveToNext()) {
+                val uri = Uri.withAppendedPath(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    cursor.getLong(idColumn).toString(),
+                )
+                val captureId = knownCaptureIds[uri.toString()]
+                    ?: cursor.getString(descriptionColumn)
+                        ?.removePrefix(CAPTURE_ID_PREFIX)
+                        ?.takeIf { it.isNotEmpty() }
+                    ?: readExifCaptureId(uri)
+                if (captureId != null) result += PublishedPhoto(captureId, uri)
+            }
+        }
+        result
+    }
+
+    /**
+     * 崩溃后残留的 UltraCam pending 行：只覆盖 `Pictures/UltraCam` 与
+     * `DCIM/UltraCam`，绝不触碰其他目录或其他应用写入的媒体。
+     */
+    suspend fun pendingUltraCamImages(): List<Uri> = withContext(Dispatchers.IO) {
+        val projection = arrayOf(MediaStore.Images.Media._ID)
+        val queryArgs = android.os.Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            putString(
+                ContentResolver.QUERY_ARG_SQL_SELECTION,
+                "(${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? OR " +
+                    "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?) AND " +
+                    "${MediaStore.Images.Media.IS_PENDING} = 1",
+            )
+            putStringArray(
+                ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                arrayOf("$RELATIVE_PATH%", "$RAW_RELATIVE_PATH%"),
+            )
+        }
+        val result = ArrayList<Uri>()
+        resolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            queryArgs,
+            null,
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            while (cursor.moveToNext()) {
+                result += Uri.withAppendedPath(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    cursor.getLong(idColumn).toString(),
                 )
             }
         }
@@ -238,7 +343,7 @@ class MediaStoreGallery internal constructor(
             check(updated > 0) { "无法发布 RAW 条目: $uri" }
             uri
         } catch (error: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
+            runCatching { resolver.delete(uri, null, null) }.onFailure { error.addSuppressed(it) }
             throw error
         }
     }
@@ -274,7 +379,7 @@ class MediaStoreGallery internal constructor(
             check(updated > 0) { "无法发布录像条目: $uri" }
             uri
         } catch (error: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
+            runCatching { resolver.delete(uri, null, null) }.onFailure { error.addSuppressed(it) }
             throw error
         }
     }
@@ -310,7 +415,8 @@ class MediaStoreGallery internal constructor(
     }
 
     suspend fun delete(uri: Uri) = withContext(Dispatchers.IO) {
-        resolver.delete(uri, null, null)
+        // 走同一个行端口，仪器测试才能观察到删除；真实实现仍是 resolver.delete。
+        photoRows.delete(uri)
     }
 
     suspend fun loadBitmap(uri: Uri, maxSize: Int = 1600): Bitmap? = withContext(Dispatchers.IO) {
@@ -430,19 +536,24 @@ private class ContentResolverPhotoRowStore(
 
     override fun writeCaptureId(uri: Uri, captureId: String) {
         val descriptor = resolver.openFileDescriptor(uri, "rw")
-            ?: throw IllegalStateException("无法打开相册条目写入 captureId")
-        descriptor.use {
-            val exif = ExifInterface(it.fileDescriptor)
-            exif.setAttribute(ExifInterface.TAG_SOFTWARE, "UltraCam")
-            exif.setAttribute(
-                ExifInterface.TAG_USER_COMMENT,
-                "${MediaStoreGallery.CAPTURE_ID_PREFIX}$captureId",
-            )
-            exif.setAttribute(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL.toString(),
-            )
-            exif.saveAttributes()
+            ?: throw ExifLinkException("无法打开刚发布的照片写入拍照编号，本次保存已取消")
+        try {
+            descriptor.use {
+                val exif = ExifInterface(it.fileDescriptor)
+                exif.setAttribute(ExifInterface.TAG_SOFTWARE, "UltraCam")
+                exif.setAttribute(
+                    ExifInterface.TAG_USER_COMMENT,
+                    "${MediaStoreGallery.CAPTURE_ID_PREFIX}$captureId",
+                )
+                exif.setAttribute(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL.toString(),
+                )
+                exif.saveAttributes()
+            }
+        } catch (error: IOException) {
+            // 不把 ExifInterface 的原文抛给界面：照片已经发布但不能再编辑时必须显式回滚。
+            throw ExifLinkException("无法把拍照编号写入照片 EXIF，本次保存已取消", error)
         }
     }
 

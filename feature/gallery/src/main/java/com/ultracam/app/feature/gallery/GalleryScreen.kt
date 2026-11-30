@@ -27,6 +27,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.ultracam.app.core.ui.R
+import com.ultracam.app.core.storage.CaptureStorage
 import com.ultracam.app.core.storage.GalleryItem
 import com.ultracam.app.core.storage.MediaStoreGallery
 import com.ultracam.app.ui.components.Mono
@@ -47,7 +48,10 @@ data class GalleryUiState(
     val error: String? = null,
 )
 
-class GalleryViewModel(private val gallery: MediaStoreGallery) : ViewModel() {
+class GalleryViewModel(
+    private val gallery: MediaStoreGallery,
+    private val storage: CaptureStorage,
+) : ViewModel() {
 
     private val mutableState = MutableStateFlow(GalleryUiState())
     val state: StateFlow<GalleryUiState> = mutableState.asStateFlow()
@@ -59,8 +63,17 @@ class GalleryViewModel(private val gallery: MediaStoreGallery) : ViewModel() {
     fun refresh() {
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(loading = true, error = null)
+            val knownCaptureIds = runCatching {
+                withContext(Dispatchers.IO) {
+                    storage.references.references()
+                        .mapNotNull { reference ->
+                            reference.mediaUri?.let { it to reference.captureId }
+                        }
+                        .toMap()
+                }
+            }.getOrDefault(emptyMap())
             val items = try {
-                gallery.items()
+                gallery.items(knownCaptureIds = knownCaptureIds)
             } catch (error: Throwable) {
                 mutableState.value = mutableState.value.copy(
                     loading = false,
@@ -84,8 +97,22 @@ class GalleryViewModel(private val gallery: MediaStoreGallery) : ViewModel() {
 
     fun delete(uri: android.net.Uri) {
         viewModelScope.launch {
-            gallery.delete(uri)
-            refresh()
+            try {
+                // 先解析 captureId：只删 MediaStore 行会让这张照片的私有原图变成孤儿。
+                val captureId = withContext(Dispatchers.IO) { gallery.captureIdOf(uri) }
+                gallery.delete(uri)
+                if (captureId != null) {
+                    withContext(Dispatchers.IO) { storage.deleteReference(captureId) }
+                }
+                refresh()
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                mutableState.value = mutableState.value.copy(
+                    loading = false,
+                    error = error.message ?: "删除失败",
+                )
+            }
         }
     }
 

@@ -77,7 +77,7 @@ fun UltraCamNavHost(graph: AppGraph) {
         composable(Routes.GALLERY) {
             val viewModel: GalleryViewModel = viewModel(
                 factory = viewModelFactory {
-                    initializer { GalleryViewModel(graph.gallery) }
+                    initializer { GalleryViewModel(graph.gallery, graph.captureStorage) }
                 },
             )
             GalleryScreen(

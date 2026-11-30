@@ -167,7 +167,12 @@ class PhotoPublicationTest {
         val rows = FakePhotoRows()
         val id = newId()
         val publisher = object : PhotoPublisher {
-            override suspend fun publish(jpeg: ByteArray, captureId: String, sidecar: CaptureSidecar): Uri {
+            override suspend fun publish(
+                jpeg: ByteArray,
+                captureId: String,
+                sidecar: CaptureSidecar,
+                requireCaptureId: Boolean,
+            ): Uri {
                 throw IOException("publish failed")
             }
         }
@@ -185,7 +190,12 @@ class PhotoPublicationTest {
         val rows = FakePhotoRows()
         val id = newId()
         val publisher = object : PhotoPublisher {
-            override suspend fun publish(jpeg: ByteArray, captureId: String, sidecar: CaptureSidecar): Uri {
+            override suspend fun publish(
+                jpeg: ByteArray,
+                captureId: String,
+                sidecar: CaptureSidecar,
+                requireCaptureId: Boolean,
+            ): Uri {
                 throw CancellationException("cancelled")
             }
         }
@@ -230,6 +240,63 @@ class PhotoPublicationTest {
         assertTrue("不需要再编辑时 EXIF 失败不应丢掉照片", rows.published.contains(uri))
         assertTrue(rows.pending.isEmpty())
         assertFalse(File(capturesRoot, id).exists())
+    }
+
+    @Test
+    fun noOriginalsPathUsesTheInjectedPublisher() = runBlocking {
+        val rows = FakePhotoRows()
+        val gallery = MediaStoreGallery(context, rows)
+        val publisher = RecordingPublisher(gallery)
+        val service = CapturePersistenceService(
+            fileStore = CaptureFileStore(File(context.filesDir, "photo_test_recordings"), NoInspector),
+            gallery = gallery,
+            photoStore = PhotoFileStore(capturesRoot),
+            publisher = publisher,
+        )
+
+        service.savePhoto(jpegBytes(), newId(), sidecar(), originals = null)
+
+        assertTrue("无原图路径也必须走注入的发布端口", publisher.calls == 1)
+    }
+
+    @Test
+    fun commitFailureDeletesPublishedRowAndPreservesOlderCommittedOriginals() = runBlocking {
+        val rows = FakePhotoRows()
+        val id = newId()
+        val service = service(rows)
+        val oldUri = service.savePhoto(jpegBytes(), id, sidecar(), RoleOriginals(back, null))
+        assertEquals(1, rows.published.size)
+
+        val error = runCatching {
+            // 同一 captureId 的第二笔事务：发布成功后 commit 必须拒绝覆盖旧原图。
+            service.savePhoto(jpegBytes(), id, sidecar(), RoleOriginals(front, null))
+        }.exceptionOrNull()
+
+        assertNotNull("覆盖已提交原图必须显式失败", error)
+        assertEquals("新发布的行必须随事务失败删除", setOf(oldUri), rows.published)
+        assertTrue("失败后不得留下第二行", rows.pending.isEmpty())
+        assertArrayEquals(
+            "旧照片的原图绝不能被新事务破坏",
+            back,
+            File(File(capturesRoot, id), RoleOriginalStore.BACK_FILE).readBytes(),
+        )
+        assertFalse(
+            "失败事务的暂存目录必须清理",
+            File(File(capturesRoot, PhotoFileStore.STAGING_DIR), id).exists(),
+        )
+    }
+
+    @Test
+    fun realExifFailureReportsActionableLocalMessage() = runBlocking {
+        val gallery = MediaStoreGallery(context)
+
+        val error = runCatching {
+            gallery.savePhoto(byteArrayOf(1, 2, 3), newId(), sidecar(), requireCaptureId = true)
+        }.exceptionOrNull()
+
+        val message = error?.message.orEmpty()
+        assertTrue("EXIF 失败应给出本地可操作提示，实际：$message", message.contains("拍照编号"))
+        assertFalse("不得直接把第三方库原文抛给界面", message.contains("Invalid image"))
     }
 
     @Test
@@ -289,6 +356,20 @@ class PhotoPublicationTest {
             while (cursor.moveToNext()) ids += cursor.getLong(0).toString()
         }
         return ids
+    }
+
+    /** 计数发布端口，验证无原图路径没有绕过注入的 publisher。 */
+    private class RecordingPublisher(private val delegate: PhotoPublisher) : PhotoPublisher {
+        var calls = 0
+        override suspend fun publish(
+            jpeg: ByteArray,
+            captureId: String,
+            sidecar: CaptureSidecar,
+            requireCaptureId: Boolean,
+        ): Uri {
+            calls += 1
+            return delegate.publish(jpeg, captureId, sidecar, requireCaptureId)
+        }
     }
 
     /** 记录 MediaStore 单条图片行的全部关键阶段，用来注入失败并断言无残留。 */

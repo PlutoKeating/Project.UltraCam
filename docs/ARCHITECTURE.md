@@ -53,10 +53,10 @@
 app/                       组装层：Application、权限入口、导航、AppGraph
 core/model/                跨模块 DTO、几何、风格参数、相机模型、设置快照
 core/style/                曲线、LUT、风格合成、像素渲染、StyleRepository
-core/gallery/              CaptureSidecar 与 sidecar 编解码
+core/gallery/              CaptureSidecar v1/v2 与 sidecar 编解码
 core/camera/               能力探测、会话编排、拍照/录制、看门狗、RAW/手动控制
 core/render/               CPU 合成、ImagePipeline、JPEG、预览近似、水印
-core/storage/              设置、原图、MediaStore、LUT 文件、HEIF 导出
+core/storage/              设置、角色原图、引用账本、发布事务、MediaStore、LUT 文件、HEIF 导出、启动恢复
 core/ui/                   共享资源 R、Quetzalcoatl 主题与 Compose 组件
 feature/capture/           取景、快门、风格条、版式、手势、录制、RAW
 feature/gallery/           相册、详情、再编辑、分享、删除
@@ -80,6 +80,34 @@ feature/capabilities/      设备能力报告
 | `core:model` | 无业务项目依赖 |
 
 **落地形态**：12 个 Gradle 模块（1 个 app、7 个 core、4 个 feature）。`AppGraph` 只在 `app` 创建进程级单例；feature 的 ViewModel 在 `app` 导航中装配。模块测试随源码归属，`tools/typecheck.py` 与 `tools/jvm_tests.sh` 动态扫描 `app`、`core/*`、`feature/*`，新增模块无需再改脚本。
+
+## 3.1 照片私有产物、共享原图与崩溃恢复
+
+照片不再按「主图/副图」位置存原图，而是按镜头角色写 `captures/<captureId>/back.jpg` 与 `front.jpg`，sidecar 升级到 v2（`mirrorFront`、`watermarkText`）。v1 数据仍可读取：只有 sidecar 能明确判定 `lensLabel` 且 legacy `primary.jpg`/`secondary.jpg` 都在时才迁移，否则保留原文件并让详情页只读。
+
+发布是事务而不是顺序写文件：
+
+```text
+captures/.staging/<captureId>/   （原图 + sidecar）
+        │  MediaStore IS_PENDING=0 正好 1 行
+        ▼
+captures/<captureId>/            （原子 rename，原图 + sidecar）
+        │  写 references.json（captureId → originalSetId / mediaUri）
+        ▼
+captures/references.json         （临时文件 + 原子替换）
+```
+
+- 任一步失败都删除本次 pending/published 行与暂存目录；`commit` 因同名目录已存在而失败时只删新行，**旧照片原图不动**。发布与提交在 `NonCancellable` 中完成，取消仍继续向上传播。
+- 另存为不复制原图：新 captureId 只写自己的 `sidecar.json` 并通过引用账本指向同一 `originalSetId`。删除时先减引用，计数归零才删除原图目录；相册列表删除与详情删除走同一条路径。
+- 启动恢复由 `CapturePersistenceService.recoverCaptures()` 执行，幂等且只触碰 `Pictures/UltraCam` / `DCIM/UltraCam` 的 UltraCam 行与 `captures/`：
+  1. 删除崩溃残留 pending 行；
+  2. 已发布 + staged 原图 → 补提交、补账本；
+  3. 无媒体行的 staged 事务 → 回滚；
+  4. 已发布但缺账本 → 补引用；
+  5. 媒体已删的引用 → 释放，计数归零才删原图；
+  6. 损坏原图整体移入 `captures/.corrupt/`，损坏 sidecar 保留并报告；
+  7. 重复执行不产生新动作。损坏的账本改名保留，本轮不删除任何原图目录。
+- HDR 原片先于 SDR 处理版发布，是独立可重试的媒体记录；SDR 事务失败不会删除已发布的 HDR 原片。
 
 ## 4. 双摄拍照管线
 
@@ -111,6 +139,7 @@ feature/capabilities/      设备能力报告
 - 预览叠加层、照片合成、视频合成共享同一份 `CompositeLayout` / `StyleParams` 快照；快门瞬间各取一次快照。
 - 合成在 CPU（`StyleRasterizer` + `PixelCompositor`）完成，跑在 `Dispatchers.Default`，不落中间文件，不阻塞主线程。
 - 任何一步失败都必须产出可用产物（至少一张单摄照片），不允许静默丢片：两路中任一路成功就按单图落盘并说明失败的是哪一路；顺序拍摄第二张失败时保住第一张，单图保存也失败时留在翻转步骤供重试。
+- HDR 原片先发布、SDR 处理版后走私有原图事务；SDR 失败不回滚已发布的 HDR 原片，重试复用同一 URI。
 - 拍照边界把拍摄/渲染/MediaStore 异常转成界面错误；`CancellationException` 继续抛出，不转成 `Failed`，也不被界面吞掉。
 
 **尺寸策略**：向 HAL 申请并发允许的最大尺寸（目标 1920×1440）；前置按实际能力（可能 640×480）。顺序模式下按各自传感器全分辨率拍摄。
@@ -159,6 +188,16 @@ data class StyleParams(
 
 降级必须：说明原因、写诊断日志、同会话内记住选择不反复试探。`CaptureSessionReducer` 是有效会话状态的唯一裁决点：绑定失败或看门狗报错都会设置持久 `runtimeDegraded`，之后重新协商、切换照片/视频都只按当前能力退到 `SEQUENTIAL` 或 `SINGLE_BACK`，不再尝试 `CONCURRENT`；fallback 再失败直接显示错误。看门狗观察本会话绑定的全部物理 `CameraInfo.cameraState`，由 `WatchdogPolicy` 判定是否有已关闭且带原因的相机；录制中降级只走停止/Finalize，不中途重绑。
 
+**格式能力矩阵**：能力分为 `VERIFIED` / `DECLARED` / `UNVERIFIED` / `UNSUPPORTED`，由 `CameraCapabilities.formats` 与 `ultraHdrRoles` 携带。`VERIFIED` 只能来自 API 35+ 的精确 session 查询或真实绑定成功；API 33/34 或查询不可用时并发 RAW / JPEG_R 标为 `UNVERIFIED` 并禁用，绝不按 HAL 声明伪造并发高阶格式。
+
+| 输出 | 单摄 | 并发双摄 | 顺序双摄 | 处理与产物 |
+|---|---|---|---|---|
+| SDR JPEG | 支持 | 支持 | 支持 | 应用风格/水印/镜像；可再编辑事务 |
+| HEIF | 编码器+解码器门控 | 同左 | 同左 | 从处理后 Bitmap 编码；首版不承诺 gain-map HDR HEIF |
+| RAW DNG | 按角色能力门控 | 精确 session 门控（未接线） | 支持，明确标注 | DNG 保持原始；每路一个文件 |
+| Ultra HDR JPEG_R | API 34+ 且角色声明 | 精确 session 门控（未接线） | 主画面按角色门控 | HDR 原片 + SDR 处理版；`ultraHdrRoles` 按实际主画面角色判断 |
+| MP4 | 支持 | 已验证并发支持 | 不支持 | CameraX 合成模式，PiP/分屏 |
+
 ## 8. 线程与生命周期
 
 - 相机操作走 CameraX executor；CPU 像素运算走 `Dispatchers.Default`；编码在并发度 1 的受控池（避免大图 OOM）。
@@ -181,7 +220,7 @@ data class StyleParams(
 - 构建：JDK 17、AGP 9.5.3、Gradle 9.9.3、Kotlin 2.4.21、Compose BOM 2026.11.01、CameraX 1.7.0、compileSdk 37.1 / minSdk 33 / targetSdk 36。见 [QUICK_START.md](QUICK_START.md)。
 - 根任务门控：先将 `JAVA_HOME` 指向 JDK 17，再执行 `./gradlew testDebugUnitTest lintDebug assembleDebug`；离线补充检查为 `python3 tools/typecheck.py` 与 `bash tools/jvm_tests.sh`。
 - 可选 CI 模板：`docs/ci/android.yml`，启用后使用同样的三个根任务并上传 APK、测试与 lint 报告。
-- 验证分层：Gradle 单元测试与 lint → 离线类型检查 / 纯 JVM 测试 → 仪器测试（Compose 界面契约 + 录像状态机，API 34 模拟器为 smoke）→ 真机手动验收（HAL、格式、锁屏、通知栏、来电、低存储）。当前环境与结果见 [VERIFICATION.md](VERIFICATION.md)。模拟器只证明界面与状态投影，不替代真机 HAL / 格式 / 稳定性结论。
+- 验证分层：Gradle 单元测试与 lint → 离线类型检查 / 纯 JVM 测试 → 仪器测试（Compose 界面契约、录像状态机、照片恢复与事务，API 34 模拟器为 smoke）→ 真机手动验收（HAL、格式、锁屏、通知栏、来电、低存储）。当前环境与结果见 [VERIFICATION.md](VERIFICATION.md)。模拟器只证明界面、状态投影与文件事务，不替代真机 HAL / 格式 / 稳定性结论。
 
 ## 11. 路线图
 

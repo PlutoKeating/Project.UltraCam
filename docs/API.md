@@ -86,7 +86,37 @@ data class SettingsSnapshot(
 )
 ```
 
+```kotlin
+data class RoleOriginals(val backJpeg: ByteArray, val frontJpeg: ByteArray?) {
+    fun effectivePrimaryIsBack(primaryIsBack: Boolean): Boolean   // 前置缺失时只能是后置
+    fun ordered(primaryIsBack: Boolean): Pair<ByteArray, ByteArray?>
+    fun mirrorFlags(primaryIsBack: Boolean, mirrorFront: Boolean): Pair<Boolean, Boolean>
+}
+```
+
+**语义**：原图按 `BACK` / `FRONT` 角色保存，版式只决定输入顺序，不改变角色；后置永不镜像，前置仅在 `mirrorFront` 时镜像。单图（前置缺失）始终把后置当作主图。
+
+```kotlin
+enum class CaptureFormat { JPEG, RAW, ULTRA_HDR, HEIF }
+enum class CapabilityLevel { DECLARED, VERIFIED, UNVERIFIED, UNSUPPORTED }
+data class FormatCapability(val level: CapabilityLevel, val reason: String?)  // reason 为 CapabilityReason 名
+```
+
 相机 DTO 同样归属 `core:model`：`CameraCapabilities`、`CameraSummary`、`ConcurrentPair`、`CameraIds`、`Negotiation`、`CaptureMode`、`CaptureHint`、`LensRole`、`DegradeReason`、`Shot`、`CapturePairResult`、`RawCapturePair`、`RawCameraTarget`、`RawCaptureResult`。这样 `core:render` 无需反向依赖 `core:camera`。`CameraCapabilities.ultraHdrRoles` 记录默认后置/前置各自是否声明 JPEG_R；聚合的 `formats[ULTRA_HDR]` 不能代替它。
+
+**格式能力矩阵**（`CameraCapabilities.formats` 的裁决语义）：
+
+| 等级 | 含义 | 界面/门控 |
+|---|---|---|
+| `VERIFIED` | API 35+ 精确 session 查询或真实绑定成功 | 允许对应格式 |
+| `DECLARED` | HAL 声明但尚未在本机验证 | 允许普通路径；并发高阶格式仍需精确查询 |
+| `UNVERIFIED` | 已声明但平台无法验证（API 33/34 的并发高阶格式） | 禁用并发 RAW/JPEG_R，不伪造能力 |
+| `UNSUPPORTED` | 声明缺失或编码器不存在 | 禁用入口并给出原因码 |
+
+- 单摄、顺序双摄的 RAW / Ultra HDR 按镜头角色与 API 等级门控；双 RAW 只提供明确标注的 `SEQUENTIAL_DUAL`，并发 RAW 未开放。
+- 并发 JPEG_R 需要 API 35+ 且 `INFO_SESSION_CONFIGURATION_QUERY_VERSION` 可用的精确 session 查询；否则 `HdrGateReason.CONCURRENT_NOT_WIRED` 关闭并发 HDR。
+- HEIF 同时要求系统存在 HEVC 编码器且 `ImageDecoder` 支持 `image/heic`；任一缺失即 `UNSUPPORTED`，设置页与能力报告共用同一结论。
+- 模拟器或单台设备的探测结果不能升级为其他机型的 `VERIFIED`。
 
 ```kotlin
 data class RawCameraTarget(val cameraId: String, val role: LensRole)
@@ -414,6 +444,11 @@ API 34+ 使用 `Bitmap.hasGainmap()` / `getGainmap()`；API 33 直接返回无�
 烘焙进 SDR 处理版。没有增益图时 `HdrOutputPlan.keepHdrOriginal = false`，按普通 JPEG 处理并
 以 `HdrOutputNote.NO_GAIN_MAP` 提示。
 
+**HDR 原片先于 SDR 事务**：拍摄落盘顺序固定为「先发布 HDR 原片（`saveHdrOriginal`，
+幂等、文件名由拍摄时间与角色确定），再执行 SDR 处理版的私有原图/媒体事务」。HDR 原片
+是独立、可重试的产物：SDR 事务失败时它保留在 `Pictures/UltraCam`，重试复用同一 URI；
+反过来，任何路径都不会为了回滚 SDR 去删除已经发布的 HDR 原片。
+
 **HDR 会话准入**：`CameraCapabilities.ultraHdrRoles` 暴露默认后置/前置各自是否声明 JPEG_R，
 `HdrOutputPolicy.session` 据此按实际镜头角色裁决。单摄固定后置，只要求后置声明；顺序拍摄只要求
 主画面角色声明，副画面未声明时 `secondaryHdr=false`，仅该路使用 SDR，主画面仍保留 HDR
@@ -432,41 +467,88 @@ API 34+ 使用 `Bitmap.hasGainmap()` / `getGainmap()`；API 33 直接返回无�
 `CaptureSidecar` / `SidecarCodec` 属于 `core:gallery`；设置、原图、MediaStore、风格资产文件与 HEIF 导出属于 `core:storage`。
 
 ```kotlin
-data class CaptureSidecar(version, capturedAtMillis, style, layout, width, height, hasSecondary, lensLabel)
+data class CaptureSidecar(
+    version: Int = 2, capturedAtMillis, style, layout, width, height, hasSecondary, lensLabel,
+    mirrorFront: Boolean = true, watermarkText: String? = null,
+)
 object SidecarCodec { fun encode(sidecar): String; fun decode(text): CaptureSidecar }   // 版本不符/坏 JSON 抛 SidecarFormatException
 
-class CaptureStorage(context) {
-    fun newCaptureId(): String
-    fun saveOriginals(captureId, primary: ByteArray, secondary: ByteArray?): File
-    fun saveSidecar(captureId, sidecar); fun loadOriginals(captureId): CaptureOriginals?
-    fun loadSidecar(captureId): CaptureSidecar?; fun delete(captureId); fun totalBytes(): Long
+class CaptureReferenceLedger(file: File) {                   // captures/references.json，原子替换
+    fun references(): List<CaptureReference>
+    fun reference(captureId: String): CaptureReference?
+    fun referencesTo(originalSetId: String): List<CaptureReference>
+    fun countFor(originalSetId: String): Int
+    fun record(captureId, originalSetId: String?, mediaUri: String?, capturedAtMillis = 0): CaptureReference
+    fun linkMedia(captureId, mediaUri): CaptureReference?
+    fun remove(captureId): ReferenceRemoval                     // 引用 + 同一原图集合剩余数
+    fun quarantineCorrupt(): File?                              // 损坏账本改名保留
+}
+data class CaptureReference(val captureId, val originalSetId: String?, val mediaUri: String?, val capturedAtMillis)
+class CaptureLedgerException(message, cause) : IllegalStateException
+
+class PhotoFileStore(root: File) {
+    fun stage(captureId, originals: RoleOriginals, sidecar): File       // root/.staging/<captureId>
+    fun stageMetadata(captureId, sidecar): File                        // 只暂存 sidecar（另存为）
+    fun commit(staged: File)                                           // 原子 rename，提交后清理空暂存根
+    fun rollback(staged: File?)                                        // 只删暂存，绝不碰已提交目录
+    fun committedDirectories(): List<File>; fun stagingDirectories(): List<File>
+    fun hasOriginals(directory: File): Boolean                         // back.jpg 非空，或可迁移 legacy 对
+    fun sidecarCorruption(captureId): Boolean
+    fun deleteCommitted(captureId); fun quarantineCommitted(dir): File // .corrupt/<captureId>
 }
 
-class MediaStoreGallery(context) {
-    suspend fun savePhoto(jpeg, captureId, sidecar): Uri          // Pictures/UltraCam，IS_PENDING
+class CaptureStorage(context) {
+    fun newCaptureId(): String                                         // 同毫秒冲突追加序号
+    fun originalSetOf(captureId): String?                              // 账本解析；无记录回退同名目录
+    fun loadOriginals(captureId): RoleOriginals?                       // 跟随 originalSetId
+    fun loadSidecar(captureId): CaptureSidecar?                        // 先自己，再原图集合
+    fun saveAsNewReference(newCaptureId, originalSetId)                // 只加引用，不复制文件
+    fun deleteReference(captureId)                                     // 计数归零才删原图
+    fun totalBytes(): Long
+    val photoStore: PhotoFileStore; val references: CaptureReferenceLedger
+}
+
+interface PhotoPublisher {
+    suspend fun publish(jpeg, captureId, sidecar, requireCaptureId: Boolean = true): Uri
+}
+interface PhotoPersistence {
+    suspend fun savePhoto(jpeg, captureId, sidecar, originals: RoleOriginals?): Uri
+    suspend fun saveAsNew(jpeg, captureId, sidecar, originalSetId: String): Uri
+}
+
+data class GalleryItem(uri, displayName, addedAtMillis, width, height, captureId: String? = null)
+data class PublishedPhoto(val captureId: String, val uri: Uri)
+class ExifLinkException(message, cause) : IllegalStateException
+
+class MediaStoreGallery(context) : PhotoPublisher {
+    suspend fun savePhoto(jpeg, captureId, sidecar, requireCaptureId = true): Uri
+                                                                       // Pictures/UltraCam，IS_PENDING=0 必须正好 1 行
     suspend fun saveHdrOriginal(jpeg: ByteArray, capturedAtMillis: Long,
                                 role: LensRole): Uri
                                                                  // Pictures/UltraCam，UltraCam_*_<ROLE>_HDR.jpg，幂等
     suspend fun saveRaw(dng: ByteArray, captureId: String, role: LensRole,
                         timestampNanos: Long): Uri               // DCIM/UltraCam，image/x-adobe-dng
     suspend fun saveVideo(file: File, metadata: RecordingMetadata): Uri  // DCIM/UltraCam，确定性文件名
-    suspend fun items(limit = 400): List<GalleryItem>
+    suspend fun items(limit = 400, knownCaptureIds: Map<String, String> = emptyMap()): List<GalleryItem>
+    suspend fun publishedPhotos(knownCaptureIds: Map<String, String> = emptyMap()): List<PublishedPhoto>
+    suspend fun pendingUltraCamImages(): List<Uri>                  // 仅 Pictures/UltraCam 与 DCIM/UltraCam
     suspend fun loadBitmap(uri, maxSize): Bitmap?; suspend fun loadThumbnail(uri, size): Bitmap?
-    suspend fun captureIdOf(uri): String?                          // 读 EXIF UserComment
+    suspend fun captureIdOf(uri): String?                          // EXIF UserComment / DNG ImageDescription / DESCRIPTION
     suspend fun delete(uri)
 }
 
-class CaptureFileStore(root: File, inspector: VideoPlaybackInspector) {
-    fun newPartial(capturedAtMillis: Long, hasAudio: Boolean): PartialRecording
-    fun finalizeReady(file: File): File
-    fun markPublished(file: File, metadata: RecordingMetadata, publishedUri: String)
-    fun markPublishFailed(file: File)
-    fun quarantine(file: File): File
-    fun inspectAndPromote(file: File): Promotion                   // Ready(真实宽高) / Corrupt
-    fun descriptors(): List<StoredRecording>                       // 账本快照，供恢复扫描
-}
+class CaptureFileStore(root: File, inspector: VideoPlaybackInspector) { /* 见录像事务 */ }
 class VideoRecoveryInspector(context) : VideoPlaybackInspector    // MediaMetadataRetriever，可播放才给尺寸
-class CapturePersistenceService(fileStore, gallery) : RecordingPersistence
+class CapturePersistenceService(fileStore, gallery, photoStore, references, publisher = gallery)
+        : RecordingPersistence, PhotoPersistence {
+    fun recover(): List<RecordingRecovery>
+    suspend fun recoverCaptures(): CaptureRecoveryReport
+}
+enum class CaptureRecoveryAction { COMMITTED_STAGING, ROLLED_BACK_STAGING, DELETED_PENDING_MEDIA,
+    REPAIRED_LEDGER, DROPPED_REFERENCE, DELETED_ORPHAN_ORIGINALS, QUARANTINED_ORIGINALS,
+    CORRUPT_SIDECAR, CORRUPT_LEDGER }
+data class CaptureRecovery(action, captureId, originalSetId, detail)
+data class CaptureRecoveryReport(val entries: List<CaptureRecovery>, val ledgerCorrupt: Boolean)
 
 class AppSettings(context) { val snapshot: StateFlow<SettingsSnapshot>; fun update(transform) }
 class FileStyleRepository(context) : StyleRepository
@@ -482,6 +564,12 @@ class HeifExporter(context) { suspend fun export(bitmap: Bitmap): Uri }
                                                              // androidx HeifWriter → 私有临时文件 → MediaStore 原子发布
 ```
 
+**Sidecar v2**：`mirrorFront` 与 `watermarkText` 是保存再编辑必需的拍摄设置；v1 文件解码时固定使用 `mirrorFront=true`、`watermarkText=null`，未来版本直接拒绝而不是猜测。
+
+**照片发布事务**：`savePhoto` 的顺序固定为 `stage → publish（pending=0 正好 1 行）→ commit 原图/sidecar → 写引用账本`。需要原图时先写 `captures/.staging/<captureId>`，发布成功后原子 rename；任何一步失败都删除 pending/published 行与暂存目录。若 `commit` 因同名目录已存在而失败，只删除本次发布的行，**旧照片的原图必须原样保留**。发布与提交在 `NonCancellable` 中完成，取消仍在外层下一个挂起点继续传播。账本写入失败时，普通拍摄仍保留照片（同名原图目录可在下次启动补账本），另存为则回滚整笔事务。
+
+**共享原图**：`saveAsNew` 不复制原图，只写新 captureId 的 `sidecar.json` 与引用账本；`loadOriginals(captureId)` 跟随 `originalSetId`，`loadSidecar` 先读自己的目录再回退原图集合。删除照片时先解析 captureId，再 `deleteReference`；同一 `originalSetId` 的剩余引用为 0 才删除原图目录。`newCaptureId` 对同毫秒冲突追加序号，避免覆盖已有原图。
+
 **HEIF 导出语义**：`HeifEncoderProbe.status()` 同时确认系统有 HEVC 编码器且
 `ImageDecoder` 支持 `image/heic`；任一缺失时 `export` 在创建媒体行前明确失败。
 app 的能力探测与设置页 HEIF 开关注入同一结论，因此“编码器可用但解码器缺失”的
@@ -495,7 +583,20 @@ app 的能力探测与设置页 HEIF 开关注入同一结论，因此“编码�
 已经落盘的 JPEG。`HeifWriter.Builder` 显式接收一个进程级、后台优先级的
 `HandlerThread`，避免每次导出泄漏库内部的 `HeifEncoderThread`。
 
-**MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。RAW 走 `MediaStore.Images` 集合（API 36 的 `Files` 集合拒绝直接写 DCIM），文件名固定为 `UltraCam_<ROLE>_<SENSOR_TIMESTAMP>.dng`；captureId 由 `DngCreator` 写进 EXIF `ImageDescription`（DNG 不支持 `ExifInterface.saveAttributes`），并同时写入 MediaStore `DESCRIPTION` 列供 `captureIdOf` 读取。Ultra HDR 原片用 `saveHdrOriginal` 原样写 `UltraCam_<timestamp>_<ROLE>_HDR.jpg`，**不调用 EXIF 重写**（会丢增益图）也**不挂 captureId**；文件名由拍摄时间与角色确定，重复发布同一路会复用原 URI、不新增行。可再编辑的 captureId 与 sidecar 只属于独立的 SDR 处理版。
+**MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。RAW 走 `MediaStore.Images` 集合（API 36 的 `Files` 集合拒绝直接写 DCIM），文件名固定为 `UltraCam_<ROLE>_<SENSOR_TIMESTAMP>.dng`；captureId 由 `DngCreator` 写进 EXIF `ImageDescription`（DNG 不支持 `ExifInterface.saveAttributes`），并同时写入 MediaStore `DESCRIPTION` 列。照片的 EXIF `UserComment` 是 captureId 的权威关联，写入失败抛 `ExifLinkException`（本地可操作文案）；不需要再编辑时该关联是 best-effort，只吞掉 EXIF/IO 失败。Ultra HDR 原片用 `saveHdrOriginal` 原样写 `UltraCam_<timestamp>_<ROLE>_HDR.jpg`，**不调用 EXIF 重写**（会丢增益图）也**不挂 captureId**；文件名由拍摄时间与角色确定，重复发布同一路会复用原 URI、不新增行。可再编辑的 captureId 与 sidecar 只属于独立的 SDR 处理版。
+
+**相册与删除**：`items()` 的 `captureId` 由调用方传入的账本映射（`mediaUri → captureId`）填充，没有映射的旧照片在删除时由 `captureIdOf` 回退读 EXIF。相册列表删除与详情删除都先解析 captureId 再 `deleteReference`，不会只删 MediaStore 行而遗留私有原图。
+
+**启动恢复契约**：`recoverCaptures()` 幂等，只触碰 `Pictures/UltraCam` / `DCIM/UltraCam` 的 UltraCam 行与 `captures/` 私有目录：
+1. 删除崩溃残留的 pending 行；
+2. 已发布但只有 staged 原图的，补提交并补账本；
+3. 没有媒体行的 staged 事务回滚；
+4. 已发布但缺账本的补引用（旧数据与 commit 后崩溃）；
+5. 媒体已删的引用释放，引用计数归零才删原图；
+6. 损坏原图整体移入 `captures/.corrupt/<captureId>`，不静默删除；损坏 sidecar 原图保留并报告；
+7. 第二次执行不得再报告或改动任何东西。损坏的账本改名保留，本轮不删除原图目录。
+
+**HDR 原片顺序与严格行数**：HDR 原片先于 SDR 处理版发布，SDR 失败不会删除已发布的 HDR 原片；照片发布要求 `IS_PENDING=0` 的 update 正好影响 1 行，0 行或多行都按失败回滚。
 
 **录像文件事务**：`CaptureFileStore` 在私有 root 下用 `partial/`、`ready/`、`corrupt/` 与 `ledger.json`（临时文件原子替换）记录 `captureId/file/capturedAt/hasAudio/publishedUri/publishState`，发布时补全尺寸与 URI。目录内 rename 是原子的；`saveVideo` 按 `UltraCam_<captureId>.mp4` 与 `DCIM/UltraCam` 查询既有行（含 pending），已发布复用原 URI、残留 pending 删除后重试，因此重复发布不产生重复行。`recover()` 对每条账本记录做 inspector 检查：可播放的 partial 提升为 ready 并重试发布，不可播放的移入 `.corrupt`，发布失败保留 `READY`。若账本路径因「rename 已落盘、账本未更新」的崩溃窗口而失效，先按规范的 `ready/<captureId>.mp4` / `corrupt/<captureId>.mp4` 目标补齐账本再继续，不把有效录像误报为 CORRUPT；发布时 `IS_PENDING=0` 更新影响 0 行按失败处理并删除条目。
 
@@ -517,7 +618,7 @@ object Qz                        // 颜色、间距、字体、圆角令牌
 
 ## app
 
-`AppGraph` 创建 `AppSettings`、`CameraSession`、`CameraXCapabilityProbe`、`FileStyleRepository`、`CaptureStorage`、`MediaStoreGallery`、`ImagePipeline`、`HeifExporter`、`CameraController`、`SessionWatchdog`、`RawCapturer`，以及录像链路的 `CaptureFileStore` / `CapturePersistenceService` / `VideoRecoveryInspector` / `AppRecordingNotificationFactory` / `RecordingSessionCoordinator` / `RecordingServiceLocatorImpl`。`Application.onCreate` 安装 locator 并在 IO scope 执行启动恢复，结果放入 `recordingRecoveries: StateFlow<List<RecordingRecovery>>`。导航留在 `app`，负责把这些进程级对象装配进 feature ViewModel。
+`AppGraph` 创建 `AppSettings`、`CameraSession`、`CameraXCapabilityProbe`、`FileStyleRepository`、`CaptureStorage`、`MediaStoreGallery`、`ImagePipeline`、`HeifExporter`、`CameraController`、`SessionWatchdog`、`RawCapturer`，以及录像链路的 `CaptureFileStore` / `CapturePersistenceService` / `VideoRecoveryInspector` / `AppRecordingNotificationFactory` / `RecordingSessionCoordinator` / `RecordingServiceLocatorImpl`。`CapturePersistenceService` 与 `CaptureStorage` 共用同一个 `CaptureReferenceLedger` 实例。`Application.onCreate` 安装 locator，并在两个独立的 IO scope 中执行录像恢复与照片恢复：结果分别放入 `recordingRecoveries: StateFlow<List<RecordingRecovery>>` 与 `captureRecovery: StateFlow<CaptureRecoveryReport>`；恢复失败只记录日志，不阻塞启动。导航留在 `app`，负责把这些进程级对象装配进 feature ViewModel。
 
 ---
 
@@ -531,6 +632,8 @@ object Qz                        // 颜色、间距、字体、圆角令牌
 | `feature/settings` | 设置开关与 `.cube` 导入 | `SettingsSnapshot` / `LutUiState` |
 
 界面 Composable 不直接调用 `CameraController`；`feature:capture` 的 `PreviewHost` 实现 `CameraPreviewHost` 并持有 `PreviewView`，ViewModel 通过 `CameraPreviewHost` 与 `CameraController` 交互。
+
+`feature/gallery` 的 `DetailViewModel.saveAsNew` 使用 `PhotoPersistence.saveAsNew`：先 `saveAsNewReference` 把新 captureId 指向同一 `originalSetId`，再发布新的 SDR 处理版与 sidecar，不复制原图。`DetailViewModel.delete` 与 `GalleryViewModel.delete` 都先解析 captureId，再调用 `CaptureStorage.deleteReference`；只删 MediaStore 行会让私有原图变成孤儿。
 
 `CaptureUiState` 的录制投影与动作门控：
 

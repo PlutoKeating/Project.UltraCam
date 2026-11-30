@@ -176,4 +176,84 @@ class PhotoFileStoreTest {
     fun `rollback accepts null for a transaction that never staged`() {
         PhotoFileStore(temp.root).rollback(null)
     }
+
+    @Test
+    fun `commit prunes the empty staging root`() {
+        val store = PhotoFileStore(temp.root)
+        val staged = store.stage("uc_prune", RoleOriginals(back, null), sidecar())
+
+        store.commit(staged)
+
+        assertFalse(
+            "提交后空的暂存根也必须消失",
+            File(temp.root, PhotoFileStore.STAGING_DIR).exists(),
+        )
+    }
+
+    @Test
+    fun `stage metadata writes only the sidecar for a shared capture`() {
+        val store = PhotoFileStore(temp.root)
+
+        val staged = store.stageMetadata("uc_copy", sidecar())
+
+        assertEquals(PhotoFileStore.STAGING_DIR, staged.parentFile?.name)
+        assertTrue(File(staged, RoleOriginalStore.SIDECAR_FILE).isFile)
+        assertFalse(File(staged, RoleOriginalStore.BACK_FILE).exists())
+        assertFalse("共享原图不得复制到新 capture 目录", File(temp.root, "uc_copy").exists())
+    }
+
+    @Test
+    fun `commit metadata creates a metadata only capture directory`() {
+        val store = PhotoFileStore(temp.root)
+        val staged = store.stageMetadata("uc_copy", sidecar())
+
+        store.commit(staged)
+
+        val committed = File(temp.root, "uc_copy")
+        assertTrue(committed.isDirectory)
+        assertTrue(File(committed, RoleOriginalStore.SIDECAR_FILE).isFile)
+        assertFalse(store.hasOriginals(committed))
+        assertFalse(File(temp.root, PhotoFileStore.STAGING_DIR).exists())
+    }
+
+    @Test
+    fun `scan exposes committed and staging directories without internal folders`() {
+        val store = PhotoFileStore(temp.root)
+        store.commit(store.stage("uc_a", RoleOriginals(back, null), sidecar()))
+        store.stage("uc_b", RoleOriginals(front, null), sidecar())
+        File(temp.root, PhotoFileStore.CORRUPT_DIR).mkdirs()
+
+        assertEquals(listOf("uc_a"), store.committedDirectories().map { it.name })
+        assertEquals(listOf("uc_b"), store.stagingDirectories().map { it.name })
+        assertTrue(store.hasOriginals(File(temp.root, "uc_a")))
+    }
+
+    @Test
+    fun `delete committed removes only the requested capture`() {
+        val store = PhotoFileStore(temp.root)
+        store.commit(store.stage("uc_keep", RoleOriginals(back, null), sidecar()))
+        store.commit(store.stage("uc_drop", RoleOriginals(front, null), sidecar()))
+
+        store.deleteCommitted("uc_drop")
+
+        assertFalse(File(temp.root, "uc_drop").exists())
+        assertTrue(File(File(temp.root, "uc_keep"), RoleOriginalStore.BACK_FILE).isFile)
+    }
+
+    @Test
+    fun `quarantine moves a corrupt capture set under corrupt preserving bytes`() {
+        val store = PhotoFileStore(temp.root)
+        val committed = File(temp.root, "uc_broken").apply { mkdirs() }
+        File(committed, RoleOriginalStore.BACK_FILE).writeBytes(byteArrayOf(1, 2, 3))
+
+        val quarantined = store.quarantineCommitted(committed)
+
+        assertFalse("原目录必须移走", committed.exists())
+        assertEquals(PhotoFileStore.CORRUPT_DIR, quarantined.parentFile?.name)
+        assertTrue(quarantined.name.startsWith("uc_broken"))
+        assertArrayEquals(
+            byteArrayOf(1, 2, 3),
+            File(quarantined, RoleOriginalStore.BACK_FILE).readBytes(),
+        )
+    }
 }

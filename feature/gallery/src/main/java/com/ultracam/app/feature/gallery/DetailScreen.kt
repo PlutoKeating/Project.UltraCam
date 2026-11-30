@@ -203,6 +203,7 @@ class DetailViewModel(
 
     fun saveAsNew() {
         val originals = originals ?: return
+        val sourceCaptureId = captureId ?: return
         if (mutableState.value.saving) return
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(saving = true, error = null)
@@ -220,12 +221,16 @@ class DetailViewModel(
                     watermarkText = sidecar?.watermarkText,
                 )
                 val newId = storage.newCaptureId()
-                // 与拍摄共用同一个发布事务：原图先暂存，成片发布成功才提交。
-                persistence.savePhoto(
+                // 共享原图：新 capture 只引用同一原图集合并写自己的 sidecar，不复制文件。
+                val originalSetId = storage.originalSetOf(sourceCaptureId) ?: sourceCaptureId
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    storage.saveAsNewReference(newId, originalSetId)
+                }
+                persistence.saveAsNew(
                     jpeg = output.jpeg,
                     captureId = newId,
                     sidecar = output.sidecar,
-                    originals = originals,
+                    originalSetId = originalSetId,
                 )
                 mutableState.value = mutableState.value.copy(saving = false, saved = true)
             } catch (error: CancellationException) {
@@ -243,9 +248,19 @@ class DetailViewModel(
     fun delete() {
         val uri = uri ?: return
         viewModelScope.launch {
-            gallery.delete(uri)
-            captureId?.let { storage.delete(it) }
-            mutableState.value = mutableState.value.copy(removed = true)
+            try {
+                gallery.delete(uri)
+                captureId?.let { id ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        storage.deleteReference(id)
+                    }
+                }
+                mutableState.value = mutableState.value.copy(removed = true)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                mutableState.value = mutableState.value.copy(error = error.message ?: "删除失败")
+            }
         }
     }
 

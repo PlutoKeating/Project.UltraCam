@@ -15,9 +15,10 @@ import java.io.IOException
 class RoleOriginalStore(private val root: File) {
 
     fun directoryOf(captureId: String): File {
-        val safeId = captureId.filter { it.isLetterOrDigit() || it == '_' }
-        return File(root, safeId.ifEmpty { "unknown" }).apply { mkdirs() }
+        return File(root, safeName(captureId)).apply { mkdirs() }
     }
+
+    fun existingDirectoryOf(captureId: String): File = File(root, safeName(captureId))
 
     fun save(captureId: String, originals: RoleOriginals): File {
         val directory = directoryOf(captureId)
@@ -33,7 +34,7 @@ class RoleOriginalStore(private val root: File) {
     }
 
     fun load(captureId: String): RoleOriginals? {
-        val directory = directoryOf(captureId)
+        val directory = existingDirectoryOf(captureId)
         val backFile = File(directory, BACK_FILE)
         if (backFile.exists()) {
             val frontFile = File(directory, FRONT_FILE)
@@ -64,7 +65,7 @@ class RoleOriginalStore(private val root: File) {
     }
 
     fun delete(captureId: String) {
-        directoryOf(captureId).deleteRecursively()
+        existingDirectoryOf(captureId).deleteRecursively()
     }
 
     fun totalBytes(): Long = if (!root.exists()) {
@@ -79,5 +80,11 @@ class RoleOriginalStore(private val root: File) {
         const val PRIMARY_FILE = "primary.jpg"
         const val SECONDARY_FILE = "secondary.jpg"
         const val SIDECAR_FILE = "sidecar.json"
+
+        /** 目录名只保留字母、数字与下划线，避免路径注入；空 ID 归入 `unknown`。 */
+        fun safeName(captureId: String): String {
+            val safeId = captureId.filter { it.isLetterOrDigit() || it == '_' }
+            return safeId.ifEmpty { "unknown" }
+        }
     }
 }
