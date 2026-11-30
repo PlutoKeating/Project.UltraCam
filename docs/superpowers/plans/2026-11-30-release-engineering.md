@@ -16,6 +16,7 @@
 - Release 首版不启用混淆；不附 AAB。
 - Keystore 使用 PKCS12、RSA 2048、SHA-256withRSA、有效期至少 25 年，保存在 `~/.config/ultracam-release/` 并创建第二份本地备份；`.gitignore` 同时忽略 `*.p12` / `*.pfx`。
 - 本机 Release 构建工具固定 Build Tools 36.0.0，与 CI、QUICK_START 和 AGP 默认值一致；设计文档中“Build Tools 37”按此实现值解释。
+- 首次密钥已生成并记录在 `keystore-evidence.md`；证书 SHA-256 为 `7D:49:6C:93:1A:E5:5C:1F:D5:FD:36:89:8F:F1:58:60:7E:95:C4:BE:FF:3E:1F:03:0D:66:D2:E8:A8:32:D5:E5`，后续 Release 必须匹配。
 - 环境变量固定为 `ULTRACAM_KEYSTORE_FILE`、`ULTRACAM_KEYSTORE_PASSWORD`、`ULTRACAM_KEY_ALIAS`、`ULTRACAM_KEY_PASSWORD`；CI secrets 使用独立名称，不回显或上传。
 - 密钥、密码、token 不进入聊天、日志、仓库文档或源码；Gradle 只读环境变量。
 - APK 与 SHA-256 是首个 Release 资产；Release Notes 只写已验证行为。
