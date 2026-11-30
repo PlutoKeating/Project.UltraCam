@@ -78,7 +78,13 @@ class CameraXCapabilityProbe(
     }
 
     private fun publish(capabilities: CameraCapabilities): CameraCapabilities {
-        CameraCapabilityState.publish(capabilities)
+        val error = capabilities.probeError
+        if (error == null) {
+            CameraCapabilityState.publish(capabilities)
+        } else {
+            // 失败不覆盖上一份可用矩阵，避免瞬态失败把设置开关静默禁用。
+            CameraCapabilityState.publishError(error)
+        }
         return capabilities
     }
 

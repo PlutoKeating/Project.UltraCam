@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ultracam.app.core.camera.CameraCapabilityProbe
+import com.ultracam.app.core.camera.CameraCapabilityState
 import com.ultracam.app.core.camera.CameraController
 import com.ultracam.app.core.camera.CameraPreviewHost
 import com.ultracam.app.core.camera.CaptureFailure
@@ -20,8 +21,10 @@ import com.ultracam.app.core.camera.RawCapturer
 import com.ultracam.app.core.camera.RecordingSessionCoordinator
 import com.ultracam.app.core.camera.SessionWatchdog
 import com.ultracam.app.core.model.CameraCapabilities
+import com.ultracam.app.core.model.CapabilityLevel
 import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
+import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.CapturePairResult
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.ConcurrentPair
@@ -180,21 +183,36 @@ class CaptureViewModel(
         }
         viewModelScope.launch {
             val capabilities = probe.probe()
-            applySessionState(
-                CaptureSessionReducer.negotiate(
-                    sessionState,
-                    capabilities,
-                    mutableState.value.settings.dualCaptureEnabled,
-                ),
-            )
+            applyCapabilities(capabilities)
             mutableState.value = mutableState.value.copy(
-                capabilities = capabilities,
                 styleEntries = StyleStripEntries.build(styleRepository),
                 selectedEntryId = StyleStripEntries.entryIdOf(mutableState.value.style),
             )
             // 探测完成时如果页面已经挂上取景，立刻开会话。
             if (host != null && owner != null) {
                 openSession()
+            }
+        }
+        viewModelScope.launch {
+            // 并发绑定成功或能力页刷新后，进程级矩阵更新要反映到取景页；
+            // 只在协商结果变化时重绑会话，避免格式验证触发无谓的相机重建。
+            CameraCapabilityState.capabilities.collect { capabilities ->
+                if (capabilities == null) return@collect
+                val current = mutableState.value.capabilities
+                if (capabilities == current) return@collect
+                val hadCapabilities = current != null
+                val before = sessionState.negotiation
+                applyCapabilities(capabilities)
+                val negotiationChanged = sessionState.negotiation != before
+                if (
+                    hadCapabilities &&
+                    negotiationChanged &&
+                    host != null &&
+                    owner != null &&
+                    !mutableState.value.recordingActive
+                ) {
+                    openSession()
+                }
             }
         }
         viewModelScope.launch {
@@ -229,6 +247,17 @@ class CaptureViewModel(
     private fun applySessionState(next: CaptureSessionState) {
         sessionState = next
         mutableState.value = mutableState.value.applySessionState(next)
+    }
+
+    private fun applyCapabilities(capabilities: CameraCapabilities) {
+        applySessionState(
+            CaptureSessionReducer.negotiate(
+                sessionState,
+                capabilities,
+                mutableState.value.settings.dualCaptureEnabled,
+            ),
+        )
+        mutableState.value = mutableState.value.copy(capabilities = capabilities)
     }
 
     fun attach(host: CameraPreviewHost, owner: androidx.lifecycle.LifecycleOwner) {
@@ -687,7 +716,7 @@ class CaptureViewModel(
             }
         }
         gallery.savePhoto(output.jpeg, captureId, output.sidecar)
-        if (mutableState.value.settings.exportHeif) {
+        if (mutableState.value.settings.exportHeif && heifExportAllowed()) {
             viewModelScope.launch {
                 try {
                     val bitmap = JpegIo.decode(output.jpeg)
@@ -871,6 +900,14 @@ class CaptureViewModel(
         mutableState.value.settings.watermarkText
     } else {
         null
+    }
+
+    /** 持久化的 HEIF 偏好在没有编码器时停用行为，由设置页显示原因。 */
+    private fun heifExportAllowed(): Boolean {
+        val capabilities = mutableState.value.capabilities ?: return true
+        val capability = capabilities.formats[CaptureFormat.HEIF]
+        if (capability == null) return capabilities.supportsHeif
+        return capability.level != CapabilityLevel.UNSUPPORTED
     }
 
     fun setLayoutPreset(preset: LayoutPreset) {

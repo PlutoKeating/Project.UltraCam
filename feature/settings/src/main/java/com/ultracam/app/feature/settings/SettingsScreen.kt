@@ -48,6 +48,7 @@ fun SettingsScreen(
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     }
     val capabilities by CameraCapabilityState.capabilities.collectAsStateWithLifecycle()
+    val probeError by CameraCapabilityState.probeError.collectAsStateWithLifecycle()
     val heifSupported = capabilities
         ?.formatCapability(CaptureFormat.HEIF)
         ?.level != CapabilityLevel.UNSUPPORTED
@@ -99,6 +100,15 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(Qz.Space.xl))
             SectionTitle(stringResource(R.string.settings_section_export))
+            val currentProbeError = probeError
+            if (currentProbeError != null) {
+                Text(
+                    text = stringResource(R.string.settings_probe_error) + " · " + currentProbeError,
+                    color = Qz.Amber,
+                    style = UltraCamTypography.bodyMedium,
+                    modifier = Modifier.padding(vertical = Qz.Space.xs),
+                )
+            }
             ToggleRow(
                 label = stringResource(R.string.settings_watermark),
                 description = stringResource(R.string.settings_watermark_desc),
@@ -108,7 +118,11 @@ fun SettingsScreen(
             Hairline()
             ToggleRow(
                 label = stringResource(R.string.settings_heif),
-                description = stringResource(R.string.settings_heif_desc),
+                description = if (heifSupported) {
+                    stringResource(R.string.settings_heif_desc)
+                } else {
+                    stringResource(R.string.settings_heif_unsupported)
+                },
                 checked = settings.exportHeif,
                 enabled = heifSupported,
                 onCheckedChange = { enabled -> onChange { it.copy(exportHeif = enabled) } },
@@ -116,7 +130,11 @@ fun SettingsScreen(
             Hairline()
             ToggleRow(
                 label = stringResource(R.string.settings_ultra_hdr),
-                description = stringResource(R.string.settings_ultra_hdr_desc),
+                description = if (ultraHdrSupported) {
+                    stringResource(R.string.settings_ultra_hdr_desc)
+                } else {
+                    stringResource(R.string.settings_ultra_hdr_unsupported)
+                },
                 checked = settings.ultraHdrPreferred,
                 enabled = ultraHdrSupported,
                 onCheckedChange = { enabled -> onChange { it.copy(ultraHdrPreferred = enabled) } },

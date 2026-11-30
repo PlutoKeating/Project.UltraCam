@@ -462,7 +462,8 @@ class CameraController(
         activeCamera = concurrentCamera?.cameras?.firstOrNull()
         boundMode = CaptureMode.CONCURRENT
         mainRole = primaryRoleOf(layout)
-        onConcurrentVerified(pair)
+        // 只有照片并发绑定（ImageCapture）才验证并发 JPEG；Preview+VideoCapture
+        // 的合成录像不能证明静态拍照格式。
         true
     }
 

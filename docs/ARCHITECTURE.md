@@ -71,7 +71,7 @@ feature/capabilities/      设备能力报告
 | `app` | 全部四个 feature；`core:camera`、`core:render`、`core:storage`、`core:style`、`core:ui` |
 | `feature:capture` | `core:camera`、`core:render`、`core:storage`、`core:style`、`core:model`、`core:ui`、`core:gallery` |
 | `feature:gallery` | `core:render`、`core:storage`、`core:style`、`core:model`、`core:ui`、`core:gallery` |
-| `feature:settings` | `core:storage`、`core:style`、`core:model`、`core:ui` |
+| `feature:settings` | `core:camera`、`core:storage`、`core:style`、`core:model`、`core:ui` |
 | `feature:capabilities` | `core:camera`、`core:model`、`core:ui` |
 | `core:render` | `core:model`、`core:style`、`core:gallery` |
 | `core:storage` | `core:model`、`core:style`、`core:gallery`、`core:camera`（实现 `RecordingPersistence`；`core:camera` 不反向依赖本模块） |

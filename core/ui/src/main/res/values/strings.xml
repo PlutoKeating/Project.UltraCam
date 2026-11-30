@@ -76,6 +76,26 @@
     <string name="capability_level_verified">已验证</string>
     <string name="capability_level_unverified">待验证</string>
     <string name="capability_level_unsupported">不支持</string>
+    <string name="capability_reason_not_probed">尚未探测</string>
+    <string name="capability_reason_jpeg_no_pair">JPEG 可用；本机没有前后并发组合</string>
+    <string name="capability_reason_jpeg_bind_verified">前后并发已成功绑定</string>
+    <string name="capability_reason_jpeg_query_rejected">精确会话查询拒绝了并发 JPEG</string>
+    <string name="capability_reason_jpeg_query_pending">并发 JPEG 尚未精确查询</string>
+    <string name="capability_reason_jpeg_declared">已声明前后并发，尚未成功绑定验证</string>
+    <string name="capability_reason_raw_missing">未声明 RAW_SENSOR 输出尺寸</string>
+    <string name="capability_reason_raw_single_no_pair">单摄 RAW 可用；本机没有前后并发组合</string>
+    <string name="capability_reason_raw_front_missing">单摄 RAW 可用；前置未声明 RAW，无法并发</string>
+    <string name="capability_reason_raw_query_rejected">精确会话查询拒绝了并发 RAW</string>
+    <string name="capability_reason_hdr_requires_android_14">JPEG_R 需要 Android 14 及以上</string>
+    <string name="capability_reason_hdr_missing">未声明 JPEG_R 输出尺寸</string>
+    <string name="capability_reason_hdr_single_no_pair">单摄 Ultra HDR 可用；本机没有前后并发组合</string>
+    <string name="capability_reason_hdr_front_missing">单摄 Ultra HDR 可用；前置未声明 JPEG_R，无法并发</string>
+    <string name="capability_reason_hdr_query_rejected">精确会话查询拒绝了并发 JPEG_R</string>
+    <string name="capability_reason_query_verified">API 35+ 精确会话查询通过</string>
+    <string name="capability_reason_query_needs_api_35">当前系统版本无法精确查询并发会话</string>
+    <string name="capability_reason_query_unavailable">设备未提供会话配置查询版本</string>
+    <string name="capability_reason_heif_available">HEVC 编码器可用</string>
+    <string name="capability_reason_heif_missing">没有 HEVC 编码器</string>
     <string name="capability_platform_note">前后摄并发是设备可选能力。AOSP 只承诺 720p 预览 + 1440p 拍照级别的并发流，厂商可以不实现；报告里的数值来自本机相机服务，不是应用推断。</string>
 
     <!-- 相册 -->
@@ -113,8 +133,11 @@
     <string name="settings_watermark_desc">在成片左下角加一行等宽小字</string>
     <string name="settings_heif">同时导出 HEIF</string>
     <string name="settings_heif_desc">用设备的 HEVC 编码器再输出一份 .heic；失败不影响 JPEG</string>
+    <string name="settings_heif_unsupported">本机没有 HEVC 编码器，导出已停用</string>
     <string name="settings_ultra_hdr">HDR 优先</string>
     <string name="settings_ultra_hdr_desc">保留相机原生 HDR 增益图，这一档不做调色</string>
+    <string name="settings_ultra_hdr_unsupported">本机不支持 JPEG_R，HDR 已停用</string>
+    <string name="settings_probe_error">能力探测失败，格式开关保持可用</string>
     <string name="settings_open_capabilities">查看设备能力报告</string>
     <string name="settings_about_body">UltraCam 是本地应用：照片、原图与参数都留在设备上，没有账号，没有上传。</string>
 </resources>

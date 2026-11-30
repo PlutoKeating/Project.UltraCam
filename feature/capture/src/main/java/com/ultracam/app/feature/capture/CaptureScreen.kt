@@ -50,11 +50,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.camera.CameraPreviewHost
+import com.ultracam.app.core.camera.CapabilityPolicy
 import com.ultracam.app.core.camera.FlashSetting
 import com.ultracam.app.core.camera.PreviewSlot
 import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
-import com.ultracam.app.core.model.CapabilityLevel
 import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.LayoutPreset
@@ -647,17 +647,13 @@ private fun formatDuration(seconds: Int): String {
 }
 
 /**
- * RAW 按钮按当前矩阵门控：声明缺失时不开放；并发会话只有在 API 35+
- * 精确查询证明并发 RAW 后才开放，单摄/顺序拍摄按已声明 RAW 放行。
+ * RAW 按钮只执行单后置相机拍摄（[com.ultracam.app.core.camera.RawCapturer]），
+ * 因此只按默认后置是否声明 RAW_SENSOR 门控；并发会话未验证不能禁用可用的单摄 RAW。
+ * 录制/忙碌仍由外层 `enabled` 统一门控。
  */
 private fun rawFormatAllowed(state: CaptureUiState): Boolean {
     val capabilities = state.capabilities ?: return true
-    return when (capabilities.formatCapability(CaptureFormat.RAW).level) {
-        CapabilityLevel.UNSUPPORTED -> false
-        CapabilityLevel.VERIFIED -> true
-        CapabilityLevel.DECLARED, CapabilityLevel.UNVERIFIED ->
-            state.mode != CaptureMode.CONCURRENT
-    }
+    return CapabilityPolicy.allowsSingleBackFormat(capabilities, CaptureFormat.RAW)
 }
 
 @Composable

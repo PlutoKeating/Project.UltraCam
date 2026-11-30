@@ -2,8 +2,10 @@ package com.ultracam.app.core.camera
 
 import com.ultracam.app.core.model.CameraCapabilities
 import com.ultracam.app.core.model.CapabilityLevel
+import com.ultracam.app.core.model.CapabilityReason
 import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.ConcurrentPair
+import com.ultracam.app.core.model.FormatCapability
 import com.ultracam.app.core.model.ImageSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -153,13 +155,80 @@ class CapabilityPolicyTest {
     }
 
     @Test
-    fun `unverified and unsupported entries always carry a reason`() {
+    fun `unverified and unsupported entries always carry a stable reason code`() {
         val matrix = CapabilityPolicy.evaluate(evidence(sdkInt = 34))
         for ((format, capability) in matrix.formats) {
             if (capability.level != CapabilityLevel.VERIFIED) {
                 assertNotNull("$format 缺少原因", capability.reason)
+                assertNotNull(
+                    "$format 的原因码必须可映射",
+                    CapabilityReason.entries.firstOrNull { it.name == capability.reason },
+                )
             }
         }
+        assertEquals(
+            CapabilityReason.RAW_SIZES_MISSING.name,
+            CapabilityPolicy.evaluate(evidence(raw = false)).formats.getValue(CaptureFormat.RAW).reason,
+        )
+    }
+
+    @Test
+    fun `API 35 without a session query version keeps high formats unverified`() {
+        val matrix = CapabilityPolicy.evaluate(evidence(sdkInt = 35, queryAvailable = false))
+
+        val raw = matrix.formats.getValue(CaptureFormat.RAW)
+        assertEquals(CapabilityLevel.UNVERIFIED, raw.level)
+        assertEquals(CapabilityReason.QUERY_VERSION_UNAVAILABLE.name, raw.reason)
+
+        val hdr = matrix.formats.getValue(CaptureFormat.ULTRA_HDR)
+        assertEquals(CapabilityLevel.UNVERIFIED, hdr.level)
+        assertEquals(CapabilityReason.QUERY_VERSION_UNAVAILABLE.name, hdr.reason)
+
+        assertFalse(matrix.concurrentVerified)
+    }
+
+    @Test
+    fun `single back RAW stays available in concurrent mode when declared`() {
+        val pair = ConcurrentPair(
+            backId = "0",
+            frontId = "1",
+            backMaxJpeg = ImageSize(4000, 3000),
+            frontMaxJpeg = ImageSize(3264, 2448),
+        )
+        val declared = CameraCapabilities(
+            hasBack = true,
+            hasFront = true,
+            concurrentPair = pair,
+            supportsRealtimeEffect = true,
+            supportsUltraHdr = false,
+            supportsRaw = true,
+            supportsHeif = true,
+            cameras = emptyList(),
+            formats = CapabilityPolicy.evaluate(evidence(sdkInt = 34)).formats,
+        )
+        assertTrue(CapabilityPolicy.allowsSingleBackFormat(declared, CaptureFormat.RAW))
+
+        val unsupported = declared.copy(
+            formats = declared.formats + (
+                CaptureFormat.RAW to FormatCapability(
+                    CapabilityLevel.UNSUPPORTED,
+                    CapabilityReason.RAW_SIZES_MISSING.name,
+                )
+                ),
+        )
+        assertFalse(CapabilityPolicy.allowsSingleBackFormat(unsupported, CaptureFormat.RAW))
+
+        val legacy = CameraCapabilities(
+            hasBack = true,
+            hasFront = false,
+            concurrentPair = null,
+            supportsRealtimeEffect = true,
+            supportsUltraHdr = false,
+            supportsRaw = true,
+            supportsHeif = false,
+            cameras = emptyList(),
+        )
+        assertTrue(CapabilityPolicy.allowsSingleBackFormat(legacy, CaptureFormat.RAW))
     }
 
     @Test

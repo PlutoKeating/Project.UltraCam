@@ -75,6 +75,26 @@
     <string name="capability_level_verified">Verified</string>
     <string name="capability_level_unverified">Unverified</string>
     <string name="capability_level_unsupported">Unsupported</string>
+    <string name="capability_reason_not_probed">Not probed</string>
+    <string name="capability_reason_jpeg_no_pair">JPEG available; no concurrent front/back pair</string>
+    <string name="capability_reason_jpeg_bind_verified">Concurrent front/back bound successfully</string>
+    <string name="capability_reason_jpeg_query_rejected">The exact session query rejected concurrent JPEG</string>
+    <string name="capability_reason_jpeg_query_pending">Concurrent JPEG has not been queried yet</string>
+    <string name="capability_reason_jpeg_declared">Concurrent front/back declared but not yet bound</string>
+    <string name="capability_reason_raw_missing">No RAW_SENSOR output sizes declared</string>
+    <string name="capability_reason_raw_single_no_pair">Single-camera RAW available; no concurrent front/back pair</string>
+    <string name="capability_reason_raw_front_missing">Single-camera RAW available; the front camera does not declare RAW</string>
+    <string name="capability_reason_raw_query_rejected">The exact session query rejected concurrent RAW</string>
+    <string name="capability_reason_hdr_requires_android_14">JPEG_R requires Android 14 or newer</string>
+    <string name="capability_reason_hdr_missing">No JPEG_R output sizes declared</string>
+    <string name="capability_reason_hdr_single_no_pair">Single-camera Ultra HDR available; no concurrent front/back pair</string>
+    <string name="capability_reason_hdr_front_missing">Single-camera Ultra HDR available; the front camera does not declare JPEG_R</string>
+    <string name="capability_reason_hdr_query_rejected">The exact session query rejected concurrent JPEG_R</string>
+    <string name="capability_reason_query_verified">API 35+ exact session query passed</string>
+    <string name="capability_reason_query_needs_api_35">This system version cannot query concurrent sessions exactly</string>
+    <string name="capability_reason_query_unavailable">The device does not expose a session configuration query version</string>
+    <string name="capability_reason_heif_available">HEVC encoder available</string>
+    <string name="capability_reason_heif_missing">No HEVC encoder</string>
     <string name="capability_platform_note">Concurrent front and back capture is optional for devices. AOSP only guarantees 720p preview plus 1440p stills for concurrent streams, and vendors may skip it entirely. These values come from the camera service on this device, not from app guesses.</string>
 
     <!-- Gallery -->
@@ -112,8 +132,11 @@
     <string name="settings_watermark_desc">Add one line of monospace text at the lower left</string>
     <string name="settings_heif">Also export HEIF</string>
     <string name="settings_heif_desc">Encode an extra .heic with the device HEVC encoder; failures never affect the JPEG</string>
+    <string name="settings_heif_unsupported">No HEVC encoder on this device; export is disabled</string>
     <string name="settings_ultra_hdr">Prefer HDR</string>
     <string name="settings_ultra_hdr_desc">Keep the camera gain map: this mode is not styled</string>
+    <string name="settings_ultra_hdr_unsupported">JPEG_R is not supported on this device; HDR is disabled</string>
+    <string name="settings_probe_error">Capability probe failed; format toggles stay available</string>
     <string name="settings_open_capabilities">Open the device capability report</string>
     <string name="settings_about_body">UltraCam is a local app: photos, originals and parameters stay on the device. No account, no upload.</string>
 </resources>

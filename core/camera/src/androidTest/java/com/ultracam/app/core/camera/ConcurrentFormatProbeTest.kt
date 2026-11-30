@@ -9,9 +9,13 @@ import com.ultracam.app.core.model.CapabilityLevel
 import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.ImageSize
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -27,6 +31,16 @@ import org.junit.runner.RunWith
 class ConcurrentFormatProbeTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
+
+    @Before
+    fun resetRegistryBefore() {
+        ConcurrentVerificationRegistry.reset()
+    }
+
+    @After
+    fun resetRegistryAfter() {
+        ConcurrentVerificationRegistry.reset()
+    }
 
     private fun probeCapabilities(): CameraCapabilities = runBlocking {
         CameraXCapabilityProbe(context, CameraSession(context)).probe()
@@ -50,11 +64,18 @@ class ConcurrentFormatProbeTest {
         if (Build.VERSION.SDK_INT < CapabilityPolicy.SESSION_QUERY_MIN_SDK) {
             val raw = capabilities.formatCapability(CaptureFormat.RAW)
             if (raw.level != CapabilityLevel.UNSUPPORTED) {
-                assertEquals("API 33/34 的并发 RAW 必须保持 UNVERIFIED", CapabilityLevel.UNVERIFIED, raw.level)
+                // 前置没有 RAW 时策略返回 DECLARED；唯一禁止的是“未精确查询就 VERIFIED”。
+                assertNotEquals("API 33/34 的并发 RAW 不得为 VERIFIED", CapabilityLevel.VERIFIED, raw.level)
+                assertNotNull("并发 RAW 必须带原因码", raw.reason)
             }
             val hdr = capabilities.formatCapability(CaptureFormat.ULTRA_HDR)
             if (hdr.level != CapabilityLevel.UNSUPPORTED) {
-                assertEquals("API 33/34 的并发 JPEG_R 必须保持 UNVERIFIED", CapabilityLevel.UNVERIFIED, hdr.level)
+                assertNotEquals(
+                    "API 33/34 的并发 JPEG_R 不得为 VERIFIED",
+                    CapabilityLevel.VERIFIED,
+                    hdr.level,
+                )
+                assertNotNull("并发 JPEG_R 必须带原因码", hdr.reason)
             }
             assertTrue("API 33/34 不允许声称并发已验证", !capabilities.concurrentVerified)
         }

@@ -49,8 +49,36 @@ enum class CaptureFormat { JPEG, RAW, ULTRA_HDR, HEIF }
  */
 enum class CapabilityLevel { DECLARED, VERIFIED, UNVERIFIED, UNSUPPORTED }
 
+/**
+ * 格式能力的稳定原因码。`FormatCapability.reason` 保存这里的枚举名，
+ * 由界面层映射到本地化文案；数据层不再携带用户可见的中文/英文句子。
+ */
+enum class CapabilityReason {
+    NOT_PROBED,
+    JPEG_NO_CONCURRENT_PAIR,
+    JPEG_BIND_VERIFIED,
+    JPEG_QUERY_REJECTED,
+    JPEG_QUERY_PENDING,
+    JPEG_DECLARED,
+    RAW_SIZES_MISSING,
+    RAW_SINGLE_NO_PAIR,
+    RAW_SINGLE_FRONT_MISSING,
+    RAW_QUERY_REJECTED,
+    ULTRA_HDR_REQUIRES_ANDROID_14,
+    ULTRA_HDR_SIZES_MISSING,
+    ULTRA_HDR_SINGLE_NO_PAIR,
+    ULTRA_HDR_SINGLE_FRONT_MISSING,
+    ULTRA_HDR_QUERY_REJECTED,
+    QUERY_VERIFIED,
+    QUERY_NEEDS_API_35,
+    QUERY_VERSION_UNAVAILABLE,
+    HEIF_ENCODER_AVAILABLE,
+    HEIF_ENCODER_MISSING,
+}
+
 data class FormatCapability(
     val level: CapabilityLevel,
+    /** [CapabilityReason] 的枚举名；界面层负责本地化。 */
     val reason: String?,
 )
 
@@ -69,7 +97,7 @@ data class CameraCapabilities(
     val probeError: String? = null,
 ) {
     fun formatCapability(format: CaptureFormat): FormatCapability =
-        formats[format] ?: FormatCapability(CapabilityLevel.UNSUPPORTED, "尚未探测")
+        formats[format] ?: FormatCapability(CapabilityLevel.UNSUPPORTED, CapabilityReason.NOT_PROBED.name)
 
     companion object {
         val EMPTY = CameraCapabilities(
@@ -82,7 +110,7 @@ data class CameraCapabilities(
             supportsHeif = false,
             cameras = emptyList(),
             formats = CaptureFormat.entries.associateWith {
-                FormatCapability(CapabilityLevel.UNSUPPORTED, "尚未探测")
+                FormatCapability(CapabilityLevel.UNSUPPORTED, CapabilityReason.NOT_PROBED.name)
             },
         )
     }

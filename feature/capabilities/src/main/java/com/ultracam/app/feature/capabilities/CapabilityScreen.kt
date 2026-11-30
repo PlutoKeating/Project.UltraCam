@@ -28,6 +28,7 @@ import com.ultracam.app.core.camera.CameraCapabilityProbe
 import com.ultracam.app.core.model.CameraCapabilities
 import com.ultracam.app.core.model.CameraSummary
 import com.ultracam.app.core.model.CapabilityLevel
+import com.ultracam.app.core.model.CapabilityReason
 import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.FormatCapability
 import com.ultracam.app.ui.components.Hairline
@@ -118,10 +119,10 @@ fun CapabilityScreen(viewModel: CapabilityViewModel, onBack: () -> Unit) {
         Hairline()
         FactRow(
             label = stringResource(R.string.capability_concurrent_verified),
-            value = if (capabilities.concurrentVerified) {
-                stringResource(R.string.capability_level_verified)
-            } else {
-                stringResource(R.string.capability_level_declared)
+            value = when {
+                capabilities.concurrentPair == null -> "—"
+                capabilities.concurrentVerified -> stringResource(R.string.capability_level_verified)
+                else -> stringResource(R.string.capability_level_declared)
             },
             accent = capabilities.concurrentVerified,
         )
@@ -233,7 +234,7 @@ private fun FormatRow(format: CaptureFormat, capability: FormatCapability) {
                 color = Qz.Ink,
                 style = UltraCamTypography.bodyLarge,
             )
-            val reason = capability.reason
+            val reason = reasonLabel(capability.reason)
             if (reason != null) {
                 Mono(
                     text = reason,
@@ -265,6 +266,36 @@ private fun levelLabel(level: CapabilityLevel): String = stringResource(
         CapabilityLevel.UNSUPPORTED -> R.string.capability_level_unsupported
     },
 )
+
+@Composable
+private fun reasonLabel(code: String?): String? {
+    if (code == null) return null
+    val reason = CapabilityReason.entries.firstOrNull { it.name == code } ?: return code
+    return stringResource(
+        when (reason) {
+            CapabilityReason.NOT_PROBED -> R.string.capability_reason_not_probed
+            CapabilityReason.JPEG_NO_CONCURRENT_PAIR -> R.string.capability_reason_jpeg_no_pair
+            CapabilityReason.JPEG_BIND_VERIFIED -> R.string.capability_reason_jpeg_bind_verified
+            CapabilityReason.JPEG_QUERY_REJECTED -> R.string.capability_reason_jpeg_query_rejected
+            CapabilityReason.JPEG_QUERY_PENDING -> R.string.capability_reason_jpeg_query_pending
+            CapabilityReason.JPEG_DECLARED -> R.string.capability_reason_jpeg_declared
+            CapabilityReason.RAW_SIZES_MISSING -> R.string.capability_reason_raw_missing
+            CapabilityReason.RAW_SINGLE_NO_PAIR -> R.string.capability_reason_raw_single_no_pair
+            CapabilityReason.RAW_SINGLE_FRONT_MISSING -> R.string.capability_reason_raw_front_missing
+            CapabilityReason.RAW_QUERY_REJECTED -> R.string.capability_reason_raw_query_rejected
+            CapabilityReason.ULTRA_HDR_REQUIRES_ANDROID_14 -> R.string.capability_reason_hdr_requires_android_14
+            CapabilityReason.ULTRA_HDR_SIZES_MISSING -> R.string.capability_reason_hdr_missing
+            CapabilityReason.ULTRA_HDR_SINGLE_NO_PAIR -> R.string.capability_reason_hdr_single_no_pair
+            CapabilityReason.ULTRA_HDR_SINGLE_FRONT_MISSING -> R.string.capability_reason_hdr_front_missing
+            CapabilityReason.ULTRA_HDR_QUERY_REJECTED -> R.string.capability_reason_hdr_query_rejected
+            CapabilityReason.QUERY_VERIFIED -> R.string.capability_reason_query_verified
+            CapabilityReason.QUERY_NEEDS_API_35 -> R.string.capability_reason_query_needs_api_35
+            CapabilityReason.QUERY_VERSION_UNAVAILABLE -> R.string.capability_reason_query_unavailable
+            CapabilityReason.HEIF_ENCODER_AVAILABLE -> R.string.capability_reason_heif_available
+            CapabilityReason.HEIF_ENCODER_MISSING -> R.string.capability_reason_heif_missing
+        },
+    )
+}
 
 @Composable
 private fun formatLabel(format: CaptureFormat): String = stringResource(

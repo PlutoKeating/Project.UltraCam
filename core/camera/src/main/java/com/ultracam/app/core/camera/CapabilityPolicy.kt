@@ -2,6 +2,7 @@ package com.ultracam.app.core.camera
 
 import com.ultracam.app.core.model.CameraCapabilities
 import com.ultracam.app.core.model.CapabilityLevel
+import com.ultracam.app.core.model.CapabilityReason
 import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.FormatCapability
@@ -75,9 +76,9 @@ object CapabilityPolicy {
         val pair = capabilities.concurrentPair ?: return capabilities
         if (capabilities.concurrentVerified) return capabilities
         val formats = capabilities.formats.toMutableMap()
-        formats[CaptureFormat.JPEG] = FormatCapability(
+        formats[CaptureFormat.JPEG] = cap(
             CapabilityLevel.VERIFIED,
-            "前后并发已成功绑定",
+            CapabilityReason.JPEG_BIND_VERIFIED,
         )
         return capabilities.copy(
             formats = formats,
@@ -88,79 +89,99 @@ object CapabilityPolicy {
 
     private fun jpeg(evidence: CapabilityEvidence): FormatCapability = when {
         !evidence.concurrentPairDeclared ->
-            FormatCapability(CapabilityLevel.DECLARED, "相机可输出 JPEG；本机没有前后并发组合")
+            cap(CapabilityLevel.DECLARED, CapabilityReason.JPEG_NO_CONCURRENT_PAIR)
 
         evidence.concurrentBindSucceeded ->
-            FormatCapability(CapabilityLevel.VERIFIED, "前后并发已成功绑定")
+            cap(CapabilityLevel.VERIFIED, CapabilityReason.JPEG_BIND_VERIFIED)
 
         evidence.sessionQueryAvailable && evidence.concurrentJpegAccepted == true ->
-            FormatCapability(CapabilityLevel.VERIFIED, "API 35+ 精确会话查询通过")
+            cap(CapabilityLevel.VERIFIED, CapabilityReason.QUERY_VERIFIED)
 
         evidence.sessionQueryAvailable && evidence.concurrentJpegAccepted == false ->
-            FormatCapability(CapabilityLevel.UNVERIFIED, "精确会话查询拒绝了并发 JPEG")
+            cap(CapabilityLevel.UNVERIFIED, CapabilityReason.JPEG_QUERY_REJECTED)
 
         evidence.sessionQueryAvailable ->
-            FormatCapability(CapabilityLevel.UNVERIFIED, "并发 JPEG 尚未精确查询")
+            cap(CapabilityLevel.UNVERIFIED, CapabilityReason.JPEG_QUERY_PENDING)
 
         else ->
-            FormatCapability(CapabilityLevel.DECLARED, "已声明前后并发，尚未成功绑定验证")
+            cap(CapabilityLevel.DECLARED, CapabilityReason.JPEG_DECLARED)
     }
 
     private fun raw(evidence: CapabilityEvidence): FormatCapability = when {
         !evidence.rawSizesDeclared ->
-            FormatCapability(CapabilityLevel.UNSUPPORTED, "未声明 RAW_SENSOR 输出尺寸")
+            cap(CapabilityLevel.UNSUPPORTED, CapabilityReason.RAW_SIZES_MISSING)
 
         !evidence.concurrentPairDeclared ->
-            FormatCapability(CapabilityLevel.DECLARED, "单摄 RAW 可用；本机没有前后并发组合")
+            cap(CapabilityLevel.DECLARED, CapabilityReason.RAW_SINGLE_NO_PAIR)
 
         !evidence.concurrentRawSizesDeclared ->
-            FormatCapability(CapabilityLevel.DECLARED, "单摄 RAW 可用；前置未声明 RAW，无法并发")
+            cap(CapabilityLevel.DECLARED, CapabilityReason.RAW_SINGLE_FRONT_MISSING)
 
         evidence.sessionQueryAvailable && evidence.concurrentRawAccepted == true ->
-            FormatCapability(CapabilityLevel.VERIFIED, "API 35+ 精确会话查询通过")
+            cap(CapabilityLevel.VERIFIED, CapabilityReason.QUERY_VERIFIED)
 
         evidence.sessionQueryAvailable && evidence.concurrentRawAccepted == false ->
-            FormatCapability(CapabilityLevel.UNVERIFIED, "精确会话查询拒绝了并发 RAW")
+            cap(CapabilityLevel.UNVERIFIED, CapabilityReason.RAW_QUERY_REJECTED)
 
         evidence.sdkInt < SESSION_QUERY_MIN_SDK ->
-            FormatCapability(CapabilityLevel.UNVERIFIED, "API 33/34 无法精确查询并发 RAW 会话")
+            cap(CapabilityLevel.UNVERIFIED, CapabilityReason.QUERY_NEEDS_API_35)
 
         else ->
-            FormatCapability(CapabilityLevel.UNVERIFIED, "设备未提供会话配置查询版本")
+            cap(CapabilityLevel.UNVERIFIED, CapabilityReason.QUERY_VERSION_UNAVAILABLE)
     }
 
     private fun ultraHdr(evidence: CapabilityEvidence): FormatCapability = when {
         evidence.sdkInt < 34 ->
-            FormatCapability(CapabilityLevel.UNSUPPORTED, "JPEG_R 需要 Android 14 及以上")
+            cap(CapabilityLevel.UNSUPPORTED, CapabilityReason.ULTRA_HDR_REQUIRES_ANDROID_14)
 
         !evidence.jpegRSizesDeclared ->
-            FormatCapability(CapabilityLevel.UNSUPPORTED, "未声明 JPEG_R 输出尺寸")
+            cap(CapabilityLevel.UNSUPPORTED, CapabilityReason.ULTRA_HDR_SIZES_MISSING)
 
         !evidence.concurrentPairDeclared ->
-            FormatCapability(CapabilityLevel.DECLARED, "单摄 Ultra HDR 可用；本机没有前后并发组合")
+            cap(CapabilityLevel.DECLARED, CapabilityReason.ULTRA_HDR_SINGLE_NO_PAIR)
 
         !evidence.concurrentJpegRSizesDeclared ->
-            FormatCapability(CapabilityLevel.DECLARED, "单摄 Ultra HDR 可用；前置未声明 JPEG_R，无法并发")
+            cap(CapabilityLevel.DECLARED, CapabilityReason.ULTRA_HDR_SINGLE_FRONT_MISSING)
 
         evidence.sessionQueryAvailable && evidence.concurrentUltraHdrAccepted == true ->
-            FormatCapability(CapabilityLevel.VERIFIED, "API 35+ 精确会话查询通过")
+            cap(CapabilityLevel.VERIFIED, CapabilityReason.QUERY_VERIFIED)
 
         evidence.sessionQueryAvailable && evidence.concurrentUltraHdrAccepted == false ->
-            FormatCapability(CapabilityLevel.UNVERIFIED, "精确会话查询拒绝了并发 JPEG_R")
+            cap(CapabilityLevel.UNVERIFIED, CapabilityReason.ULTRA_HDR_QUERY_REJECTED)
 
         evidence.sdkInt < SESSION_QUERY_MIN_SDK ->
-            FormatCapability(CapabilityLevel.UNVERIFIED, "API 34 无法精确查询并发 JPEG_R 会话")
+            cap(CapabilityLevel.UNVERIFIED, CapabilityReason.QUERY_NEEDS_API_35)
 
         else ->
-            FormatCapability(CapabilityLevel.UNVERIFIED, "设备未提供会话配置查询版本")
+            cap(CapabilityLevel.UNVERIFIED, CapabilityReason.QUERY_VERSION_UNAVAILABLE)
     }
 
     private fun heif(evidence: CapabilityEvidence): FormatCapability =
         if (evidence.hevcEncoderAvailable) {
-            FormatCapability(CapabilityLevel.DECLARED, "HEVC 编码器可用")
+            cap(CapabilityLevel.DECLARED, CapabilityReason.HEIF_ENCODER_AVAILABLE)
         } else {
-            FormatCapability(CapabilityLevel.UNSUPPORTED, "没有 HEVC 编码器")
+            cap(CapabilityLevel.UNSUPPORTED, CapabilityReason.HEIF_ENCODER_MISSING)
         }
+
+    private fun cap(level: CapabilityLevel, reason: CapabilityReason): FormatCapability =
+        FormatCapability(level, reason.name)
+
+    /**
+     * 单摄动作（RAW/HDR/HEIF）只受“声明是否存在”约束：
+     * 并发会话未验证不能阻断默认后置相机的单摄路径。
+     */
+    fun allowsSingleBackFormat(capabilities: CameraCapabilities, format: CaptureFormat): Boolean {
+        val capability = capabilities.formats[format]
+        if (capability == null) {
+            return when (format) {
+                CaptureFormat.JPEG -> true
+                CaptureFormat.RAW -> capabilities.supportsRaw
+                CaptureFormat.ULTRA_HDR -> capabilities.supportsUltraHdr
+                CaptureFormat.HEIF -> capabilities.supportsHeif
+            }
+        }
+        return capability.level != CapabilityLevel.UNSUPPORTED
+    }
 
     private fun concurrentJpegSizeOf(evidence: CapabilityEvidence): ImageSize? {
         if (!evidence.concurrentPairDeclared) return null
@@ -227,11 +248,21 @@ object CameraCapabilityState {
     private val mutable = MutableStateFlow<CameraCapabilities?>(null)
     val capabilities: StateFlow<CameraCapabilities?> = mutable.asStateFlow()
 
+    private val mutableError = MutableStateFlow<String?>(null)
+    val probeError: StateFlow<String?> = mutableError.asStateFlow()
+
     fun publish(value: CameraCapabilities) {
         mutable.value = value
+        mutableError.value = null
+    }
+
+    /** 探测失败只更新错误提示，不覆盖上一份可用矩阵。 */
+    fun publishError(message: String) {
+        mutableError.value = message
     }
 
     fun reset() {
         mutable.value = null
+        mutableError.value = null
     }
 }
