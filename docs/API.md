@@ -130,7 +130,7 @@ class CameraController(context: Context, session: CameraSession) {
 - `captureBoth` 两路 `takePicture` 并行发起，单路超时 15 秒。
 - `openVideo` 走 CameraX 合成模式：两个 `SingleCameraConfig` 共享同一个 `Preview` + `VideoCapture`，`CompositionSettings` 控制位置/缩放/圆角/描边。
 - `startRecording` 只在显式检查 `RECORD_AUDIO == PERMISSION_GRANTED` 后启用音轨；拒绝麦克风权限仍可录制无声视频。
-- Camera2Interop 调用点使用 `androidx.annotation.OptIn(ExperimentalCamera2Interop::class)`；`core:camera` 清单声明 `RECORD_AUDIO`，与 app 清单合并后不改变最终权限集合。
+- Camera2Interop 调用点使用 `androidx.annotation.OptIn(ExperimentalCamera2Interop::class)`；`core:camera` 清单重复声明 `RECORD_AUDIO`。app 声明权限与依赖合并后的 APK 完整权限集是不同概念，后者见 [VERIFICATION.md §2](VERIFICATION.md#2-结果)。
 
 ```kotlin
 class SessionWatchdog { fun watch(camera: Camera, onDegrade: (DegradeReason) -> Unit); fun stop() }

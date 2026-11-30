@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- 保持 `applicationId = com.ultracam.app`、`minSdk 33`、`targetSdk 36`、`compileSdk 37`、JDK 17。
+- 保持 `applicationId = com.ultracam.app`、`minSdk 33`、`targetSdk 36`、`compileSdk 37`、JDK 17；执行 Gradle 命令前先将 `JAVA_HOME` 指向 JDK 17 安装目录。
 - 保持现有包名，避免无关重命名和行为变化。
 - 所有 core 模块使用 Android library；Compose 仅用于 `core:ui`、`feature:*`、`app`。
 - 依赖方向无环；导航留在 `app`；资源集中到 `core:ui`。
@@ -87,7 +87,7 @@ feature/capabilities/             CapabilityScreen
 
 - [ ] **Step 3: 验证模块可配置**
 
-Run: `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew projects :core:model:assembleDebug :core:ui:assembleDebug`
+Run: `./gradlew projects :core:model:assembleDebug :core:ui:assembleDebug`
 
 Expected: 全部项目列出，两个代表模块构建成功。
 
@@ -122,7 +122,7 @@ git commit -m "build: 建立 UltraCam 多模块骨架"
 
 - [ ] **Step 3: 验证 model 独立测试**
 
-Run: `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :core:model:testDebugUnitTest`
+Run: `./gradlew :core:model:testDebugUnitTest`
 
 Expected: 几何测试全部通过；其他模块暂时通过源码迁移后的编译检查。
 
@@ -152,7 +152,7 @@ git commit -m "refactor: 提取 core model 与跨模块数据契约"
 
 - [ ] **Step 2: 验证两个模块**
 
-Run: `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :core:style:testDebugUnitTest :core:gallery:testDebugUnitTest`
+Run: `./gradlew :core:style:testDebugUnitTest :core:gallery:testDebugUnitTest`
 
 Expected: 风格、LUT、sidecar 测试全部通过。
 
@@ -180,7 +180,7 @@ git commit -m "refactor: 提取风格与相册数据模块"
 
 - [ ] **Step 2: 验证 camera 模块**
 
-Run: `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :core:camera:testDebugUnitTest :core:camera:assembleDebug`
+Run: `./gradlew :core:camera:testDebugUnitTest :core:camera:assembleDebug`
 
 Expected: 降级裁决测试通过，模块编译成功。
 
@@ -210,7 +210,7 @@ git commit -m "refactor: 提取相机模块"
 
 - [ ] **Step 2: 验证 render/storage**
 
-Run: `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :core:render:testDebugUnitTest :core:render:assembleDebug :core:storage:assembleDebug`
+Run: `./gradlew :core:render:testDebugUnitTest :core:render:assembleDebug :core:storage:assembleDebug`
 
 Expected: PixelCompositor 测试通过，两个模块编译成功。
 
@@ -244,7 +244,7 @@ git commit -m "refactor: 提取渲染与存储模块"
 
 - [ ] **Step 3: 验证 UI 模块编译**
 
-Run: `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :core:ui:assembleDebug`
+Run: `./gradlew :core:ui:assembleDebug`
 
 Expected: 字体、字符串、主题、组件资源全部解析。
 
@@ -277,7 +277,7 @@ git commit -m "refactor: 提取设计系统与共享资源"
 
 - [ ] **Step 2: 验证 feature 模块**
 
-Run: `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :feature:capture:assembleDebug :feature:gallery:assembleDebug :feature:settings:assembleDebug :feature:capabilities:assembleDebug`
+Run: `./gradlew :feature:capture:assembleDebug :feature:gallery:assembleDebug :feature:settings:assembleDebug :feature:capabilities:assembleDebug`
 
 Expected: 四个 feature 模块全部编译成功。
 
@@ -321,7 +321,7 @@ CI 使用根任务 `testDebugUnitTest`、`lintDebug`、`assembleDebug`；README/
 - [ ] **Step 4: 运行完整验证**
 
 ```bash
-JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest lintDebug assembleDebug
+./gradlew testDebugUnitTest lintDebug assembleDebug
 python3 tools/typecheck.py
 bash tools/jvm_tests.sh
 ```

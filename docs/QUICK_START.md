@@ -10,7 +10,7 @@
 | 组件 | 版本 | 说明 |
 |---|---|---|
 | Android Studio | Narwhal 及以上 | 需支持 AGP 9.x |
-| JDK | 17 | 本机路径 `/usr/lib/jvm/java-17-openjdk-amd64` |
+| JDK | 17 | 通过 `JAVA_HOME` 指向 JDK 17 安装目录 |
 | Android SDK Platform | API 37.1 | `compileSdk = 37.1` |
 | Build Tools | 36.0.0 | AGP 9.5 的默认版本，Sync 时自动下载 |
 | 设备 | Android 13+（API 33） | 双摄需要设备本身支持并发相机 |
@@ -25,7 +25,8 @@
 git clone https://github.com/PlutoKeating/Project.UltraCam.git
 cd Project.UltraCam
 # 用 Android Studio 打开，等待 Gradle Sync 完成（会自动下载 AGP、CameraX、Compose）
-JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew assembleDebug
+# 命令行构建时，先将 JAVA_HOME 指向 JDK 17 安装目录
+./gradlew assembleDebug
 ```
 
 不打开 Android Studio 也能构建，但需要本机已装 JDK 17 与 Android SDK（`ANDROID_HOME` 指向 SDK 根目录）。
@@ -85,7 +86,8 @@ adb uninstall com.ultracam.app && adb install -r app/build/outputs/apk/debug/app
 
 ```bash
 # 完整 Gradle 门控：全部模块测试 + lint + Debug APK
-JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest lintDebug assembleDebug
+# 先将 JAVA_HOME 指向 JDK 17 安装目录
+./gradlew testDebugUnitTest lintDebug assembleDebug
 
 # 不装 Android Studio 也能做的补充自检
 python3 tools/typecheck.py

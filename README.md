@@ -9,7 +9,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2%2B-7F52FF?logo=kotlin&logoColor=white)](#技术栈)
 [![CameraX](https://img.shields.io/badge/CameraX-1.7-4285F4?logo=android&logoColor=white)](#技术栈)
 [![Compose](https://img.shields.io/badge/Compose-Material%203-4285F4)](#技术栈)
-[![Status](https://img.shields.io/badge/status-M1%E2%80%93M7%20%E5%B7%B2%E5%AE%9E%E7%8E%B0-4ade80)](#路线图)
+[![Status](https://img.shields.io/badge/status-M1%E2%80%93M7%20%E5%8F%91%E5%B8%83%E5%8A%A0%E5%9B%BA%E4%B8%AD-4ade80)](#路线图)
 
 > 一台 Android 手机，同时打开前后摄像头，把两个世界叠进同一张照片——外加一套 iPhone 味道的调色。
 
@@ -21,7 +21,7 @@
 它不是 Apple 产品的移植，也不包含 Apple 的任何私有参数或 LUT。
 
 > [!NOTE]
-> M1–M7 的功能已全部实现；多模块 Gradle 测试（55 项）、lint（0 error）与 Debug APK 构建通过。本仓库不含真机样张，第一张双摄成片需要你在自己手机上按下快门。构建与自检命令见 [QUICK_START](docs/QUICK_START.md)，验证记录见 [VERIFICATION](docs/VERIFICATION.md)。
+> M1–M7 原型已实现，发布加固中；双摄录像等已知阻断缺陷尚未解决。多模块 Gradle 测试（55 项）、lint（0 error）与 Debug APK 构建通过，代码存在不等于可发布完成。本仓库不含真机样张。构建与自检命令见 [QUICK_START](docs/QUICK_START.md)，验证记录见 [VERIFICATION](docs/VERIFICATION.md)。
 
 ## 为什么又造一个相机 App
 
@@ -150,15 +150,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 | 里程碑 | 内容 | 状态 |
 |---|---|---|
-| M1 | 工程脚手架、导航、权限、**设备能力报告页** | 已完成 |
-| M2 | 单摄拍照 + MediaStore 落盘 | 已完成 |
-| M3 | 双摄并发拍摄 + 应用内画中画合成 + 顺序降级 | 已完成 |
-| M4 | 风格系统：10 款风格、曲线/LUT、质感与颗粒 | 已完成 |
-| M5 | 相册与再编辑（sidecar + 原图重渲染） | 已完成 |
-| M6 | 双摄录像（合成模式 + 拖动画中画） | 已完成 |
-| M7 | RAW（DNG）、Ultra HDR、HEIF 导出、水印、`.cube` 导入 | 已完成 |
+| M1 | 工程脚手架、导航、权限、**设备能力报告页** | 原型已实现，发布加固中 |
+| M2 | 单摄拍照 + MediaStore 落盘 | 原型已实现，发布加固中 |
+| M3 | 双摄并发拍摄 + 应用内画中画合成 + 顺序降级 | 原型已实现，发布加固中 |
+| M4 | 风格系统：10 款风格、曲线/LUT、质感与颗粒 | 原型已实现，发布加固中 |
+| M5 | 相册与再编辑（sidecar + 原图重渲染） | 原型已实现，发布加固中 |
+| M6 | 双摄录像（合成模式 + 拖动画中画） | 原型已实现，发布加固中 |
+| M7 | RAW（DNG）、Ultra HDR、HEIF 导出、水印、`.cube` 导入 | 原型已实现，发布加固中 |
 
-> 「已完成」= 代码与静态校验、单元测试通过；真机行为需按 [VERIFICATION](docs/VERIFICATION.md) 的清单验收。
+> M1–M7 原型已实现，发布加固中。双摄录像等已知阻断缺陷尚未解决；代码、静态校验与单元测试通过不等于可发布完成。真机行为需按 [VERIFICATION](docs/VERIFICATION.md) 的清单验收。
 
 ## 常见问题
 

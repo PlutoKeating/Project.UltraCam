@@ -170,7 +170,7 @@ data class StyleParams(
 ## 10. 构建与验证
 
 - 构建：JDK 17、AGP 9.5.3、Gradle 9.9.3、Kotlin 2.4.21、Compose BOM 2026.11.01、CameraX 1.7.0、compileSdk 37.1 / minSdk 33 / targetSdk 36。见 [QUICK_START.md](QUICK_START.md)。
-- 根任务门控：`JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest lintDebug assembleDebug`；离线补充检查为 `python3 tools/typecheck.py` 与 `bash tools/jvm_tests.sh`。
+- 根任务门控：先将 `JAVA_HOME` 指向 JDK 17，再执行 `./gradlew testDebugUnitTest lintDebug assembleDebug`；离线补充检查为 `python3 tools/typecheck.py` 与 `bash tools/jvm_tests.sh`。
 - 可选 CI 模板：`docs/ci/android.yml`，启用后使用同样的三个根任务并上传 APK、测试与 lint 报告。
 - 验证分层：Gradle 单元测试与 lint → 离线类型检查 / 纯 JVM 测试 → 真机手动验收（能力探针输出 + 拍摄样张）→ 仪器测试（仅在有设备时）。当前环境与结果见 [VERIFICATION.md](VERIFICATION.md)。
 
