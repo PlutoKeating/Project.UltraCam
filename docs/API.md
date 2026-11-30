@@ -616,12 +616,32 @@ object Qz                        // 颜色、间距、字体、圆角令牌
 enum class PermissionUiState { EXPLAIN, REQUESTING, DENIED, PERMANENTLY_DENIED, GRANTED }
 @Composable fun PermissionScreen(state: PermissionUiState, onRequest, onOpenSettings)
 @Composable fun ScreenHeader(...); @Composable fun StyleStrip(...)
+
+fun usesChineseResources(language: String): Boolean          // values/ 默认中文，values-en/ 英文
+fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)，只扩大命中区域
+
+@Composable fun Mono(..., maxLines: Int = 1, overflow: TextOverflow = TextOverflow.Clip)
+@Composable fun CircleButton(onClick, label: String, ..., stateDescription: String? = null, content)
+@Composable fun ShutterButton(onClick, label: String, modifier, enabled, recording)
+@Composable fun HairlineSlider(value, onValueChange, label: String, ...)
 ```
 
 `PermissionScreen` 首次进入只解释权限用途，用户点主按钮后才由 `app` 发起系统请求；拒绝与永久拒绝用
 `shouldShowRequestPermissionRationale` 加已请求标记区分，永久拒绝的唯一主动作是打开系统设置。
-相机权限是硬门槛，麦克风拒绝只影响录像音轨。`StyleStrip` 的风格名通过
-`StylePreset.name(chinese)` 按当前 Compose `LocalConfiguration` 的 locale 选择，不硬编码中文。
+相机权限是硬门槛，麦克风拒绝只影响录像音轨。`app` 把已请求标记写进 `savedInstanceState`，进程死亡重建后
+不会把「已拒绝」退回「首次说明」；纯映射函数 `permissionStateAfterResult` 由 `app/src/test` 的 JVM 测试覆盖。
+
+**无障碍契约**：图标按钮（含 `ScreenHeader` 返回、`PermissionScreen` 主按钮与打开设置、相机页四枚
+顶栏钮、快门、RAW、分享/删除）都有本地化 `contentDescription` 与 `Role.Button`；开关行是
+`Role.Switch` + `stateDescription`（开/关）；分段行是 `Role.Tab` + 选中状态；风格项是
+`Role.RadioButton` + 风格名 + 选中状态。所有可点击控件通过 `minimumTouchTarget()` 保证至少 48dp
+命中区域，视觉直径/字号不变；滑杆以 48dp 行高承载 34dp 视觉轨道，并暴露
+`ProgressBarRangeInfo` 与 `setProgress`。状态/错误文本使用 `liveRegion`。装饰性 `GlyphIcon` 与
+风格缩略图不再自行提供 `contentDescription`，由外层控件统一朗读。
+
+`StyleStrip` 的风格名通过 `StylePreset.name(chinese)` 选择语言。语言裁决统一走
+`usesChineseResources(language)`：资源默认值（`values/`）是中文，只有 `values-en/` 是英文，
+所以非 `en` locale 都回落到中文，风格名与界面文案不会混排。
 
 `app_name` 是不可翻译资源。共享 UI 通过 `api(project(":core:model"))` 公开组件签名中的模型类型；feature 只消费主题与组件，不反向依赖 `app`。
 

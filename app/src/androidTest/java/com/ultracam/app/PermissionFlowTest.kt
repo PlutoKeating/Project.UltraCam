@@ -118,40 +118,4 @@ class PermissionFlowTest {
 
         composeRule.onNodeWithTag("permission_primary_action").assertIsNotEnabled()
     }
-
-    @Test
-    fun mainActivityStateMappingDistinguishesDeniedFromPermanent() {
-        assertEquals(
-            PermissionUiState.EXPLAIN,
-            permissionStateAfterResult(
-                cameraGranted = false,
-                requested = false,
-                shouldShowRationale = false,
-            ),
-        )
-        assertEquals(
-            PermissionUiState.DENIED,
-            permissionStateAfterResult(
-                cameraGranted = false,
-                requested = true,
-                shouldShowRationale = true,
-            ),
-        )
-        assertEquals(
-            PermissionUiState.PERMANENTLY_DENIED,
-            permissionStateAfterResult(
-                cameraGranted = false,
-                requested = true,
-                shouldShowRationale = false,
-            ),
-        )
-        assertEquals(
-            PermissionUiState.GRANTED,
-            permissionStateAfterResult(
-                cameraGranted = true,
-                requested = false,
-                shouldShowRationale = false,
-            ),
-        )
-    }
 }

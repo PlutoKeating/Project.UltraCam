@@ -5,9 +5,26 @@
     <!-- 通用 -->
     <string name="action_dismiss">点此关闭</string>
     <string name="action_retry">重试</string>
+    <string name="action_back">返回</string>
+    <string name="action_flash">闪光灯</string>
+    <string name="action_capabilities">设备能力报告</string>
+    <string name="action_settings">设置</string>
+    <string name="action_gallery">相册</string>
+    <string name="action_raw">拍摄 RAW</string>
+    <string name="action_share">分享</string>
+    <string name="action_delete">删除</string>
+    <string name="action_manual">手动参数</string>
+    <string name="action_shutter">快门</string>
+    <string name="action_swap_primary">切换主画面</string>
     <string name="busy_working">处理中</string>
     <string name="swap_back">主画面：后置</string>
     <string name="swap_front">主画面：前置</string>
+
+    <!-- 无障碍状态 -->
+    <string name="a11y_state_on">已开启</string>
+    <string name="a11y_state_off">已关闭</string>
+    <string name="a11y_state_selected">已选中</string>
+    <string name="a11y_state_not_selected">未选中</string>
 
     <!-- 拍摄页 -->
     <string name="capture_mode_dual">前后同拍 · 双流</string>
@@ -43,7 +60,7 @@
     <string name="permission_kicker">相机 · 权限</string>
     <string name="permission_title">需要相机权限</string>
     <string name="permission_body">取景、快门、前后同拍都依赖相机权限。录音权限只用于录制视频的声音，不授予也能拍照。</string>
-    <string name="permission_denied_body">相机权限被拒绝。取景和快门都需要它；点「重试」会再次请求系统弹窗。麦克风可以拒绝，只影响录像声音。</string>
+    <string name="permission_denied_body">相机权限被拒绝。取景和快门都需要它；再次请求会重新弹出系统授权。麦克风可以拒绝，只影响录像声音。</string>
     <string name="permission_action">授予权限</string>
     <string name="permission_open_settings">去系统设置开启</string>
     <string name="permission_settings_hint">权限已被拒绝。系统不再弹窗，只能到设置里手动打开。</string>
@@ -129,6 +146,7 @@
     <string name="settings_lut_import_desc">33³ 或 65³ 的三维 LUT，导入后出现在风格条末尾</string>
     <string name="settings_lut_importing">正在解析</string>
     <string name="settings_lut_remove">移除</string>
+    <string name="settings_lut_remove_desc">移除 %1$s</string>
     <string name="settings_dual">前后同拍</string>
     <string name="settings_dual_desc">关闭后只用后置单摄，最省电也最稳</string>
     <string name="settings_mirror">前置镜像</string>

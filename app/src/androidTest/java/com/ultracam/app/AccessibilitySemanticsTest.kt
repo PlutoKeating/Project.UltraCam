@@ -1,0 +1,294 @@
+package com.ultracam.app
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.tryPerformAccessibilityChecks
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ultracam.app.core.model.StylePresets
+import com.ultracam.app.core.ui.R
+import com.ultracam.app.ui.components.CircleButton
+import com.ultracam.app.ui.components.Glyph
+import com.ultracam.app.ui.components.GlyphIcon
+import com.ultracam.app.ui.components.PermissionScreen
+import com.ultracam.app.ui.components.PermissionUiState
+import com.ultracam.app.ui.components.ScreenHeader
+import com.ultracam.app.ui.components.SegmentedRow
+import com.ultracam.app.ui.components.ShutterButton
+import com.ultracam.app.ui.components.StyleStrip
+import com.ultracam.app.ui.components.ToggleRow
+import com.ultracam.app.ui.theme.UltraCamTheme
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * 无障碍语义契约（API 34 模拟器）。
+ *
+ * 覆盖三类可发布门控：
+ * 1. 图标按钮必须有本地化 contentDescription、Button role 与至少 48dp 命中区域；
+ * 2. 开关/分段/风格项必须有 role 与可朗读的 stateDescription，选中状态可被测试观察；
+ * 3. 组合后的界面通过 Compose accessibility checks（无标签、触摸目标过小等错误）。
+ *
+ * TalkBack 的真实朗读顺序仍需真机走查，这些断言只证明语义树与布局尺寸。
+ */
+@RunWith(AndroidJUnit4::class)
+class AccessibilitySemanticsTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun screenHeaderBackIsLabelledAndHasTouchTarget() {
+        composeRule.enableAccessibilityChecks()
+        composeRule.setContent {
+            UltraCamTheme {
+                ScreenHeader(title = "Settings", onBack = {})
+            }
+        }
+
+        val back = composeRule.onNodeWithTag("screen_header_back")
+        back.assertContentDescriptionEquals(context.getString(R.string.action_back))
+        back.assertWidthIsAtLeast(48.dp)
+        back.assertHeightIsAtLeast(48.dp)
+        back.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        back.tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun iconButtonsAreLabelledWithButtonRoleAndTouchTargets() {
+        composeRule.enableAccessibilityChecks()
+        composeRule.setContent {
+            UltraCamTheme {
+                Column {
+                    CircleButton(
+                        onClick = {},
+                        label = "Flash",
+                        modifier = Modifier.testTag("icon_button"),
+                    ) {
+                        GlyphIcon(Glyph.FLASH)
+                    }
+                    ShutterButton(
+                        onClick = {},
+                        label = "Shutter",
+                        modifier = Modifier.testTag("shutter_button"),
+                    )
+                }
+            }
+        }
+
+        val icon = composeRule.onNodeWithTag("icon_button")
+        icon.assertContentDescriptionEquals("Flash")
+        icon.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        icon.assertWidthIsAtLeast(48.dp)
+        icon.assertHeightIsAtLeast(48.dp)
+
+        val shutter = composeRule.onNodeWithTag("shutter_button")
+        shutter.assertContentDescriptionEquals("Shutter")
+        shutter.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        shutter.assertWidthIsAtLeast(48.dp)
+        shutter.assertHeightIsAtLeast(48.dp)
+
+        composeRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun toggleRowExposesSwitchRoleAndOnOffState() {
+        composeRule.enableAccessibilityChecks()
+        composeRule.setContent {
+            UltraCamTheme {
+                var checked by remember { mutableStateOf(true) }
+                ToggleRow(
+                    label = "Grid",
+                    description = "Compose thirds",
+                    checked = checked,
+                    onCheckedChange = { checked = it },
+                    modifier = Modifier.testTag("toggle_row"),
+                )
+            }
+        }
+
+        val toggle = composeRule.onNodeWithTag("toggle_row")
+        toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        toggle.assert(hasContentDescription("Grid", substring = true))
+        toggle.assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                context.getString(R.string.a11y_state_on),
+            ),
+        )
+        toggle.assertIsOn()
+        toggle.assertHeightIsAtLeast(48.dp)
+
+        toggle.performClick()
+
+        composeRule.onNodeWithTag("toggle_row").assertIsOff()
+        composeRule.onNodeWithTag("toggle_row").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                context.getString(R.string.a11y_state_off),
+            ),
+        )
+        composeRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun segmentedRowExposesTabRoleAndSelection() {
+        composeRule.enableAccessibilityChecks()
+        composeRule.setContent {
+            UltraCamTheme {
+                var index by remember { mutableIntStateOf(0) }
+                SegmentedRow(
+                    options = listOf("Photo", "Video"),
+                    selectedIndex = index,
+                    onSelect = { index = it },
+                    modifier = Modifier.testTag("segmented_row"),
+                )
+            }
+        }
+
+        val photo = composeRule.onNode(hasContentDescription("Photo"))
+        photo.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        photo.assertIsSelected()
+        photo.assertWidthIsAtLeast(48.dp)
+        photo.assertHeightIsAtLeast(48.dp)
+        photo.assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                context.getString(R.string.a11y_state_selected),
+            ),
+        )
+
+        composeRule.onNode(hasContentDescription("Video")).performClick()
+
+        composeRule.onNode(hasContentDescription("Video")).assertIsSelected()
+        composeRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun styleStripItemsExposeLocalizedNameRoleAndSelection() {
+        composeRule.enableAccessibilityChecks()
+        val presets = StylePresets.ALL.take(2)
+        composeRule.setContent {
+            UltraCamTheme {
+                var selectedId by remember { mutableStateOf(presets.first().id) }
+                StyleStrip(
+                    presets = presets,
+                    selectedId = selectedId,
+                    chinese = false,
+                    onSelect = { selectedId = it.id },
+                    modifier = Modifier.testTag("style_strip"),
+                )
+            }
+        }
+
+        val first = composeRule.onNode(hasContentDescription(presets.first().nameEn))
+        first.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        first.assertIsSelected()
+        first.assertWidthIsAtLeast(48.dp)
+        first.assertHeightIsAtLeast(48.dp)
+        first.assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                context.getString(R.string.a11y_state_selected),
+            ),
+        )
+
+        composeRule.onNode(hasContentDescription(presets[1].nameEn)).performClick()
+
+        composeRule.onNode(hasContentDescription(presets[1].nameEn)).assertIsSelected()
+        composeRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun permissionScreenActionsAreLabelledAndTouchable() {
+        composeRule.enableAccessibilityChecks()
+        composeRule.setContent {
+            UltraCamTheme {
+                PermissionScreen(
+                    state = PermissionUiState.DENIED,
+                    onRequest = {},
+                    onOpenSettings = {},
+                )
+            }
+        }
+
+        val primary = composeRule.onNodeWithTag("permission_primary_action")
+        primary.assertContentDescriptionEquals(context.getString(R.string.action_retry))
+        primary.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        primary.assertHeightIsAtLeast(48.dp)
+
+        val settings = composeRule.onNodeWithTag("permission_open_settings_action")
+        settings.assertContentDescriptionEquals(context.getString(R.string.permission_open_settings))
+        settings.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        settings.assertWidthIsAtLeast(48.dp)
+        settings.assertHeightIsAtLeast(48.dp)
+
+        composeRule.onNodeWithTag("permission_title").assertTextEquals(
+            context.getString(R.string.permission_title),
+        )
+        composeRule.onNodeWithTag("permission_note").assertTextEquals(
+            context.getString(R.string.permission_note),
+        )
+        composeRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun traversalOrderFollowsVisualOrder() {
+        composeRule.setContent {
+            UltraCamTheme {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    ScreenHeader(title = "Settings", onBack = {})
+                    ToggleRow(
+                        label = "Grid",
+                        description = null,
+                        checked = false,
+                        onCheckedChange = {},
+                        modifier = Modifier.testTag("order_toggle"),
+                    )
+                    SegmentedRow(
+                        options = listOf("Photo", "Video"),
+                        selectedIndex = 0,
+                        onSelect = {},
+                        modifier = Modifier.testTag("order_segmented"),
+                    )
+                }
+            }
+        }
+
+        val back = composeRule.onNodeWithTag("screen_header_back").fetchSemanticsNode().boundsInRoot
+        val toggle = composeRule.onNodeWithTag("order_toggle").fetchSemanticsNode().boundsInRoot
+        val segmented = composeRule.onNodeWithTag("order_segmented").fetchSemanticsNode().boundsInRoot
+
+        assertTrue("back must precede the first row", back.bottom <= toggle.top)
+        assertTrue("toggle must precede the segmented row", toggle.bottom <= segmented.top)
+    }
+}

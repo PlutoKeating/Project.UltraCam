@@ -343,3 +343,76 @@ jvm_tests                         OK (187 tests)
 - HDR/RAW/HEIF 的 pending 行创建接入共享 `photoMutex`，与启动恢复串行。
 - `RoleOriginalsTest` 用逐字节内容断言替代数组身份比较。
 - 文档明确：HDR 原片不挂 captureId，删除 SDR 成片不会联动删除 HDR 原片，HDR 与 RAW DNG 一样由用户管理；`VERIFIED` 只证明 per-camera session 查询/单摄绑定，不证明前后摄同时出流。
+
+---
+
+## 11. 无障碍语义与触控目标（UI Task 2，2026-12-01）
+
+### 11.1 环境与范围
+
+- API 34 模拟器 `emulator-5556`（AVD `PixoTapTest`，Android 14，1080×2400 @ 2.625x）。
+- 覆盖：`core:ui` 共享组件（`CircleButton`、`ShutterButton`、`ToggleRow`、`SegmentedRow`、`StyleStrip`、
+  `HairlineSlider`、`ScreenHeader`、`PermissionScreen`）与 captive 页/相册/详情/设置的实际调用点。
+- 本任务新增 `ContrastTokenTest`（JVM）、`PermissionStateTest`（JVM）与 `AccessibilitySemanticsTest`（仪器）。
+
+### 11.2 RED / GREEN
+
+RED（临时把语义与 48dp 命中区回退后运行 `AccessibilitySemanticsTest`，随后恢复）：
+
+```text
+BUILD FAILED
+tests="7" failures="6"
+  screenHeaderBackIsLabelledAndHasTouchTarget  ContentDescription = [Back] 不匹配
+  iconButtonsAreLabelledWithButtonRoleAndTouchTargets  ContentDescription = [Flash] 不匹配
+  toggleRowExposesSwitchRoleAndOnOffState      ContentDescription contains 'Grid' 不匹配
+  segmentedRowExposesTabRoleAndSelection       Role = 'Tab' 不匹配
+  styleStripItemsExposeLocalizedNameRoleAndSelection  Role = 'RadioButton' 不匹配
+  permissionScreenActionsAreLabelledAndTouchable  Actual height 14.48dp < 48dp
+  traversalOrderFollowsVisualOrder             通过（顺序本来就与视觉一致）
+```
+
+GREEN（最终门控，`JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64`）：
+
+```bash
+ANDROID_SERIAL=emulator-5556 ./gradlew \
+  :app:connectedDebugAndroidTest :feature:capture:connectedDebugAndroidTest \
+  :core:ui:testDebugUnitTest --tests '*ContrastTokenTest' lintDebug assembleDebug
+```
+
+结果：
+
+| 项 | 结果 |
+|---|---|
+| `:app:connectedDebugAndroidTest` | **22/22**：AccessibilitySemantics 7、PermissionFlow 4、RecordingLifecycle 10、Smoke 1 |
+| `:feature:capture:connectedDebugAndroidTest` | **2/2**（LocalePresetNameTest，英文/中文风格名） |
+| `ContrastTokenTest` | **4/4**：正文/语义色 ≥4.5:1，InkQuiet ≥3:1，InkMuted ≥2.5:1 |
+| `PermissionStateTest` | **5/5**：8 种 `permissionStateAfterResult` 组合 |
+| `./gradlew testDebugUnitTest` | **213 项全通过**，0 failure / 0 error / 0 skipped |
+| `lintDebug` | **0 error**；`ModifierParameter` 新增 0 条；既有 `ObsoleteSdkInt`/`UseKtx` 等 warning 不变 |
+| `assembleDebug` | 通过 |
+| `python3 tools/typecheck.py` | exit 0，编译 91 个 Kotlin 文件 |
+| `bash tools/jvm_tests.sh` | **OK (192 tests)**，含 `PermissionStateTest` |
+
+### 11.3 模拟器上的语义树与尺寸核对
+
+没有安装 TalkBack APK（`pm list packages` 无 `com.google.android.marvin.talkback`），因此本轮用
+`adb shell uiautomator dump` 读取实际无障碍树，配合 Compose accessibility checks 验证；**真实 TalkBack
+朗读仍需真机**。实测（密度 2.625，48dp=126px）：
+
+- 拍摄页顶栏：Manual 48×48、Flash 48×48、设备能力 48×48、设置 48×48、相册 48×48；
+  `content-desc` 分别为 `Manual controls`、`Flash`、`Device capability report`、`Settings`、`Gallery`。
+- 快门 `Shutter` 68×68；底部相册 48×48；RAW `Capture RAW` 48×48。
+- 版式分段：`Corner`/`Stacked`/`Blend` 48×48（`Side by side` 93×48）；主次切换
+  `Swap main frame · Back` 48×48，class=`android.widget.Button`。
+- 风格项：`Natural` 48.8×52.6，其余项高度 52.6；仅部分滚出屏幕的项被裁切，属 LazyRow 正常行为。
+- 权限页：主按钮 52dp 高；`permission_note` 在 412dp 宽度下换成两行（`maxLines=Int.MAX_VALUE`），
+  不再被 Mono 单行裁切。
+
+已知且不在本任务范围：
+
+1. 拍摄页顶栏仍被系统状态栏覆盖（点击 y≈95px 被系统拦截）——目标 SDK 36 的 edge-to-edge inset
+   归 Task 3「Insets, Narrow Screens and Font Scaling」。
+2. 320dp 窄屏上顶栏固定 48dp 控件仍会压缩信息列；本次已让信息列 `weight(1f)` + Ellipsis，
+   保证 360/412dp 下控件不被挤压。320dp 布局归 Task 3 的截图与自适应。
+3. `feature:capabilities` 的「重新探测」文字按钮不在本任务文件清单内，仍是裸 `clickable`；
+   若 Task 3 触碰该页，应同时补 48dp 与 role。

@@ -3,9 +3,26 @@
     <!-- General -->
     <string name="action_dismiss">Tap to dismiss</string>
     <string name="action_retry">Try again</string>
+    <string name="action_back">Back</string>
+    <string name="action_flash">Flash</string>
+    <string name="action_capabilities">Device capability report</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_gallery">Gallery</string>
+    <string name="action_raw">Capture RAW</string>
+    <string name="action_share">Share</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_manual">Manual controls</string>
+    <string name="action_shutter">Shutter</string>
+    <string name="action_swap_primary">Swap main frame</string>
     <string name="busy_working">Working</string>
     <string name="swap_back">Main frame: back</string>
     <string name="swap_front">Main frame: front</string>
+
+    <!-- Accessibility state -->
+    <string name="a11y_state_on">On</string>
+    <string name="a11y_state_off">Off</string>
+    <string name="a11y_state_selected">Selected</string>
+    <string name="a11y_state_not_selected">Not selected</string>
 
     <!-- Capture -->
     <string name="capture_mode_dual">Dual stream</string>
@@ -41,7 +58,7 @@
     <string name="permission_kicker">CAMERA · PERMISSION</string>
     <string name="permission_title">Camera access needed</string>
     <string name="permission_body">Preview, the shutter and dual capture all need the camera. The microphone is only used for video sound; photos work without it.</string>
-    <string name="permission_denied_body">Camera access was denied. Preview and the shutter both need it; tap Try again to ask the system once more. The microphone is optional and only affects video sound.</string>
+    <string name="permission_denied_body">Camera access was denied. Preview and the shutter both need it; asking again will show the system prompt once more. The microphone is optional and only affects video sound.</string>
     <string name="permission_action">Grant access</string>
     <string name="permission_open_settings">Open system settings</string>
     <string name="permission_settings_hint">Access was denied and the system will not ask again. Turn it on in settings.</string>
@@ -128,6 +145,7 @@
     <string name="settings_lut_import_desc">A 33³ or 65³ 3D LUT; imported LUTs appear at the end of the style strip</string>
     <string name="settings_lut_importing">Parsing</string>
     <string name="settings_lut_remove">Remove</string>
+    <string name="settings_lut_remove_desc">Remove %1$s</string>
     <string name="settings_dual">Front and back together</string>
     <string name="settings_dual_desc">Turn off to use the back camera alone: simplest and most stable</string>
     <string name="settings_mirror">Mirror the front camera</string>

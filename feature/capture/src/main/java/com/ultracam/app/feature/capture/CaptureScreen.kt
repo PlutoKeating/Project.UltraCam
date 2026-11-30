@@ -9,7 +9,6 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,14 +34,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,6 +80,8 @@ import com.ultracam.app.ui.components.SegmentedRow
 import com.ultracam.app.ui.components.ShutterButton
 import com.ultracam.app.ui.components.SliderRow
 import com.ultracam.app.ui.components.StyleStrip
+import com.ultracam.app.ui.components.minimumTouchTarget
+import com.ultracam.app.ui.usesChineseResources
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
 import kotlin.math.roundToInt
@@ -196,7 +203,7 @@ fun CaptureContent(
     onManualFocus: (Float) -> Unit,
 ) {
     val enabled = state.actionEnabled
-    val chinese = LocalConfiguration.current.locales[0].language == "zh"
+    val chinese = usesChineseResources(LocalConfiguration.current.locales[0].language)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -306,7 +313,7 @@ private fun CaptureTopBar(
             )
         }
         Spacer(Modifier.width(Qz.Space.xxs))
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Mono(
                 text = when {
                     state.videoMode -> stringResource(R.string.capture_mode_video)
@@ -316,36 +323,71 @@ private fun CaptureTopBar(
                 },
                 color = Qz.InkSoft,
                 size = Qz.TypeScale.monoLarge,
+                overflow = TextOverflow.Ellipsis,
             )
             Mono(
                 text = resolutionLabel(state),
                 color = Qz.InkQuiet,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.weight(1f))
-        Mono(
-            text = "M",
-            color = if (state.manual.enabled) Qz.Amber else Qz.InkSecondary,
-            size = Qz.TypeScale.monoLarge,
-            modifier = Modifier
-                .size(38.dp)
-                .gated(enabled, "capture_manual")
-                .pointerInput(enabled) {
-                    if (enabled) detectTapGestures { onToggleManual() }
-                },
+        val manualLabel = stringResource(R.string.action_manual)
+        val manualState = stringResource(
+            if (state.manual.enabled) R.string.a11y_state_on else R.string.a11y_state_off,
         )
+        Box(
+            modifier = Modifier
+                .minimumTouchTarget()
+                .gated(enabled, "capture_manual")
+                .clickable(enabled = enabled, role = Role.Button) { onToggleManual() }
+                .semantics {
+                    role = Role.Button
+                    contentDescription = manualLabel
+                    stateDescription = manualState
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Mono(
+                text = "M",
+                color = if (state.manual.enabled) Qz.Amber else Qz.InkSecondary,
+                size = Qz.TypeScale.monoLarge,
+            )
+        }
         Box(Modifier.gated(enabled, "capture_flash")) {
-            CircleButton(onClick = { if (enabled) onFlash() }, size = 38) {
+            CircleButton(
+                onClick = { if (enabled) onFlash() },
+                label = stringResource(R.string.action_flash),
+                size = 38,
+                stateDescription = stringResource(
+                    if (state.flash == FlashSetting.OFF) {
+                        R.string.a11y_state_off
+                    } else {
+                        R.string.a11y_state_on
+                    },
+                ),
+            ) {
                 GlyphIcon(Glyph.FLASH, color = if (state.flash == FlashSetting.OFF) Qz.InkSupport else Qz.Ice)
             }
         }
-        CircleButton(onClick = onOpenCapabilities, size = 38) {
+        CircleButton(
+            onClick = onOpenCapabilities,
+            label = stringResource(R.string.action_capabilities),
+            size = 38,
+        ) {
             GlyphIcon(Glyph.GRID, color = Qz.InkSupport)
         }
-        CircleButton(onClick = onOpenSettings, size = 38) {
+        CircleButton(
+            onClick = onOpenSettings,
+            label = stringResource(R.string.action_settings),
+            size = 38,
+        ) {
             GlyphIcon(Glyph.SETTINGS, color = Qz.InkSupport)
         }
-        CircleButton(onClick = onOpenGallery, size = 38) {
+        CircleButton(
+            onClick = onOpenGallery,
+            label = stringResource(R.string.action_gallery),
+            size = 38,
+        ) {
             GlyphIcon(Glyph.GALLERY, color = Qz.InkSupport)
         }
     }
@@ -410,6 +452,7 @@ private fun StatusLine(
                     style = UltraCamTypography.bodyMedium,
                     modifier = Modifier
                         .weight(1f)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                         .testTag("capture_error_message"),
                 )
                 if (state.error != null) {
@@ -417,17 +460,20 @@ private fun StatusLine(
                         text = stringResource(R.string.action_retry),
                         color = Qz.Ice,
                         modifier = Modifier
+                            .minimumTouchTarget()
+                            .clickable(role = Role.Button) { onRetry() }
                             .padding(horizontal = Qz.Space.xs)
-                            .clickable { onRetry() }
                             .testTag("capture_error_action"),
                     )
                 }
                 Mono(
                     text = stringResource(R.string.action_dismiss),
                     color = Qz.InkQuiet,
-                    modifier = Modifier.clickable {
-                        if (state.error != null) onDismissError() else onDismissNote()
-                    },
+                    modifier = Modifier
+                        .minimumTouchTarget()
+                        .clickable(role = Role.Button) {
+                            if (state.error != null) onDismissError() else onDismissNote()
+                        },
                 )
             }
         }
@@ -564,17 +610,22 @@ private fun LayoutRow(
             onSelect = { index -> onPreset(CompositeLayout.PRESET_ORDER[index]) },
             modifier = Modifier.gated(enabled, "capture_layout_row"),
         )
+        val swapLabel = stringResource(R.string.action_swap_primary)
+        val currentPrimary = stringResource(
+            if (layout.primaryIsBack) R.string.capture_primary_back else R.string.capture_primary_front,
+        )
         Mono(
-            text = stringResource(
-                if (layout.primaryIsBack) R.string.capture_primary_back else R.string.capture_primary_front,
-            ),
+            text = currentPrimary,
             color = Qz.InkSecondary,
             modifier = Modifier
+                .minimumTouchTarget()
                 .clip(RoundedCornerShape(Qz.Radius.xs))
-                .padding(horizontal = Qz.Space.xs, vertical = Qz.Space.xxs)
-                .pointerInput(enabled) {
-                    if (enabled) detectTapGestures { onSwap() }
+                .clickable(enabled = enabled, role = Role.Button) { onSwap() }
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "$swapLabel · $currentPrimary"
                 }
+                .padding(horizontal = Qz.Space.xs, vertical = Qz.Space.xxs)
                 .gated(enabled, "capture_swap"),
         )
     }
@@ -608,11 +659,16 @@ private fun BottomControls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            CircleButton(onClick = onOpenGallery, size = 46) {
+            CircleButton(
+                onClick = onOpenGallery,
+                label = stringResource(R.string.action_gallery),
+                size = 46,
+            ) {
                 GlyphIcon(Glyph.GALLERY, color = Qz.InkSupport)
             }
             ShutterButton(
                 onClick = onShutter,
+                label = stringResource(R.string.action_shutter),
                 enabled = if (state.videoMode) {
                     state.canShoot || state.recordingActive
                 } else {
@@ -624,6 +680,7 @@ private fun BottomControls(
             Box(Modifier.gated(rawEnabled, "capture_raw")) {
                 CircleButton(
                     onClick = { if (rawEnabled) onRaw() },
+                    label = stringResource(R.string.action_raw),
                     size = 46,
                     borderColor = Qz.LineControl,
                     modifier = Modifier.testTag("capture_raw_button"),
@@ -832,9 +889,9 @@ private fun FlipPrompt(enabled: Boolean, onFlip: () -> Unit) {
             modifier = Modifier
                 .padding(top = Qz.Space.md)
                 .fillMaxWidth()
-                .height(Qz.controlHeight)
+                .height(48.dp)
                 .background(Qz.Ink.copy(alpha = 0.06f), RoundedCornerShape(Qz.Radius.sm))
-                .clickable(enabled = enabled, onClick = onFlip),
+                .clickable(enabled = enabled, role = Role.Button, onClick = onFlip),
             contentAlignment = Alignment.Center,
         ) {
             Text(

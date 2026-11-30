@@ -3,7 +3,6 @@ package com.ultracam.app.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,8 +31,18 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.ultracam.app.core.model.StylePreset
+import com.ultracam.app.core.ui.R
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
 
@@ -40,14 +51,26 @@ import com.ultracam.app.ui.theme.UltraCamTypography
 fun HairlineSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
+    label: String,
     modifier: Modifier = Modifier,
     activeColor: Color = Qz.Ice,
 ) {
     var widthPx = 0f
-    Canvas(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(34.dp)
+            .height(48.dp)
+            .semantics {
+                contentDescription = label
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = value.coerceIn(0f, 1f),
+                    range = 0f..1f,
+                )
+                setProgress { target ->
+                    onValueChange(target.coerceIn(0f, 1f))
+                    true
+                }
+            }
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     if (widthPx > 0f) onValueChange((offset.x / widthPx).coerceIn(0f, 1f))
@@ -58,23 +81,31 @@ fun HairlineSlider(
                     if (widthPx > 0f) onValueChange((change.position.x / widthPx).coerceIn(0f, 1f))
                 }
             },
+        contentAlignment = Alignment.Center,
     ) {
-        widthPx = size.width
-        val y = size.height / 2f
-        val x = (size.width * value.coerceIn(0f, 1f)).coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
-        drawLine(
-            color = Qz.LineControl,
-            start = Offset(0f, y),
-            end = Offset(size.width, y),
-            strokeWidth = 1.dp.toPx(),
-        )
-        drawLine(
-            color = activeColor,
-            start = Offset(0f, y),
-            end = Offset(x, y),
-            strokeWidth = 1.dp.toPx(),
-        )
-        drawCircle(color = Qz.Ink, radius = 3.dp.toPx(), center = Offset(x, y))
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp),
+        ) {
+            widthPx = size.width
+            val y = size.height / 2f
+            val x = (size.width * value.coerceIn(0f, 1f))
+                .coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
+            drawLine(
+                color = Qz.LineControl,
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 1.dp.toPx(),
+            )
+            drawLine(
+                color = activeColor,
+                start = Offset(0f, y),
+                end = Offset(x, y),
+                strokeWidth = 1.dp.toPx(),
+            )
+            drawCircle(color = Qz.Ink, radius = 3.dp.toPx(), center = Offset(x, y))
+        }
     }
 }
 
@@ -96,7 +127,7 @@ fun SliderRow(
             Text(text = label, color = Qz.InkSupport, style = UltraCamTypography.bodyMedium)
             Mono(text = formatted, color = Qz.Ice, size = Qz.TypeScale.monoLarge)
         }
-        HairlineSlider(value = value, onValueChange = onValueChange)
+        HairlineSlider(value = value, onValueChange = onValueChange, label = label)
     }
 }
 
@@ -110,10 +141,23 @@ fun ToggleRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val state = stringResource(if (checked) R.string.a11y_state_on else R.string.a11y_state_off)
+    val spoken = if (description != null) "$label. $description" else label
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .minimumTouchTarget()
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .semantics {
+                role = Role.Switch
+                contentDescription = spoken
+                stateDescription = state
+            }
             .padding(vertical = Qz.Space.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -176,22 +220,38 @@ fun SegmentedRow(
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable { onSelect(index) },
+            val state = stringResource(
+                if (selected) R.string.a11y_state_selected else R.string.a11y_state_not_selected,
+            )
+            Box(
+                modifier = Modifier
+                    .minimumTouchTarget()
+                    .selectable(
+                        selected = selected,
+                        role = Role.Tab,
+                        onClick = { onSelect(index) },
+                    )
+                    .semantics {
+                        role = Role.Tab
+                        contentDescription = label
+                        stateDescription = state
+                    },
+                contentAlignment = Alignment.Center,
             ) {
-                Mono(
-                    text = label,
-                    color = if (selected) Qz.Ink else Qz.InkQuiet,
-                    size = Qz.TypeScale.monoLarge,
-                )
-                Box(
-                    Modifier
-                        .padding(top = Qz.Space.xs)
-                        .width(14.dp)
-                        .height(1.dp)
-                        .background(if (selected) Qz.Ice else Color.Transparent),
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Mono(
+                        text = label,
+                        color = if (selected) Qz.Ink else Qz.InkQuiet,
+                        size = Qz.TypeScale.monoLarge,
+                    )
+                    Box(
+                        Modifier
+                            .padding(top = Qz.Space.xs)
+                            .width(14.dp)
+                            .height(1.dp)
+                            .background(if (selected) Qz.Ice else Color.Transparent),
+                    )
+                }
             }
         }
     }
@@ -214,45 +274,62 @@ fun StyleStrip(
     ) {
         items(presets, key = { it.id }) { preset ->
             val selected = preset.id == selectedId
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable { onSelect(preset) },
+            val name = preset.name(chinese)
+            val state = stringResource(
+                if (selected) R.string.a11y_state_selected else R.string.a11y_state_not_selected,
+            )
+            Box(
+                modifier = Modifier
+                    .minimumTouchTarget()
+                    .selectable(
+                        selected = selected,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(preset) },
+                    )
+                    .semantics {
+                        role = Role.RadioButton
+                        contentDescription = name
+                        stateDescription = state
+                    },
+                contentAlignment = Alignment.Center,
             ) {
-                Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                    val bitmap = thumbnails[preset.id]
-                    if (bitmap != null) {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = preset.name(chinese),
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        Box(
-                            Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(Qz.Ink.copy(alpha = if (selected) 0.9f else 0.22f)),
-                        )
-                    }
-                    if (selected) {
-                        Canvas(Modifier.size(32.dp)) {
-                            drawCircle(
-                                color = Qz.Ice,
-                                radius = size.minDimension / 2f - 1f,
-                                style = Stroke(width = 1.dp.toPx()),
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                        val bitmap = thumbnails[preset.id]
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            Box(
+                                Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(Qz.Ink.copy(alpha = if (selected) 0.9f else 0.22f)),
                             )
                         }
+                        if (selected) {
+                            Canvas(Modifier.size(32.dp)) {
+                                drawCircle(
+                                    color = Qz.Ice,
+                                    radius = size.minDimension / 2f - 1f,
+                                    style = Stroke(width = 1.dp.toPx()),
+                                )
+                            }
+                        }
                     }
+                    Mono(
+                        text = name,
+                        color = if (selected) Qz.Ice else Qz.InkQuiet,
+                        size = Qz.TypeScale.mono,
+                        modifier = Modifier.padding(top = Qz.Space.xxs),
+                    )
                 }
-                Mono(
-                    text = preset.name(chinese),
-                    color = if (selected) Qz.Ice else Qz.InkQuiet,
-                    size = Qz.TypeScale.mono,
-                    modifier = Modifier.padding(top = Qz.Space.xxs),
-                )
             }
         }
     }

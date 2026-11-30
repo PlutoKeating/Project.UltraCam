@@ -19,6 +19,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.camera.CameraCapabilityState
@@ -30,6 +36,7 @@ import com.ultracam.app.ui.components.Hairline
 import com.ultracam.app.ui.components.Mono
 import com.ultracam.app.ui.components.ScreenHeader
 import com.ultracam.app.ui.components.ToggleRow
+import com.ultracam.app.ui.components.minimumTouchTarget
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
 
@@ -143,10 +150,18 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(Qz.Space.xl))
             SectionTitle(stringResource(R.string.settings_section_styles))
+            val lutImportLabel = stringResource(R.string.settings_lut_import)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = !lutState.importing) { picker.launch(arrayOf("*/*")) }
+                    .clickable(
+                        enabled = !lutState.importing,
+                        role = Role.Button,
+                    ) { picker.launch(arrayOf("*/*")) }
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = lutImportLabel
+                    }
                     .padding(vertical = Qz.Space.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -181,10 +196,17 @@ fun SettingsScreen(
                         Text(text = entry.displayName, color = Qz.InkSoft, style = UltraCamTypography.bodyMedium)
                         Mono(text = "LUT ${entry.size}³", color = Qz.InkQuiet)
                     }
+                    val removeLabel = stringResource(R.string.settings_lut_remove_desc, entry.displayName)
                     Mono(
                         text = stringResource(R.string.settings_lut_remove),
                         color = Qz.Amber,
-                        modifier = Modifier.clickable { onDeleteLut(entry.id) },
+                        modifier = Modifier
+                            .minimumTouchTarget()
+                            .clickable(role = Role.Button) { onDeleteLut(entry.id) }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = removeLabel
+                            },
                     )
                 }
                 Hairline()
@@ -202,10 +224,15 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(Qz.Space.xl))
             SectionTitle(stringResource(R.string.settings_section_device))
+            val capabilitiesLabel = stringResource(R.string.settings_open_capabilities)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onOpenCapabilities)
+                    .clickable(role = Role.Button, onClick = onOpenCapabilities)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = capabilitiesLabel
+                    }
                     .padding(vertical = Qz.Space.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

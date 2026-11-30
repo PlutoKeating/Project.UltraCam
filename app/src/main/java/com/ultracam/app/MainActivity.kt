@@ -42,12 +42,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cameraPermissionRequested =
+            savedInstanceState?.getBoolean(KEY_CAMERA_PERMISSION_REQUESTED) ?: false
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // 用已请求标记重建状态：进程死亡后重新创建时不能把「已拒绝」退回「首次说明」。
         permissionState = permissionStateAfterResult(
             cameraGranted = hasCameraPermission(),
-            requested = false,
-            shouldShowRationale = false,
+            requested = cameraPermissionRequested,
+            shouldShowRationale = shouldShowCameraRationale(),
         )
         val graph = (application as UltraCamApplication).graph
         setContent {
@@ -69,6 +72,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(KEY_CAMERA_PERMISSION_REQUESTED, cameraPermissionRequested)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -107,21 +115,8 @@ class MainActivity : ComponentActivity() {
     private fun hasCameraPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
-}
 
-/**
- * 区分「还没请求」「拒绝但可再问」「永久拒绝」。
- *
- * `shouldShowRequestPermissionRationale` 在首次请求前也是 false，所以必须配合
- * 已请求标记；否则应用会把从未询问过的状态误判成永久拒绝。
- */
-internal fun permissionStateAfterResult(
-    cameraGranted: Boolean,
-    requested: Boolean,
-    shouldShowRationale: Boolean,
-): PermissionUiState = when {
-    cameraGranted -> PermissionUiState.GRANTED
-    !requested -> PermissionUiState.EXPLAIN
-    shouldShowRationale -> PermissionUiState.DENIED
-    else -> PermissionUiState.PERMANENTLY_DENIED
+    private companion object {
+        const val KEY_CAMERA_PERMISSION_REQUESTED = "camera_permission_requested"
+    }
 }

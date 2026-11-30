@@ -17,19 +17,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.ultracam.app.core.ui.R
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
-
-/** 相机权限闸门的界面状态；相机是硬门槛，麦克风只影响录像声音。 */
-enum class PermissionUiState {
-    EXPLAIN,
-    REQUESTING,
-    DENIED,
-    PERMANENTLY_DENIED,
-    GRANTED,
-}
 
 /**
  * 权限闸门：没有相机权限时只有这一屏。
@@ -86,8 +81,12 @@ fun PermissionScreen(
                 .fillMaxWidth()
                 .height(52.dp)
                 .background(Qz.Ink, RoundedCornerShape(Qz.Radius.sm))
-                .clickable(enabled = state != PermissionUiState.REQUESTING) {
+                .clickable(enabled = state != PermissionUiState.REQUESTING, role = Role.Button) {
                     if (permanentlyDenied) onOpenSettings() else onRequest()
+                }
+                .semantics {
+                    role = Role.Button
+                    contentDescription = primaryLabel
                 }
                 .testTag("permission_primary_action"),
             contentAlignment = Alignment.Center,
@@ -100,21 +99,32 @@ fun PermissionScreen(
         }
         if (state == PermissionUiState.DENIED) {
             Spacer(Modifier.height(Qz.Space.md))
-            Mono(
-                text = stringResource(R.string.permission_open_settings),
-                color = Qz.Ice,
+            val openSettingsLabel = stringResource(R.string.permission_open_settings)
+            Box(
                 modifier = Modifier
-                    .clickable { onOpenSettings() }
+                    .minimumTouchTarget()
+                    .clickable(role = Role.Button) { onOpenSettings() }
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = openSettingsLabel
+                    }
                     .testTag("permission_open_settings_action"),
-            )
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Mono(
+                    text = openSettingsLabel,
+                    color = Qz.Ice,
+                )
+            }
         }
         Spacer(Modifier.height(Qz.Space.md))
         Mono(
             text = stringResource(R.string.permission_note),
-            color = Qz.InkQuiet,
+            color = Qz.InkSecondary,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("permission_note"),
+            maxLines = Int.MAX_VALUE,
         )
     }
 }

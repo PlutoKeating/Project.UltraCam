@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,14 +21,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.ultracam.app.ui.theme.MonoFamily
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
+
+/**
+ * 48dp 最小命中区域：只扩大可点击范围，不改变内部视觉直径/字号。
+ * 用显式 `sizeIn` 而不是依赖 Material 的交互尺寸 local，行为在测试与真机上一致。
+ */
+fun Modifier.minimumTouchTarget(): Modifier = sizeIn(minWidth = 48.dp, minHeight = 48.dp)
 
 /** 1px 发丝线。所有分组靠它，而不是卡片。 */
 @Composable
@@ -52,12 +65,15 @@ fun Mono(
     size: TextUnit = Qz.TypeScale.mono,
     weight: FontWeight = FontWeight.Normal,
     letterSpacing: TextUnit = 0.04.em,
+    maxLines: Int = 1,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
     Text(
         text = text,
         modifier = modifier,
         color = color,
-        maxLines = 1,
+        maxLines = maxLines,
+        overflow = overflow,
         style = TextStyle(
             fontFamily = MonoFamily,
             fontWeight = weight,
@@ -120,41 +136,66 @@ fun Crosshair(color: Color = Qz.Ink.copy(alpha = 0.35f), size: Int = 12) {
     }
 }
 
-/** 描边圆钮：不填充，保证一屏只有一个白色实心。 */
+/**
+ * 描边圆钮：不填充，保证一屏只有一个白色实心。
+ *
+ * 视觉直径由 [size] 保持原样；外圈用 [minimumTouchTarget] 把命中区域
+ * 扩到至少 48dp，[label] 是 TalkBack 读到的本地化动作名。
+ */
 @Composable
 fun CircleButton(
     onClick: () -> Unit,
+    label: String,
     modifier: Modifier = Modifier,
     size: Int = 42,
     borderColor: Color = Qz.LineControl,
+    stateDescription: String? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
         modifier = modifier
-            .size(size.dp)
+            .minimumTouchTarget()
             .clip(CircleShape)
-            .background(Qz.Void.copy(alpha = 0.42f))
-            .border(1.dp, borderColor, CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                role = Role.Button
+                contentDescription = label
+                if (stateDescription != null) this.stateDescription = stateDescription
+            },
         contentAlignment = Alignment.Center,
-        content = content,
-    )
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size.dp)
+                .clip(CircleShape)
+                .background(Qz.Void.copy(alpha = 0.42f))
+                .border(1.dp, borderColor, CircleShape),
+            contentAlignment = Alignment.Center,
+            content = content,
+        )
+    }
 }
 
 /** 白底黑字的唯一主按钮。 */
 @Composable
 fun ShutterButton(
     onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     recording: Boolean = false,
-    modifier: Modifier = Modifier,
 ) {
     Box(
         modifier = modifier
+            .minimumTouchTarget()
             .size(Qz.shutterSize)
             .clip(CircleShape)
             .background(if (enabled) Qz.Ink else Qz.InkMuted)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics {
+                role = Role.Button
+                contentDescription = label
+            },
         contentAlignment = Alignment.Center,
     ) {
         if (recording) {

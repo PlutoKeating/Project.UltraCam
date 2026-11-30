@@ -24,8 +24,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +60,8 @@ import com.ultracam.app.ui.components.ScreenHeader
 import com.ultracam.app.ui.components.SegmentedRow
 import com.ultracam.app.ui.components.SliderRow
 import com.ultracam.app.ui.components.StyleStrip
+import com.ultracam.app.ui.components.minimumTouchTarget
+import com.ultracam.app.ui.usesChineseResources
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
 import kotlinx.coroutines.CancellationException
@@ -286,6 +295,7 @@ fun DetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val chinese = usesChineseResources(LocalConfiguration.current.locales[0].language)
 
     androidx.compose.runtime.LaunchedEffect(state.removed) {
         if (state.removed) onBack()
@@ -308,12 +318,17 @@ fun DetailScreen(
                 Row {
                     CircleButton(
                         onClick = { viewModel.shareIntent()?.let { context.startActivity(it) } },
+                        label = stringResource(R.string.action_share),
                         size = 36,
                     ) {
                         GlyphIcon(Glyph.SHARE, color = Qz.InkSoft, size = 16.dp)
                     }
                     Spacer(Modifier.width(Qz.Space.xs))
-                    CircleButton(onClick = viewModel::delete, size = 36) {
+                    CircleButton(
+                        onClick = viewModel::delete,
+                        label = stringResource(R.string.action_delete),
+                        size = 36,
+                    ) {
                         GlyphIcon(Glyph.TRASH, color = Qz.Amber, size = 16.dp)
                     }
                 }
@@ -344,7 +359,7 @@ fun DetailScreen(
         StyleStrip(
             presets = state.styleEntries,
             selectedId = state.selectedEntryId,
-            chinese = true,
+            chinese = chinese,
             onSelect = { viewModel.setPreset(it.id) },
             modifier = Modifier.padding(vertical = Qz.Space.xs),
         )
@@ -372,14 +387,24 @@ fun DetailScreen(
                     selectedIndex = CompositeLayout.PRESET_ORDER.indexOf(state.layout.preset),
                     onSelect = { viewModel.setLayoutPreset(CompositeLayout.PRESET_ORDER[it]) },
                 )
+                val swapLabel = stringResource(R.string.action_swap_primary)
+                val currentPrimary = if (state.layout.primaryIsBack) {
+                    stringResource(R.string.swap_back)
+                } else {
+                    stringResource(R.string.swap_front)
+                }
                 Mono(
-                    text = if (state.layout.primaryIsBack) {
-                        stringResource(R.string.swap_back)
-                    } else {
-                        stringResource(R.string.swap_front)
-                    },
+                    text = currentPrimary,
                     color = Qz.InkSecondary,
-                    modifier = Modifier.clickable { viewModel.swapPrimary() },
+                    modifier = Modifier
+                        .minimumTouchTarget()
+                        .clickable(role = Role.Button) {
+                            viewModel.swapPrimary()
+                        }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "$swapLabel · $currentPrimary"
+                        },
                 )
             }
             if (!state.canReEdit) {
@@ -394,6 +419,7 @@ fun DetailScreen(
                     text = stringResource(R.string.detail_saved),
                     color = Qz.Ice,
                     style = UltraCamTypography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
             if (state.error != null) {
@@ -401,18 +427,22 @@ fun DetailScreen(
                     text = state.error!!,
                     color = Qz.Amber,
                     style = UltraCamTypography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
             Spacer(Modifier.height(Qz.Space.xs))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(Qz.controlHeight)
+                    .height(48.dp)
                     .background(
                         if (state.canReEdit) Qz.Ink else Qz.Ink.copy(alpha = 0.10f),
                         RoundedCornerShape(Qz.Radius.sm),
                     )
-                    .clickable(enabled = state.canReEdit && !state.saving) { viewModel.saveAsNew() },
+                    .clickable(
+                        enabled = state.canReEdit && !state.saving,
+                        role = Role.Button,
+                    ) { viewModel.saveAsNew() },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

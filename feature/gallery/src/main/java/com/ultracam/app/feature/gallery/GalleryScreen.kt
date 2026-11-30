@@ -22,6 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -168,13 +172,17 @@ fun GalleryScreen(
                             .fillMaxWidth()
                             .aspectRatio(1f)
                             .background(Qz.Well)
-                            .clickable { onOpen(item) },
+                            .clickable(role = Role.Button) { onOpen(item) }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = item.displayName
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (thumbnail != null) {
                             androidx.compose.foundation.Image(
                                 bitmap = thumbnail.asImageBitmap(),
-                                contentDescription = item.displayName,
+                                contentDescription = null,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
                             )
