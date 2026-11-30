@@ -7,7 +7,8 @@ import com.ultracam.app.core.camera.CameraCapabilityProbe
 import com.ultracam.app.core.camera.CameraController
 import com.ultracam.app.core.camera.CameraPreviewHost
 import com.ultracam.app.core.camera.CaptureFailure
-import com.ultracam.app.core.camera.CaptureModeNegotiator
+import com.ultracam.app.core.camera.CaptureSessionReducer
+import com.ultracam.app.core.camera.CaptureSessionState
 import com.ultracam.app.core.camera.FlashSetting
 import com.ultracam.app.core.camera.RawCapturer
 import com.ultracam.app.core.camera.SessionWatchdog
@@ -50,8 +51,13 @@ enum class SequentialStage { IDLE, AWAITING_FLIP, AWAITING_SECOND_SHUTTER }
 
 data class CaptureUiState(
     val capabilities: CameraCapabilities? = null,
-    val negotiation: Negotiation? = null,
+    val negotiation: Negotiation = Negotiation(
+        CaptureMode.SINGLE_BACK,
+        CaptureHint.NO_CAMERA,
+        degradedFromConcurrent = false,
+    ),
     val mode: CaptureMode = CaptureMode.SINGLE_BACK,
+    val dualVideoAllowed: Boolean = false,
     val style: StyleParams = StyleParams(),
     val layout: CompositeLayout = CompositeLayout.DEFAULT,
     val flash: FlashSetting = FlashSetting.OFF,
@@ -75,6 +81,15 @@ data class CaptureUiState(
 ) {
     val dualActive: Boolean get() = mode == CaptureMode.CONCURRENT
     val canShoot: Boolean get() = !busy && hint != CaptureHint.NO_CAMERA
+
+    /** 模式、提示与视频门控只能从同一个会话状态投影，避免各处独立写入而漂移。 */
+    fun applySessionState(session: CaptureSessionState): CaptureUiState = copy(
+        negotiation = session.negotiation,
+        mode = session.mode,
+        hint = session.hint,
+        videoMode = session.videoMode,
+        dualVideoAllowed = session.dualVideoAllowed,
+    )
 }
 
 /**
@@ -106,24 +121,49 @@ class CaptureViewModel(
     private var recordingJob: Job? = null
     private var thumbnailJob: Job? = null
     private var ultraHdrActive = false
+    private var sessionState = CaptureSessionState(
+        negotiation = Negotiation(
+            CaptureMode.SINGLE_BACK,
+            CaptureHint.NO_CAMERA,
+            degradedFromConcurrent = false,
+        ),
+    )
 
     init {
         viewModelScope.launch {
             settings.snapshot.collect { snapshot ->
+                val previous = mutableState.value.settings
                 mutableState.value = mutableState.value.copy(settings = snapshot)
+                val capabilities = mutableState.value.capabilities ?: return@collect
+                when {
+                    snapshot.dualCaptureEnabled != previous.dualCaptureEnabled -> {
+                        applySessionState(
+                            CaptureSessionReducer.negotiate(
+                                sessionState,
+                                capabilities,
+                                snapshot.dualCaptureEnabled,
+                            ),
+                        )
+                        openSession()
+                    }
+
+                    snapshot.ultraHdrPreferred != previous.ultraHdrPreferred &&
+                        sessionState.mode == CaptureMode.SINGLE_BACK &&
+                        !sessionState.videoMode -> openSession()
+                }
             }
         }
         viewModelScope.launch {
             val capabilities = probe.probe()
-            val negotiation = CaptureModeNegotiator.negotiate(
-                capabilities,
-                mutableState.value.settings.dualCaptureEnabled,
+            applySessionState(
+                CaptureSessionReducer.negotiate(
+                    sessionState,
+                    capabilities,
+                    mutableState.value.settings.dualCaptureEnabled,
+                ),
             )
             mutableState.value = mutableState.value.copy(
                 capabilities = capabilities,
-                negotiation = negotiation,
-                mode = negotiation.mode,
-                hint = negotiation.hint,
                 styleEntries = StyleStripEntries.build(styleRepository),
                 selectedEntryId = StyleStripEntries.entryIdOf(mutableState.value.style),
             )
@@ -132,6 +172,11 @@ class CaptureViewModel(
                 openSession()
             }
         }
+    }
+
+    private fun applySessionState(next: CaptureSessionState) {
+        sessionState = next
+        mutableState.value = mutableState.value.applySessionState(next)
     }
 
     fun attach(host: CameraPreviewHost, owner: androidx.lifecycle.LifecycleOwner) {
@@ -151,58 +196,48 @@ class CaptureViewModel(
         val host = host ?: return
         val owner = owner ?: return
         val capabilities = mutableState.value.capabilities ?: return
-        val negotiation = mutableState.value.negotiation ?: return
+        val state = sessionState
         val layout = mutableState.value.layout
+        // 重绑前先停看门狗，旧相机关闭事件不能污染新会话。
+        watchdog.stop()
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在打开相机")
             ultraHdrActive = mutableState.value.settings.ultraHdrPreferred &&
                 capabilities.supportsUltraHdr &&
-                negotiation.mode == CaptureMode.SINGLE_BACK
-            val actual = try {
-                if (mutableState.value.videoMode) {
-                    val composited = controller.openVideo(owner, host, capabilities.concurrentPair, layout)
-                    if (composited) CaptureMode.CONCURRENT else CaptureMode.SINGLE_BACK
+                state.mode == CaptureMode.SINGLE_BACK &&
+                !state.videoMode
+            // 双摄录像被关掉或本会话已经降级时，只绑定单后置；录像本身仍然可用。
+            val pair = if (state.dualVideoAllowed) capabilities.concurrentPair else null
+            try {
+                if (state.videoMode) {
+                    controller.openVideo(owner, host, pair, layout)
                 } else {
-                    val ultraHdr = mutableState.value.settings.ultraHdrPreferred &&
-                        capabilities.supportsUltraHdr &&
-                        negotiation.mode == CaptureMode.SINGLE_BACK
                     controller.openPhoto(
                         owner,
                         host,
-                        negotiation.mode,
-                        capabilities.concurrentPair,
+                        state.mode,
+                        pair,
                         layout,
-                        ultraHdr,
+                        ultraHdrActive,
                     )
                 }
             } catch (error: CaptureFailure) {
-                onSessionFailure(error, capabilities, negotiation)
+                onSessionFailure(error, capabilities)
                 return@launch
             }
-            controller.activeCamera?.let { camera -> watchdog.watch(camera, ::onDegrade) }
-            mutableState.value = mutableState.value.copy(
-                mode = actual,
-                hint = hintFor(actual, capabilities),
-                busy = false,
-                busyMessage = null,
-            )
+            watchdog.watch(controller.activeCameraInfos, ::onDegrade)
+            mutableState.value = mutableState.value.copy(busy = false, busyMessage = null)
             refreshThumbnails()
         }
     }
 
-    private fun onSessionFailure(
-        error: CaptureFailure,
-        capabilities: CameraCapabilities,
-        negotiation: Negotiation,
-    ) {
-        // 并发绑定失败是可恢复的：直接落到顺序拍摄，并说明原因。
-        if (negotiation.mode == CaptureMode.CONCURRENT && capabilities.hasFront) {
-            val fallback = negotiation.copy(mode = CaptureMode.SEQUENTIAL, hint = CaptureHint.SEQUENTIAL)
+    private fun onSessionFailure(error: CaptureFailure, capabilities: CameraCapabilities) {
+        // 只有并发会话有下一级可退；降级状态在本会话内持久，fallback 再失败就直接报错。
+        if (!sessionState.runtimeDegraded && sessionState.mode == CaptureMode.CONCURRENT) {
+            val reason = DegradeReason.BIND_FAILED
+            applySessionState(CaptureSessionReducer.degrade(sessionState, reason, capabilities))
             mutableState.value = mutableState.value.copy(
-                negotiation = fallback,
-                mode = CaptureMode.SEQUENTIAL,
-                hint = CaptureHint.SEQUENTIAL,
-                degradeNote = "双摄并发被系统拒绝，已切换到顺序拍摄",
+                degradeNote = degradeNoteFor(reason),
                 busy = false,
                 busyMessage = null,
             )
@@ -218,19 +253,41 @@ class CaptureViewModel(
 
     private fun onDegrade(reason: DegradeReason) {
         val capabilities = mutableState.value.capabilities ?: return
-        if (!capabilities.hasFront) return
-        val note = when (reason) {
-            DegradeReason.CAMERA_DEVICE_ERROR -> "相机设备报错，已切换到顺序拍摄"
-            DegradeReason.PROVIDER_RESTART -> "相机会话被系统重启，已切换到顺序拍摄"
-            DegradeReason.BIND_FAILED -> "相机被占用，已切换到顺序拍摄"
-            DegradeReason.FRAME_STALL -> "取景卡住，已切换到顺序拍摄"
+        if (sessionState.runtimeDegraded) return
+        watchdog.stop()
+        applySessionState(CaptureSessionReducer.degrade(sessionState, reason, capabilities))
+        mutableState.value = mutableState.value.copy(degradeNote = degradeNoteFor(reason))
+        if (mutableState.value.recording) {
+            // 录制中只走停止/Finalize，不在写入过程中重绑相机。
+            viewModelScope.launch {
+                try {
+                    controller.stopRecording()
+                    mutableState.value = mutableState.value.copy(
+                        recording = false,
+                        recordingSeconds = 0,
+                        lastSaved = "已保存到相册",
+                    )
+                } catch (error: CaptureFailure) {
+                    mutableState.value = mutableState.value.copy(
+                        recording = false,
+                        error = error.message,
+                    )
+                }
+            }
+            return
         }
-        mutableState.value = mutableState.value.copy(
-            mode = CaptureMode.SEQUENTIAL,
-            hint = CaptureHint.SEQUENTIAL,
-            degradeNote = note,
-        )
         openSession()
+    }
+
+    private fun degradeNoteFor(reason: DegradeReason): String {
+        val cause = when (reason) {
+            DegradeReason.CAMERA_DEVICE_ERROR -> "相机设备报错"
+            DegradeReason.PROVIDER_RESTART -> "相机会话被系统重启"
+            DegradeReason.BIND_FAILED -> "相机被占用"
+            DegradeReason.FRAME_STALL -> "取景卡住"
+        }
+        val target = if (sessionState.mode == CaptureMode.SEQUENTIAL) "顺序拍摄" else "单摄"
+        return "$cause，已切换到$target"
     }
 
     fun setLayout(layout: CompositeLayout) {
@@ -272,7 +329,6 @@ class CaptureViewModel(
 
     fun toggleMirrorPrimary() {
         setLayout(mutableState.value.layout.copy(primaryIsBack = !mutableState.value.layout.primaryIsBack))
-        openSession()
     }
 
     fun cycleFlash() {
@@ -285,17 +341,21 @@ class CaptureViewModel(
     }
 
     fun setVideoMode(video: Boolean) {
-        if (mutableState.value.videoMode == video) return
-        mutableState.value = mutableState.value.copy(videoMode = video)
+        val capabilities = mutableState.value.capabilities ?: return
+        if (sessionState.videoMode == video) return
+        applySessionState(
+            CaptureSessionReducer.setVideoMode(
+                sessionState,
+                video,
+                capabilities,
+                mutableState.value.settings.dualCaptureEnabled,
+            ),
+        )
         openSession()
     }
 
     fun setDualEnabled(enabled: Boolean) {
         settings.update { it.copy(dualCaptureEnabled = enabled) }
-        val capabilities = mutableState.value.capabilities ?: return
-        val negotiation = CaptureModeNegotiator.negotiate(capabilities, enabled)
-        mutableState.value = mutableState.value.copy(negotiation = negotiation)
-        openSession()
     }
 
     fun clearError() {
@@ -649,19 +709,16 @@ class CaptureViewModel(
         null
     }
 
-    private fun hintFor(mode: CaptureMode, capabilities: CameraCapabilities): CaptureHint = when {
-        !capabilities.hasBack && !capabilities.hasFront -> CaptureHint.NO_CAMERA
-        mode == CaptureMode.CONCURRENT -> CaptureHint.DUAL_READY
-        mode == CaptureMode.SEQUENTIAL -> CaptureHint.SEQUENTIAL
-        else -> CaptureHint.SINGLE_ONLY
-    }
-
     fun setLayoutPreset(preset: LayoutPreset) {
         setLayout(mutableState.value.layout.copy(preset = preset))
     }
 
     fun swapPrimary() {
+        val videoSession = sessionState.videoMode
         toggleMirrorPrimary()
+        // 视频会话里 setLayout 已经更新合成设置，不需要重建会话；
+        // 照片会话的画中画来自绑定时的相机职责，仍需重绑。
+        if (!videoSession) openSession()
     }
 
     fun currentPair(): ConcurrentPair? = mutableState.value.capabilities?.concurrentPair

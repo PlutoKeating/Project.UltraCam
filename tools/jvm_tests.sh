@@ -14,7 +14,7 @@ OUT="$KT/unit-out"
 rm -rf "$OUT" && mkdir -p "$OUT"
 
 CP_COMPILER="$KT/kotlin-compiler.jar:$KT/kotlin-stdlib.jar:$KT/coroutines.jar:$KT/json.jar:$KT/annotations.jar"
-CP_APP="$KT/kotlin-stdlib.jar:$KT/junit.jar:$KT/hamcrest.jar:$KT/json.jar:$KT/annotations.jar"
+CP_APP="$KT/kotlin-stdlib.jar:$KT/coroutines.jar:$KT/junit.jar:$KT/hamcrest.jar:$KT/json.jar:$KT/annotations.jar"
 
 SOURCE_ROOTS=(
     "$ROOT"/app/src/main/java

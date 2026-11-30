@@ -43,7 +43,7 @@ class RawCapturer(
 
     private val cameraManager: CameraManager? = context.getSystemService(CameraManager::class.java)
 
-    suspend fun captureDng(): ByteArray = withContext(Dispatchers.Main) {
+    suspend fun captureDng(): ByteArray = session.withLease {
         val provider = session.provider()
         provider.unbindAll()
         val owner = ResumedOwner()

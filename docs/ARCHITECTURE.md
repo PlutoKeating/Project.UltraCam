@@ -115,7 +115,7 @@ feature/capabilities/      设备能力报告
 
 ## 5. 双摄视频管线
 
-单会话合成模式：两个 `SingleCameraConfig` 按固定 `[BACK, FRONT]` 顺序绑定设备探测出的真实相机 ID，共享 `Preview` + `VideoCapture`；`videoLayerRoles()` 决定该顺序对应的全屏/叠加层，`CompositionSettings` 控制 PiP。拖动、缩放与主次互换只调 `setCompositionSettings()`，不重建会话；音频单轨 AAC。
+单会话合成模式：两个 `SingleCameraConfig` 按固定 `[BACK, FRONT]` 顺序绑定设备探测出的真实相机 ID，共享 `Preview` + `VideoCapture`；`videoLayerRoles()` 决定该顺序对应的全屏/叠加层，`CompositionSettings` 控制 PiP。拖动、缩放与主次互换只调 `setCompositionSettings()`，不重建会话；音频单轨 AAC。只有 `CaptureSessionState.dualVideoAllowed`（`CONCURRENT` 且未运行时降级）时才传并发 pair；关闭双摄或已降级时绑定单后置，单后置录像仍可用。
 
 ## 6. 风格系统
 
@@ -151,11 +151,12 @@ data class StyleParams(
 3. 顺序拍摄合成（引导翻转，两次快门）
 4. 单摄 + 明确提示「本机不支持前后同拍」
 
-降级必须：说明原因、写诊断日志、同会话内记住选择不反复试探。
+降级必须：说明原因、写诊断日志、同会话内记住选择不反复试探。`CaptureSessionReducer` 是有效会话状态的唯一裁决点：绑定失败或看门狗报错都会设置持久 `runtimeDegraded`，之后重新协商、切换照片/视频都只按当前能力退到 `SEQUENTIAL` 或 `SINGLE_BACK`，不再尝试 `CONCURRENT`；fallback 再失败直接显示错误。看门狗观察本会话绑定的全部物理 `CameraInfo.cameraState`，由 `WatchdogPolicy` 判定是否有已关闭且带原因的相机；录制中降级只走停止/Finalize，不中途重绑。
 
 ## 8. 线程与生命周期
 
 - 相机操作走 CameraX executor；CPU 像素运算走 `Dispatchers.Default`；编码在并发度 1 的受控池（避免大图 OOM）。
+- 全部 bind/unbind 由 `CameraSession.withLease` 串行化并限定在 `Dispatchers.Main`；provider 初始化用独立 Mutex，避免租约内调用 `provider()` 自锁。`CameraController` 的 `openPhoto/openVideo/bindLens/release` 与 `RawCapturer.captureDng` 都在租约内执行，租约内调用 `releaseLocked()`，禁止嵌套。
 - `AppGraph` 持有进程级 `CameraSession`，后者独占 `ProcessCameraProvider`，**不放进 ViewModel**；feature ViewModel 只编排会话、设置与页面状态。
 - `unbindAll()` 是进程级操作，全局唯一 owner 是 `CameraSession` / `CameraController`。
 - 页面切换必须显式 `unbind()`；相机资源在离开页面时释放。

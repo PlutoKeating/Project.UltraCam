@@ -105,14 +105,44 @@ fun videoLayerRoles(layout: CompositeLayout): Pair<VideoLayerRole, VideoLayerRol
 object CaptureModeNegotiator {
     fun negotiate(capabilities: CameraCapabilities, dualEnabled: Boolean): Negotiation
 }
+
+data class CaptureSessionState(
+    val negotiation: Negotiation,
+    val videoMode: Boolean = false,
+    val runtimeDegraded: Boolean = false,
+    val degradedReason: DegradeReason? = null,
+) { // mode / hint 从 negotiation 投影；dualVideoAllowed = mode == CONCURRENT && !runtimeDegraded
+    val mode: CaptureMode
+    val hint: CaptureHint
+    val dualVideoAllowed: Boolean
+}
+
+object CaptureSessionReducer {
+    fun negotiate(state: CaptureSessionState, capabilities: CameraCapabilities, dualEnabled: Boolean): CaptureSessionState
+    fun degrade(state: CaptureSessionState, reason: DegradeReason, capabilities: CameraCapabilities): CaptureSessionState
+    fun setVideoMode(state: CaptureSessionState, enabled: Boolean, capabilities: CameraCapabilities, dualEnabled: Boolean): CaptureSessionState
+}
+
+data class WatchdogCameraState(val closed: Boolean, val reason: DegradeReason?)
+object WatchdogPolicy { fun reasonFor(states: List<WatchdogCameraState>): DegradeReason? }
 ```
 
-`CaptureModeNegotiator` 是降级阶梯的唯一裁决点：`CONCURRENT → SEQUENTIAL → SINGLE_BACK`。
-`degradedFromConcurrent = true` 时界面**必须**说明原因。
+`CaptureModeNegotiator` 是静态降级阶梯的裁决点：`CONCURRENT → SEQUENTIAL → SINGLE_BACK`。
+`CaptureSessionReducer` 是会话有效状态的唯一裁决点：运行时降级在整段会话内持久，
+再次协商或切换照片/视频都不会重试并发；视频或没有前置时退到 `SINGLE_BACK`，
+照片且有前置时退到 `SEQUENTIAL`。`degradedFromConcurrent = true` 时界面**必须**说明原因。
+`dualVideoAllowed` 只在真正拿到并发会话时为真；关闭双摄或已降级时仍可录制单后置视频。
 
 ```kotlin
+class CameraSession(context: Context) {
+    suspend fun <T> withLease(block: suspend () -> T): T   // 串行租约 + Dispatchers.Main
+    suspend fun provider(): ProcessCameraProvider          // 独立 Mutex，可在租约内调用
+    fun unbindAll()
+}
+
 class CameraController(context: Context, session: CameraSession) {
     val mode: CaptureMode; val primaryRole: LensRole; val activeCamera: Camera?
+    val activeCameraInfos: List<CameraInfo>   // 并发=选中的两个物理相机；单摄=activeCamera.cameraInfo
     suspend fun openPhoto(owner, host: CameraPreviewHost, mode: CaptureMode,
                           pair: ConcurrentPair?, layout: CompositeLayout, ultraHdr: Boolean = false): CaptureMode
     suspend fun bindLens(owner, host, role: LensRole)          // 顺序拍摄翻转镜头
@@ -129,16 +159,19 @@ class CameraController(context: Context, session: CameraSession) {
 
 **约束**
 
-- 绑定/解绑只在主线程；`unbindAll()` 是进程级操作，只有 `CameraController` 与 `CameraSession` 调用。
+- 绑定/解绑只在主线程且串行：`CameraSession.withLease { }` 用进程级租约互斥并把块限定在 `Dispatchers.Main`；`CameraSession.provider()` 使用独立 Mutex，租约内可以安全调用。租约内只能调用 `releaseLocked()`，禁止嵌套 `withLease`。`RawCapturer.captureDng` 同样在租约内执行。`unbindAll()` 是进程级操作，只有 `CameraController` 与 `CameraSession` 调用。
 - 并发绑定失败抛 `CaptureFailure(recoverable = true)`，调用方必须走降级，**不允许静默降级**。
 - `captureBoth` 两路 `takePicture` 并行发起，单路超时 15 秒。
 - `openVideo` 走 CameraX 合成模式：并发时两个 `SingleCameraConfig` 固定按 `[BACK, FRONT]` 使用真实探测 ID 并共享同一个 `Preview` + `VideoCapture`，主次只交换对应的 `CompositionSettings`；单后置模式只绑定一个 config。`updateComposition` 始终按同一 config 顺序更新。
-- 用户关闭双摄时 `CaptureModeNegotiator` 返回 `SINGLE_BACK`；并发视频会话开启后，`setLayout` 在录制前与录制中都更新 composition。
+- 用户关闭双摄时 `CaptureModeNegotiator` 返回 `SINGLE_BACK`；并发视频会话开启后，`setLayout` 在录制前与录制中都更新 composition，主次互换也只更新 composition，不重建会话。只有 `dualVideoAllowed` 为真时才向 `openVideo` 传 `concurrentPair`，否则绑定单后置；绑定失败先停看门狗并降级，只重开一次 fallback。
 - `startRecording` 只在显式检查 `RECORD_AUDIO == PERMISSION_GRANTED` 后启用音轨；拒绝麦克风权限仍可录制无声视频。
 - Camera2Interop 调用点使用 `androidx.annotation.OptIn(ExperimentalCamera2Interop::class)`；`core:camera` 清单重复声明 `RECORD_AUDIO`。app 声明权限与依赖合并后的 APK 完整权限集是不同概念，后者见 [VERIFICATION.md §2](VERIFICATION.md#2-结果)。
 
 ```kotlin
-class SessionWatchdog { fun watch(camera: Camera, onDegrade: (DegradeReason) -> Unit); fun stop() }
+class SessionWatchdog {
+    fun watch(cameraInfos: List<CameraInfo>, onDegrade: (DegradeReason) -> Unit)  // 观察所有选中的物理相机
+    fun stop()
+}
 
 class RawCapturer { suspend fun captureDng(): ByteArray }   // Camera2Interop 抓 TotalCaptureResult → DngCreator
 

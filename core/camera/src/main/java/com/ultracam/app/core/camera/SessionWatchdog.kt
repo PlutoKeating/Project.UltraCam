@@ -2,47 +2,56 @@ package com.ultracam.app.core.camera
 
 import android.os.Handler
 import android.os.Looper
-import androidx.camera.core.Camera
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraState
 import androidx.lifecycle.Observer
 import com.ultracam.app.core.model.DegradeReason
 
 /**
- * 会话看门狗：监听 CameraX 的相机状态，把「设备级失败」翻译成降级原因。
+ * 会话看门狗：监听本会话真正绑定的物理相机状态，把「设备级失败」翻译成降级原因。
  *
- * 双摄并发在部分机型上会让 HAL 报 ERROR_CAMERA_DEVICE（社区已有先例），
- * 所以这条路径必须当成常态处理：一旦触发就切到顺序拍摄，并记录原因。
+ * CameraX 1.7 的 `ConcurrentCamera.cameras` 只有一个适配器 Camera，
+ * 所以必须分别观察选中的前置/后置 [CameraInfo]。错误码到 [DegradeReason]
+ * 的映射留在 Android 层，是否降级由纯 [WatchdogPolicy] 裁决。
  */
 class SessionWatchdog {
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var attachedCamera: Camera? = null
-    private var observer: Observer<CameraState>? = null
+    private val attached = mutableListOf<CameraInfo>()
+    private val observers = mutableListOf<Observer<CameraState>>()
+    private val cameraStates = mutableMapOf<CameraInfo, WatchdogCameraState>()
     private var degradeNotified = false
     private var onDegrade: ((DegradeReason) -> Unit)? = null
 
-    fun watch(camera: Camera, onDegrade: (DegradeReason) -> Unit) {
+    fun watch(cameraInfos: List<CameraInfo>, onDegrade: (DegradeReason) -> Unit) {
         stop()
-        attachedCamera = camera
         this.onDegrade = onDegrade
         degradeNotified = false
-        val stateObserver = Observer<CameraState> { state ->
-            if (state.type == CameraState.Type.CLOSED && state.error != null) {
-                notify(mapError(state.error!!.code))
-            }
+        cameraInfos.forEach { info ->
+            cameraStates[info] = WatchdogCameraState(closed = false, reason = null)
         }
-        observer = stateObserver
-        mainHandler.post { camera.cameraInfo.cameraState.observeForever(stateObserver) }
+        cameraInfos.forEach { info ->
+            val observer = Observer<CameraState> { state ->
+                cameraStates[info] = WatchdogCameraState(
+                    closed = state.type == CameraState.Type.CLOSED,
+                    reason = state.error?.let { mapError(it.code) },
+                )
+                WatchdogPolicy.reasonFor(cameraStates.values.toList())?.let(::notify)
+            }
+            attached += info
+            observers += observer
+            mainHandler.post { info.cameraState.observeForever(observer) }
+        }
     }
 
     fun stop() {
-        val camera = attachedCamera
-        val stateObserver = observer
-        if (camera != null && stateObserver != null) {
-            mainHandler.post { camera.cameraInfo.cameraState.removeObserver(stateObserver) }
+        val toDetach = attached.zip(observers)
+        mainHandler.post {
+            toDetach.forEach { (info, observer) -> info.cameraState.removeObserver(observer) }
         }
-        attachedCamera = null
-        observer = null
+        attached.clear()
+        observers.clear()
+        cameraStates.clear()
         onDegrade = null
         degradeNotified = false
     }

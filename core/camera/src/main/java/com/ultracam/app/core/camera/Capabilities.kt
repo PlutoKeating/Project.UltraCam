@@ -6,11 +6,10 @@ import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.ConcurrentPair
-import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.Negotiation
 
-/** 视频合成层职责；Pair 中的顺序始终为 [LensRole.BACK]、[LensRole.FRONT] 对应的 config。 */
+/** 视频合成层职责；Pair 中的顺序始终为 BACK、FRONT 对应的 config。 */
 enum class VideoLayerRole { FULLSCREEN, OVERLAY }
 
 fun cameraIdsFor(pair: ConcurrentPair): CameraIds {

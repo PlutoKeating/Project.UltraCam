@@ -16,16 +16,23 @@ import kotlinx.coroutines.withContext
  * 进程内唯一的 [ProcessCameraProvider] 持有者。
  *
  * CameraX 的 `unbindAll()` 是进程级操作，必须只有一个人拥有 provider；
- * 任何页面切换都要先经过这里再解绑。
+ * 任何页面切换都要先经过这里再解绑。租约串行化全部 bind/unbind，
+ * 真正的 CameraX 调用只在主线程执行。
  */
 class CameraSession(private val context: Context) {
 
-    private val mutex = Mutex()
+    private val lease = CameraSessionLease()
+    private val providerMutex = Mutex()
     private val providerRef = AtomicReference<ProcessCameraProvider?>(null)
+
+    /** 串行租约；块内可以安全地再次调用 [provider]，不会被 provider 初始化锁挡住。 */
+    suspend fun <T> withLease(block: suspend () -> T): T = lease.withLease {
+        withContext(Dispatchers.Main) { block() }
+    }
 
     suspend fun provider(): ProcessCameraProvider {
         providerRef.get()?.let { return it }
-        return mutex.withLock {
+        return providerMutex.withLock {
             providerRef.get() ?: loadProvider().also { providerRef.set(it) }
         }
     }

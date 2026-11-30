@@ -8,8 +8,12 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.util.Size
 import android.view.Surface
+import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.camera2.interop.cameraId
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CompositionSettings
 import androidx.camera.core.ConcurrentCamera
@@ -33,6 +37,7 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import com.ultracam.app.core.model.CameraIds
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.ConcurrentPair
@@ -88,6 +93,7 @@ class CameraController(
 
     private var provider: ProcessCameraProvider? = null
     private var concurrentCamera: ConcurrentCamera? = null
+    private var boundIds: CameraIds? = null
     var activeCamera: Camera? = null
         private set
 
@@ -106,6 +112,29 @@ class CameraController(
     val mode: CaptureMode get() = boundMode
     val primaryRole: LensRole get() = mainRole
 
+    /**
+     * 本会话真正绑定的物理相机。并发时按探测出的真实 camera ID 返回前后两台，
+     * 单摄时返回当前 Camera；看门狗必须观察这里而不是并发适配器 Camera。
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    val activeCameraInfos: List<CameraInfo>
+        get() {
+            val ids = boundIds
+            if (ids != null && boundMode == CaptureMode.CONCURRENT) {
+                return listOfNotNull(infoForId(ids.backId), infoForId(ids.frontId))
+            }
+            return activeCamera?.cameraInfo?.let(::listOf) ?: emptyList()
+        }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun infoForId(id: String): CameraInfo? = provider?.availableCameraInfos?.firstOrNull { info ->
+        try {
+            info.cameraId == id
+        } catch (throwable: Throwable) {
+            false
+        }
+    }
+
     // ---------------------------------------------------------------- 照片
 
     suspend fun openPhoto(
@@ -115,8 +144,8 @@ class CameraController(
         pair: ConcurrentPair?,
         layout: CompositeLayout,
         ultraHdr: Boolean = false,
-    ): CaptureMode = withContext(Dispatchers.Main) {
-        release()
+    ): CaptureMode = session.withLease {
+        releaseLocked()
         val cameraProvider = session.provider()
         provider = cameraProvider
         cameraProvider.unbindAll()
@@ -148,7 +177,7 @@ class CameraController(
         owner: androidx.lifecycle.LifecycleOwner,
         host: CameraPreviewHost,
         role: LensRole,
-    ) = withContext(Dispatchers.Main) {
+    ) = session.withLease {
         val cameraProvider = provider ?: session.provider().also { provider = it }
         cameraProvider.unbindAll()
         bindSingle(cameraProvider, owner, host, role)
@@ -244,6 +273,7 @@ class CameraController(
                 recoverable = true,
             )
         }
+        boundIds = cameraIdsFor(pair)
         activeCamera = concurrentCamera?.cameras?.firstOrNull()
         mainCapture = mainShot
         pipCapture = pipShot
@@ -333,8 +363,8 @@ class CameraController(
         host: CameraPreviewHost,
         pair: ConcurrentPair?,
         layout: CompositeLayout,
-    ): Boolean = withContext(Dispatchers.Main) {
-        release()
+    ): Boolean = session.withLease {
+        releaseLocked()
         val cameraProvider = session.provider()
         provider = cameraProvider
         cameraProvider.unbindAll()
@@ -366,7 +396,7 @@ class CameraController(
             )
             boundMode = CaptureMode.SINGLE_BACK
             mainRole = LensRole.BACK
-            return@withContext false
+            return@withLease false
         }
 
         val ids = cameraIdsFor(pair)
@@ -394,6 +424,7 @@ class CameraController(
         } catch (error: IllegalArgumentException) {
             throw CaptureFailure("本机拒绝了合成录制绑定：${error.message}", error, recoverable = true)
         }
+        boundIds = ids
         activeCamera = concurrentCamera?.cameras?.firstOrNull()
         boundMode = CaptureMode.CONCURRENT
         mainRole = primaryRoleOf(layout)
@@ -540,12 +571,16 @@ class CameraController(
 
     // ---------------------------------------------------------------- 生命周期
 
-    suspend fun release() = withContext(Dispatchers.Main) {
+    suspend fun release() = session.withLease { releaseLocked() }
+
+    /** 只能由已经持租约的入口调用，禁止嵌套 [CameraSession.withLease]。 */
+    private fun releaseLocked() {
         recording?.stop()
         recording = null
         recordingResult = null
         provider?.unbindAll()
         concurrentCamera = null
+        boundIds = null
         activeCamera = null
         mainCapture = null
         pipCapture = null
