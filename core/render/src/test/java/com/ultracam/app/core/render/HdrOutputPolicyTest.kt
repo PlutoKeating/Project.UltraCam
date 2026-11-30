@@ -3,7 +3,6 @@ package com.ultracam.app.core.render
 import com.ultracam.app.core.model.CapabilityLevel
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.LensRole
-import com.ultracam.app.core.model.StyleParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -46,52 +45,16 @@ class HdrOutputPolicyTest {
 
     @Test
     fun `有增益图时保留原片并标记增益图已保留`() {
-        val plan = HdrOutputPolicy.plan(
-            inspection = gainMap,
-            style = StyleParams.NEUTRAL,
-            mirrorFront = true,
-            watermarkText = null,
-        )
+        val plan = HdrOutputPolicy.plan(inspection = gainMap)
         assertTrue("有增益图必须保留 HDR 原片", plan.keepHdrOriginal)
-        assertTrue("Ultra HDR 路径必须产出 SDR 处理版", plan.produceSdr)
         assertEquals(HdrOutputNote.GAIN_MAP_PRESERVED, plan.note)
     }
 
     @Test
     fun `没有增益图时按普通 JPEG 处理并明确提示`() {
-        val plan = HdrOutputPolicy.plan(
-            inspection = HdrInspection(hasGainMap = false),
-            style = StyleParams.NEUTRAL,
-            mirrorFront = true,
-            watermarkText = null,
-        )
+        val plan = HdrOutputPolicy.plan(inspection = HdrInspection(hasGainMap = false))
         assertFalse("没有增益图就不再产生第二条 HDR 原片记录", plan.keepHdrOriginal)
-        assertTrue("普通 JPEG 仍然产出处理后的成片", plan.produceSdr)
         assertEquals(HdrOutputNote.NO_GAIN_MAP, plan.note)
-    }
-
-    @Test
-    fun `镜像设置只作用于 SDR 处理版`() {
-        for (mirror in listOf(true, false)) {
-            val plan = HdrOutputPolicy.plan(gainMap, StyleParams.NEUTRAL, mirror, null)
-            assertEquals("SDR 处理版沿用镜像设置", mirror, plan.sdrMirrorFront)
-            assertTrue("原片在任何镜像设置下都必须原样保留", plan.keepHdrOriginal)
-        }
-    }
-
-    @Test
-    fun `风格与水印只作用于 SDR 处理版`() {
-        val style = StyleParams().copy(warmth = 0.4f, intensity = 0.5f)
-        val plan = HdrOutputPolicy.plan(gainMap, style, mirrorFront = true, watermarkText = "  UltraCam  ")
-        assertEquals("SDR 处理版使用清洗后的风格参数", style.sanitized(), plan.sdrStyle)
-        assertEquals("SDR 处理版使用去除首尾空白的水印", "UltraCam", plan.sdrWatermark)
-        assertTrue("水印与风格不得以任何方式改写原片", plan.keepHdrOriginal)
-    }
-
-    @Test
-    fun `空白水印不写入 SDR 处理版`() {
-        val plan = HdrOutputPolicy.plan(gainMap, StyleParams.NEUTRAL, true, "   ")
-        assertNull(plan.sdrWatermark)
     }
 
     @Test

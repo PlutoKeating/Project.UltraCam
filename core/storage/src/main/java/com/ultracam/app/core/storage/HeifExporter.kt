@@ -17,6 +17,8 @@ import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -36,6 +38,7 @@ class HeifExporter internal constructor(
     private val probe: HeifEncoderProbe,
     private val encoder: HeifEncoder,
     private val totalTimeoutMs: Long,
+    private val photoLock: Mutex = Mutex(),
 ) {
 
     constructor(context: Context) : this(
@@ -45,47 +48,58 @@ class HeifExporter internal constructor(
         totalTimeoutMs = EXPORT_TIMEOUT_MS,
     )
 
-    suspend fun export(bitmap: Bitmap): Uri = withContext(Dispatchers.IO) {
-        val resolver = context.contentResolver
-        val temp = File(context.cacheDir, "$TEMP_PREFIX${UUID.randomUUID()}.heic")
-        var pendingUri: Uri? = null
-        var published = false
-        try {
-            val status = probe.status()
-            if (!status.available) {
-                throw IllegalStateException("HEIF 导出不可用：${status.reason ?: "未知原因"}")
-            }
-            val displayName = "UltraCam_${timestamp()}.heic"
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
-                put(MediaStore.Images.Media.MIME_TYPE, MIME_HEIF)
-                put(MediaStore.Images.Media.RELATIVE_PATH, MediaStoreGallery.RELATIVE_PATH)
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("无法在相册中创建 HEIF 条目")
-            pendingUri = uri
+    /** 与照片发布/启动恢复共用锁，避免恢复删除正在写入的 HEIF pending 行。 */
+    constructor(context: Context, photoLock: Mutex) : this(
+        context = context,
+        probe = HeifEncoderProbe(context),
+        encoder = HeifWriterEncoder(),
+        totalTimeoutMs = EXPORT_TIMEOUT_MS,
+        photoLock = photoLock,
+    )
 
-            encodeToTemp(bitmap, temp)
+    suspend fun export(bitmap: Bitmap): Uri = photoLock.withLock {
+        withContext(Dispatchers.IO) {
+            val resolver = context.contentResolver
+            val temp = File(context.cacheDir, "$TEMP_PREFIX${UUID.randomUUID()}.heic")
+            var pendingUri: Uri? = null
+            var published = false
+            try {
+                val status = probe.status()
+                if (!status.available) {
+                    throw IllegalStateException("HEIF 导出不可用：${status.reason ?: "未知原因"}")
+                }
+                val displayName = "UltraCam_${timestamp()}.heic"
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+                    put(MediaStore.Images.Media.MIME_TYPE, MIME_HEIF)
+                    put(MediaStore.Images.Media.RELATIVE_PATH, MediaStoreGallery.RELATIVE_PATH)
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("无法在相册中创建 HEIF 条目")
+                pendingUri = uri
 
-            val stream = resolver.openOutputStream(uri)
-                ?: throw IllegalStateException("无法打开 HEIF 目标文件")
-            stream.use { output ->
-                temp.inputStream().use { input -> input.copyTo(output) }
-            }
+                encodeToTemp(bitmap, temp)
 
-            val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-            val updated = resolver.update(uri, publish, null, null)
-            if (updated != 1) {
-                throw IllegalStateException("HEIF 发布未生效：update 影响了 $updated 行")
-            }
-            published = true
-            uri
-        } finally {
-            temp.delete()
-            if (!published) {
-                pendingUri?.let { uri ->
-                    runCatching { resolver.delete(uri, null, null) }
+                val stream = resolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("无法打开 HEIF 目标文件")
+                stream.use { output ->
+                    temp.inputStream().use { input -> input.copyTo(output) }
+                }
+
+                val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                val updated = resolver.update(uri, publish, null, null)
+                if (updated != 1) {
+                    throw IllegalStateException("HEIF 发布未生效：update 影响了 $updated 行")
+                }
+                published = true
+                uri
+            } finally {
+                temp.delete()
+                if (!published) {
+                    pendingUri?.let { uri ->
+                        runCatching { resolver.delete(uri, null, null) }
+                    }
                 }
             }
         }

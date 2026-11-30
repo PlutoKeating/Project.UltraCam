@@ -9,8 +9,9 @@ import java.io.IOException
 /**
  * 按镜头角色保存原图：`back.jpg` / `front.jpg`。
  *
- * 旧的 `primary.jpg` / `secondary.jpg` 只有在 sidecar 明确写出 lens 角色、
- * 且两张原图都在时才能迁移；其余情况一律保留原文件并返回 null，绝不猜测角色。
+ * 旧的 `primary.jpg` / `secondary.jpg` 只有在 sidecar 能明确判定角色时才迁移；
+ * v1 单摄只写 `primary.jpg`，`lensLabel=="back"` 时迁移成后置原图；前置或无法
+ * 判定时保留原文件只读，绝不猜测角色，也绝不让恢复把它当损坏原图隔离。
  */
 class RoleOriginalStore(private val root: File) {
 
@@ -46,7 +47,7 @@ class RoleOriginalStore(private val root: File) {
     private fun migrateLegacy(directory: File, backFile: File): RoleOriginals? {
         val primary = File(directory, PRIMARY_FILE)
         val secondary = File(directory, SECONDARY_FILE)
-        if (!primary.exists() || !secondary.exists()) return null
+        if (!primary.isFile) return null
         val sidecar = try {
             SidecarCodec.decode(File(directory, SIDECAR_FILE).readText())
         } catch (error: IOException) {
@@ -54,14 +55,25 @@ class RoleOriginalStore(private val root: File) {
         } catch (error: SidecarFormatException) {
             return null
         }
-        val (back, front) = when (sidecar.lensLabel) {
-            "back" -> primary.readBytes() to secondary.readBytes()
-            "front" -> secondary.readBytes() to primary.readBytes()
-            else -> return null
+        if (secondary.isFile) {
+            // 空 primary 说明 legacy 写入中断；保留原文件只读，不伪造一张空 back。
+            if (primary.length() == 0L) return null
+            val (back, front) = when (sidecar.lensLabel) {
+                "back" -> primary.readBytes() to secondary.readBytes()
+                "front" -> secondary.readBytes() to primary.readBytes()
+                else -> return null
+            }
+            backFile.writeBytes(back)
+            File(directory, FRONT_FILE).writeBytes(front)
+            return RoleOriginals(back, front)
         }
+        // v1 单摄只写 primary.jpg。只有 sidecar 明确是后置时才迁移；
+        // 前置/无法判定时保留原文件只读，绝不猜测角色或隔离。
+        if (sidecar.lensLabel != "back") return null
+        val back = primary.readBytes()
+        if (back.isEmpty()) return null
         backFile.writeBytes(back)
-        File(directory, FRONT_FILE).writeBytes(front)
-        return RoleOriginals(back, front)
+        return RoleOriginals(back, null)
     }
 
     fun delete(captureId: String) {

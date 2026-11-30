@@ -153,4 +153,38 @@ class CaptureResultIndexTest {
         assertEquals(listOf("0", "1"), saved)
         assertEquals(listOf("0", "1"), results.map { it.cameraId })
     }
+
+    @Test
+    fun `第二路保存失败时报告已经保存的第一路`() = runTest {
+        val back = RawCameraTarget("0", LensRole.BACK)
+        val front = RawCameraTarget("1", LensRole.FRONT)
+        val saved = mutableListOf<LensRole>()
+
+        val error = runCatching {
+            captureRawSequentially(
+                targets = listOf(back, front),
+                capture = { target ->
+                    RawCaptureResult(
+                        dng = byteArrayOf(target.role.ordinal.toByte()),
+                        cameraId = target.cameraId,
+                        role = target.role,
+                        timestampNanos = 200L + target.role.ordinal,
+                        size = ImageSize(2, 2),
+                    )
+                },
+                onCaptured = { result ->
+                    if (result.role == LensRole.FRONT) error("第二路落库失败")
+                    saved += result.role
+                },
+            )
+        }.exceptionOrNull()
+
+        assertTrue("保存失败必须包成批次失败，实际：$error", error is RawCaptureBatchFailure)
+        error as RawCaptureBatchFailure
+        assertEquals("只有第一路真正保存成功", listOf(LensRole.BACK), saved)
+        assertEquals(1, error.captured.size)
+        assertEquals(LensRole.BACK, error.captured.single().role)
+        assertEquals(front, error.failedTarget)
+        assertEquals("第二路落库失败", error.cause?.message)
+    }
 }

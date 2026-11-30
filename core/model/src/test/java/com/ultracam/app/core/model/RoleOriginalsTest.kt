@@ -1,7 +1,6 @@
 package com.ultracam.app.core.model
 
 import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -32,7 +31,8 @@ class RoleOriginalsTest {
         val originals = RoleOriginals(red, blue)
         val swapped = originals.ordered(primaryIsBack = false)
         val restored = RoleOriginals(backJpeg = swapped.second!!, frontJpeg = swapped.first)
-        assertEquals(originals, restored)
+        assertArrayEquals(originals.backJpeg, restored.backJpeg)
+        assertArrayEquals(originals.frontJpeg, restored.frontJpeg)
         val (primary, secondary) = restored.ordered(primaryIsBack = true)
         assertArrayEquals(red, primary)
         assertArrayEquals(blue, secondary)

@@ -18,6 +18,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class GalleryItem(
@@ -47,9 +49,20 @@ class ExifLinkException(message: String, cause: Throwable? = null) : IllegalStat
 class MediaStoreGallery internal constructor(
     private val context: Context,
     private val photoRows: PhotoRowStore,
+    private val photoLock: Mutex = Mutex(),
 ) : PhotoPublisher {
 
-    constructor(context: Context) : this(context, ContentResolverPhotoRowStore(context.contentResolver))
+    constructor(context: Context) :
+        this(context, ContentResolverPhotoRowStore(context.contentResolver), Mutex())
+
+    /**
+     * 与照片发布/启动恢复共用同一把锁。
+     *
+     * HDR 原片、RAW、HEIF 的 pending 行也必须在这把锁内创建，否则启动恢复
+     * 可能把刚插入、还在写入的 pending 行当成崩溃残留删除。
+     */
+    constructor(context: Context, photoLock: Mutex) :
+        this(context, ContentResolverPhotoRowStore(context.contentResolver), photoLock)
 
     private val resolver get() = context.contentResolver
 
@@ -115,32 +128,34 @@ class MediaStoreGallery internal constructor(
         jpeg: ByteArray,
         capturedAtMillis: Long,
         role: LensRole,
-    ): Uri = withContext(Dispatchers.IO) {
-        val name = hdrDisplayName(capturedAtMillis, role)
-        val existing = queryImage(name)
-        if (existing != null) {
-            if (!existing.second) return@withContext existing.first
-            resolver.delete(existing.first, null, null)
-        }
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, name)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, RELATIVE_PATH)
-            put(MediaStore.Images.Media.DATE_TAKEN, capturedAtMillis)
-            put(MediaStore.Images.Media.IS_PENDING, 1)
-        }
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            ?: throw IllegalStateException("无法在相册中创建 HDR 原片条目")
-        try {
-            resolver.openOutputStream(uri)?.use { stream -> stream.write(jpeg) }
-                ?: throw IllegalStateException("无法写入 HDR 原片条目")
-            val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-            val updated = resolver.update(uri, publish, null, null)
-            check(updated > 0) { "无法发布 HDR 原片条目: $uri" }
-            uri
-        } catch (error: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }.onFailure { error.addSuppressed(it) }
-            throw error
+    ): Uri = photoLock.withLock {
+        withContext(Dispatchers.IO) {
+            val name = hdrDisplayName(capturedAtMillis, role)
+            val existing = queryImage(name)
+            if (existing != null) {
+                if (!existing.second) return@withContext existing.first
+                resolver.delete(existing.first, null, null)
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, RELATIVE_PATH)
+                put(MediaStore.Images.Media.DATE_TAKEN, capturedAtMillis)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("无法在相册中创建 HDR 原片条目")
+            try {
+                resolver.openOutputStream(uri)?.use { stream -> stream.write(jpeg) }
+                    ?: throw IllegalStateException("无法写入 HDR 原片条目")
+                val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                val updated = resolver.update(uri, publish, null, null)
+                check(updated > 0) { "无法发布 HDR 原片条目: $uri" }
+                uri
+            } catch (error: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }.onFailure { error.addSuppressed(it) }
+                throw error
+            }
         }
     }
 
@@ -321,31 +336,33 @@ class MediaStoreGallery internal constructor(
         captureId: String,
         role: LensRole,
         timestampNanos: Long,
-    ): Uri = withContext(Dispatchers.IO) {
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, rawDisplayName(role, timestampNanos))
-            put(MediaStore.MediaColumns.MIME_TYPE, MIME_DNG)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, RAW_RELATIVE_PATH)
-            put(MediaStore.Images.ImageColumns.DESCRIPTION, "$CAPTURE_ID_PREFIX$captureId")
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        // DNG 是图片：用 Images 集合写 DCIM。API 36 的 Files 集合只允许
-        // Download/Documents，直接插入 DCIM 会被 MediaProvider 拒绝。
-        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        val uri = resolver.insert(collection, values)
-            ?: throw IllegalStateException("无法创建 RAW 条目")
-        try {
-            resolver.openOutputStream(uri)?.use { stream -> stream.write(dng) }
-                ?: throw IllegalStateException("无法写入 RAW 条目")
-            // ExifInterface 只允许写 JPEG/PNG/WebP，不能给 DNG 调 saveAttributes。
-            // captureId 已由 DngCreator 写进 ImageDescription；DESCRIPTION 列作为可查询索引。
-            val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-            val updated = resolver.update(uri, publish, null, null)
-            check(updated > 0) { "无法发布 RAW 条目: $uri" }
-            uri
-        } catch (error: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }.onFailure { error.addSuppressed(it) }
-            throw error
+    ): Uri = photoLock.withLock {
+        withContext(Dispatchers.IO) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, rawDisplayName(role, timestampNanos))
+                put(MediaStore.MediaColumns.MIME_TYPE, MIME_DNG)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, RAW_RELATIVE_PATH)
+                put(MediaStore.Images.ImageColumns.DESCRIPTION, "$CAPTURE_ID_PREFIX$captureId")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            // DNG 是图片：用 Images 集合写 DCIM。API 36 的 Files 集合只允许
+            // Download/Documents，直接插入 DCIM 会被 MediaProvider 拒绝。
+            val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val uri = resolver.insert(collection, values)
+                ?: throw IllegalStateException("无法创建 RAW 条目")
+            try {
+                resolver.openOutputStream(uri)?.use { stream -> stream.write(dng) }
+                    ?: throw IllegalStateException("无法写入 RAW 条目")
+                // ExifInterface 只允许写 JPEG/PNG/WebP，不能给 DNG 调 saveAttributes。
+                // captureId 已由 DngCreator 写进 ImageDescription；DESCRIPTION 列作为可查询索引。
+                val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                val updated = resolver.update(uri, publish, null, null)
+                check(updated > 0) { "无法发布 RAW 条目: $uri" }
+                uri
+            } catch (error: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }.onFailure { error.addSuppressed(it) }
+                throw error
+            }
         }
     }
 

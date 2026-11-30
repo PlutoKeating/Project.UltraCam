@@ -241,6 +241,16 @@ class PhotoFileStoreTest {
     }
 
     @Test
+    fun `primary only legacy directory counts as an original set`() {
+        val store = PhotoFileStore(temp.root)
+        val directory = File(temp.root, "legacy_primary").apply { mkdirs() }
+        File(directory, RoleOriginalStore.PRIMARY_FILE).writeBytes(back)
+
+        assertTrue("单摄 legacy 只有 primary.jpg，也必须视为可保留原图", store.hasOriginals(directory))
+        assertFalse("纯 sidecar 目录仍然不是原图集合", store.hasOriginals(File(temp.root, "metadata").apply { mkdirs() }))
+    }
+
+    @Test
     fun `quarantine moves a corrupt capture set under corrupt preserving bytes`() {
         val store = PhotoFileStore(temp.root)
         val committed = File(temp.root, "uc_broken").apply { mkdirs() }

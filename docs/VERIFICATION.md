@@ -220,25 +220,25 @@ Task 6 的根门控、离线检查与提交证据在 `.superpowers/sdd/2026-11-3
 
 | 层 | 结果 |
 |---|---|
-| Gradle 单元测试（12 模块中 6 个含 JVM 测试） | **202 项全通过**，0 failure / 0 error / 0 skipped |
-| `core:storage` 仪器测试（API 34 模拟器） | **47 项，46 通过 / 0 failure / 1 skipped**（`RawPublishTest` 的既有模拟器 RAW 跳过） |
-| `CaptureRecoveryTest` | **17/17**，API 34 模拟器与 API 36 物理机各一次 |
+| Gradle 单元测试（12 模块中 6 个含 JVM 测试） | **204 项全通过**，0 failure / 0 error / 0 skipped |
+| `core:storage` 仪器测试（API 34 模拟器） | **50 项，49 通过 / 0 failure / 1 skipped**（`RawPublishTest` 的既有模拟器 RAW 跳过）；API 36 物理机 50/50 |
+| `CaptureRecoveryTest` | **20/20**，API 34 模拟器与 API 36 物理机各一次 |
 | `PhotoPublicationTest` | **13/13**，API 34 模拟器与 API 36 物理机各一次 |
 | Lint | **0 error**；11 warnings、1 hint |
 | Debug APK | `./gradlew assembleDebug` 通过 |
 | 离线类型检查 | `python3 tools/typecheck.py` exit 0，编译 **88** 个 Kotlin 文件；仍是既有的 10 个传递依赖包缺失 |
-| 纯 JVM 测试 | `bash tools/jvm_tests.sh` → **OK (186 tests)** |
+| 纯 JVM 测试 | `bash tools/jvm_tests.sh` → **OK (187 tests)** |
 | app 仪器测试编译 | `:app:compileDebugAndroidTestKotlin` 通过（录像 UI 测试未在本任务重跑） |
 
 ### 10.2 照片事务、共享原图与恢复覆盖
 
-`PhotoFileStoreTest`（17 项 JVM）覆盖：staging 只写 `.staging`、sidecar/角色文件、提交原子 rename、重复提交幂等、拒绝覆盖已提交目录、失败只回滚暂存、提交后清理空暂存根、共享 capture 只写 sidecar、扫描/删除/隔离目录。
+`PhotoFileStoreTest`（18 项 JVM）覆盖：staging 只写 `.staging`、sidecar/角色文件、提交原子 rename、重复提交幂等、拒绝覆盖已提交目录、失败只回滚暂存、提交后清理空暂存根、共享 capture 只写 sidecar、扫描/删除/隔离目录。
 
 `CaptureReferenceLedgerTest`（11 项 JVM）覆盖：记录/重载、upsert、共享引用计数、删除最后一条归零、`linkMedia` 保留原图集合、无原图引用、原子替换无临时文件、损坏账本抛 `CaptureLedgerException` 且保留原文件、未来版本拒绝、批量写入后重载一致。
 
 `PhotoPublicationTest`（13 项仪器）覆盖：insert / write / EXIF / publisher / 取消失败都回滚暂存并删除 pending 行；`IS_PENDING=0` 影响 0 行按失败；成功提交角色原图与 sidecar；无原图路径走注入的 `PhotoPublisher`；**commit 失败只删除新发布行并保留旧照片原图**；真实 MediaStore 的 captureId 关联与真实 EXIF 失败清理；错误文案为本地可操作提示。
 
-`CaptureRecoveryTest`（17 项仪器）覆盖：
+`CaptureRecoveryTest`（20 项仪器）覆盖：
 
 | 用例 | 断言 |
 |---|---|
@@ -259,13 +259,16 @@ Task 6 的根门控、离线检查与提交证据在 `.superpowers/sdd/2026-11-3
 | `corruptSidecarIsReportedAndOriginalsSurviveRepeatedRecovery` | 损坏 sidecar 保留原图并报告；重复恢复 `hasMutations=false` |
 | `recoveryRecordsPerEntryFailureAndContinues` | 单条隔离失败记录 `RECOVERY_FAILED`，其他恢复动作继续 |
 | `saveAsNewMissingOriginalSetDropsPreRegisteredReference` | 发布前的空引用在检查失败时被清掉 |
+| `v1 primary only back original is migrated and never quarantined` | v1 单摄 `primary.jpg`（label=back）迁移为可再编辑 `back.jpg`，不移动 `.corrupt` |
+| `indeterminate primary only legacy stays read only without quarantine` | 前置/无法判定的 v1 单摄保持只读与原文件，不隔离、不猜角色 |
+| `newCaptureId never parses the ledger on the shutter path` | 账本损坏时快门 id 生成仍可用且不读取/改写账本 |
 
 ### 10.3 TDD 记录（RED → GREEN）
 
 1. `CaptureReferenceLedgerTest` 先写并运行 `:core:storage:testDebugUnitTest`，编译器报 `Unresolved reference 'CaptureReferenceLedger'`（RED）；实现账本后同命令 11/11 通过。
 2. `PhotoFileStoreTest` 增加暂存根清理、共享 sidecar、目录扫描/删除/隔离用例；运行后报 `Unresolved reference 'stageMetadata' / 'CORRUPT_DIR' / 'committedDirectories'` 等（RED）；实现后 17/17 通过。
 3. `PhotoPublicationTest` 新增 commit 失败用例首次运行真实失败：第二次同 captureId 事务失败后，旧 `back.jpg` 被删除（`FileNotFoundException`）。修复为「commit 失败只删本次发布行、不删已存在原图」后 13/13 通过。
-4. `CaptureRecoveryTest` 在 API 34 模拟器与 API 36 物理机均 17/17 通过。
+4. `CaptureRecoveryTest` 在 API 34 模拟器与 API 36 物理机均 20/20 通过。
 
 ### 10.4 仍未由本批次证明的部分
 
@@ -300,3 +303,43 @@ lint                                 0 error；11 warnings、1 hint
 python3 tools/typecheck.py           exit 0，88 个 Kotlin 文件
 bash tools/jvm_tests.sh              OK (186 tests)
 ```
+
+### 10.6 Final-review fix（v1 单摄原图与快门路径 IO）
+
+最终审查发现两处数据/性能问题：
+
+1. **v1 单摄原图被误判损坏**：旧代码只写 `primary.jpg`；迁移要求 `primary.jpg` 与 `secondary.jpg` 同时存在，`hasOriginals` 也只认真实双文件，导致恢复把单摄 legacy 目录移入 `.corrupt` 并丢掉引用。
+2. **`newCaptureId()` 在快门路径读盘**：每次拍摄都通过 `referenced()` 读取并解析整份 `references.json`，且调用点都在 ViewModel 的拍摄路径。
+
+修复：
+
+- `RoleOriginalStore.migrateLegacy` 接受单摄 `primary.jpg`：`lensLabel=="back"` 时迁移成 `back.jpg`（front=null）；前置/无法判定时返回 null 但保留原文件只读，绝不猜测角色或隔离。v1 sidecar 仍按原默认值解码。
+- `PhotoFileStore.hasOriginals` 把非空的 `primary.jpg` / `secondary.jpg` 视为可保留原图集合；只有真正缺字节或纯 sidecar 目录才会进入隔离/清理流程。
+- `CaptureStorage.newCaptureId` 移除引用账本读取，改用进程内计数器、已发放 ID 集合与已提交目录存在性判重；同毫秒冲突继续追加序号。
+- 恢复契约和 KDoc 同步：单摄 legacy 可再编辑（back）或至少只读保留，不再 `.corrupt`。
+
+验证：
+
+```text
+RoleOriginalStoreTest            12/12（新增 primary-only 迁移/只读用例）
+PhotoFileStoreTest               18/18（新增 primary-only 视为原图集合）
+CaptureRecoveryTest              20/20（API 34 模拟器与 API 36 物理机）
+  - v1 primary-only back：loadOriginals 返回 back，目录不移动 `.corrupt`
+  - 前置/无法判定 primary-only：保持只读，不隔离
+  - 账本损坏时 newCaptureId 仍返回唯一 ID，且账本文件字节不变
+根 JVM 测试                       204 项全通过
+core:storage connected            50 项（49 通过 / 1 既有 RAW skip），API 36 物理机 50/50
+lint                              0 error；11 warnings、1 hint
+typecheck                         exit 0，88 个 Kotlin 文件
+jvm_tests                         OK (187 tests)
+```
+
+同轮其它最终审查项：
+
+- `captureRawSequentially` 的 `onCaptured` 保存失败现在包成 `RawCaptureBatchFailure(saved, target, cause)`，`captured` 只包含已成功落库的帧；新增「第二路保存失败报告第一路」JVM 测试。
+- `retryAfterError` 在 capabilities 为空或带 `probeError` 时重新探测，再重开预览。
+- `HdrOutputPlan` 删除未被消费的 `produceSdr` / `sdrMirrorFront` / `sdrStyle` / `sdrWatermark`，只保留 `keepHdrOriginal` 与提示；SDR 渲染参数继续由调用方直接持有。
+- `CapturePersistenceService` 的 `references` 与 `photoLock` 改为必填，不再有重复默认账本；AppGraph、摄影/相册测试都显式注入同一实例。
+- HDR/RAW/HEIF 的 pending 行创建接入共享 `photoMutex`，与启动恢复串行。
+- `RoleOriginalsTest` 用逐字节内容断言替代数组身份比较。
+- 文档明确：HDR 原片不挂 captureId，删除 SDR 成片不会联动删除 HDR 原片，HDR 与 RAW DNG 一样由用户管理；`VERIFIED` 只证明 per-camera session 查询/单摄绑定，不证明前后摄同时出流。

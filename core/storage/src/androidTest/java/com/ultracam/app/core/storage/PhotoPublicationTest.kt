@@ -16,6 +16,7 @@ import com.ultracam.app.core.model.StyleParams
 import com.ultracam.app.core.model.VideoPlaybackInfo
 import com.ultracam.app.core.model.VideoPlaybackInspector
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -94,6 +95,10 @@ class PhotoPublicationTest {
             fileStore = CaptureFileStore(File(context.filesDir, "photo_test_recordings"), NoInspector),
             gallery = gallery,
             photoStore = PhotoFileStore(capturesRoot),
+            references = CaptureReferenceLedger(
+                File(capturesRoot, CaptureReferenceLedger.FILE_NAME),
+            ),
+            photoLock = Mutex(),
             publisher = publisher ?: gallery,
         )
     }
@@ -251,6 +256,10 @@ class PhotoPublicationTest {
             fileStore = CaptureFileStore(File(context.filesDir, "photo_test_recordings"), NoInspector),
             gallery = gallery,
             photoStore = PhotoFileStore(capturesRoot),
+            references = CaptureReferenceLedger(
+                File(capturesRoot, CaptureReferenceLedger.FILE_NAME),
+            ),
+            photoLock = Mutex(),
             publisher = publisher,
         )
 

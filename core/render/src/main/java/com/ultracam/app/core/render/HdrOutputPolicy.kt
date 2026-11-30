@@ -3,7 +3,6 @@ package com.ultracam.app.core.render
 import com.ultracam.app.core.model.CapabilityLevel
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.LensRole
-import com.ultracam.app.core.model.StyleParams
 
 /** 策略层给界面的说明码；本地化文案由界面层决定。 */
 enum class HdrOutputNote {
@@ -53,19 +52,12 @@ data class HdrSessionPlan(
 /**
  * Ultra HDR 双产物计划。
  *
- * 不变式：HDR 原片永远原样保留；镜像、风格与水印只作用于独立的 SDR 处理版。
+ * 不变式：HDR 原片永远原样保留；镜像、风格与水印只作用于独立的 SDR 处理版，
+ * 因此这里只裁决「是否保留原片」与提示，不再重复携带 SDR 的渲染参数。
  */
 data class HdrOutputPlan(
     /** 带增益图的原片是否作为独立媒体记录保留；没有增益图时不重复产出。 */
     val keepHdrOriginal: Boolean,
-    /** Ultra HDR 路径必须产出 SDR 处理版。 */
-    val produceSdr: Boolean,
-    /** SDR 处理版沿用的前置镜像设置。 */
-    val sdrMirrorFront: Boolean,
-    /** SDR 处理版使用的风格参数（已清洗）。 */
-    val sdrStyle: StyleParams,
-    /** SDR 处理版烘焙的水印；空白时为 null。 */
-    val sdrWatermark: String?,
     val note: HdrOutputNote,
 )
 
@@ -77,26 +69,14 @@ data class HdrOutputPlan(
  */
 object HdrOutputPolicy {
 
-    fun plan(
-        inspection: HdrInspection,
-        style: StyleParams,
-        mirrorFront: Boolean,
-        watermarkText: String?,
-    ): HdrOutputPlan {
-        val safeStyle = style.sanitized()
-        return HdrOutputPlan(
-            keepHdrOriginal = inspection.hasGainMap,
-            produceSdr = true,
-            sdrMirrorFront = mirrorFront,
-            sdrStyle = safeStyle,
-            sdrWatermark = watermarkText?.trim()?.takeIf { it.isNotEmpty() },
-            note = if (inspection.hasGainMap) {
-                HdrOutputNote.GAIN_MAP_PRESERVED
-            } else {
-                HdrOutputNote.NO_GAIN_MAP
-            },
-        )
-    }
+    fun plan(inspection: HdrInspection): HdrOutputPlan = HdrOutputPlan(
+        keepHdrOriginal = inspection.hasGainMap,
+        note = if (inspection.hasGainMap) {
+            HdrOutputNote.GAIN_MAP_PRESERVED
+        } else {
+            HdrOutputNote.NO_GAIN_MAP
+        },
+    )
 
     /**
      * 会话级 HDR 准入：

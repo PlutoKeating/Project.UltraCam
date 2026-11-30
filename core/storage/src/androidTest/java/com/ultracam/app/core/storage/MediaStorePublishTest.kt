@@ -12,6 +12,7 @@ import com.ultracam.app.core.model.RecoveryState
 import com.ultracam.app.core.model.VideoPlaybackInfo
 import com.ultracam.app.core.model.VideoPlaybackInspector
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -262,10 +263,15 @@ class MediaStorePublishTest {
         assertTrue(partial.file.renameTo(ready))
 
         val restartedStore = CaptureFileStore(root, inspector)
+        val photoStore = PhotoFileStore(File(context.cacheDir, "photo_store_$id"))
         val service = CapturePersistenceService(
             restartedStore,
             gallery,
-            PhotoFileStore(File(context.cacheDir, "photo_store_$id")),
+            photoStore,
+            references = CaptureReferenceLedger(
+                File(photoStore.root, CaptureReferenceLedger.FILE_NAME),
+            ),
+            photoLock = Mutex(),
         )
         val recoveries = runBlocking { service.recover() }
 

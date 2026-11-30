@@ -100,11 +100,10 @@ class CapturePersistenceService(
     private val fileStore: CaptureFileStore,
     private val gallery: MediaStoreGallery,
     private val photoStore: PhotoFileStore,
-    private val references: CaptureReferenceLedger =
-        CaptureReferenceLedger(File(photoStore.root, CaptureReferenceLedger.FILE_NAME)),
-    private val publisher: PhotoPublisher = gallery,
+    private val references: CaptureReferenceLedger,
     /** 与 [CaptureStorage.photoMutex] 共用，保证发布/删除/恢复不会交叉。 */
-    private val photoLock: Mutex = Mutex(),
+    private val photoLock: Mutex,
+    private val publisher: PhotoPublisher = gallery,
 ) : RecordingPersistence, PhotoPersistence {
 
     override suspend fun newPartial(capturedAtMillis: Long, hasAudio: Boolean): PartialRecording =

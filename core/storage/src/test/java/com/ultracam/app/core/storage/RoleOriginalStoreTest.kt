@@ -142,6 +142,43 @@ class RoleOriginalStoreTest {
     }
 
     @Test
+    fun `primary only back legacy migrates to a back original without a front`() {
+        val directory = legacyDir("legacyBackOnly")
+        File(directory, RoleOriginalStore.PRIMARY_FILE).writeBytes(red)
+        File(directory, RoleOriginalStore.SIDECAR_FILE).writeText(legacySidecar("back"))
+
+        val loaded = RoleOriginalStore(temp.root).load("legacyBackOnly")!!
+
+        assertArrayEquals(red, loaded.backJpeg)
+        assertNull(loaded.frontJpeg)
+        assertArrayEquals(red, File(directory, RoleOriginalStore.BACK_FILE).readBytes())
+        assertFalse(File(directory, RoleOriginalStore.FRONT_FILE).exists())
+    }
+
+    @Test
+    fun `primary only front legacy stays read only and untouched`() {
+        val directory = legacyDir("legacyFrontOnly")
+        File(directory, RoleOriginalStore.PRIMARY_FILE).writeBytes(blue)
+        File(directory, RoleOriginalStore.SIDECAR_FILE).writeText(legacySidecar("front"))
+
+        assertNull(RoleOriginalStore(temp.root).load("legacyFrontOnly"))
+        assertArrayEquals(blue, File(directory, RoleOriginalStore.PRIMARY_FILE).readBytes())
+        assertFalse(File(directory, RoleOriginalStore.BACK_FILE).exists())
+        assertFalse(File(directory, RoleOriginalStore.FRONT_FILE).exists())
+    }
+
+    @Test
+    fun `primary only legacy without a usable sidecar stays read only and untouched`() {
+        val directory = legacyDir("legacyNoSidecar")
+        File(directory, RoleOriginalStore.PRIMARY_FILE).writeBytes(red)
+        File(directory, RoleOriginalStore.SIDECAR_FILE).writeText("{ not json")
+
+        assertNull(RoleOriginalStore(temp.root).load("legacyNoSidecar"))
+        assertArrayEquals(red, File(directory, RoleOriginalStore.PRIMARY_FILE).readBytes())
+        assertFalse(File(directory, RoleOriginalStore.BACK_FILE).exists())
+    }
+
+    @Test
     fun `delete removes the capture directory`() {
         val store = RoleOriginalStore(temp.root)
         val directory = store.save("toDelete", RoleOriginals(red, null))

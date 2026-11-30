@@ -578,10 +578,28 @@ class CaptureViewModel(
         mutableState.value = mutableState.value.copy(error = null)
     }
 
-    /** 错误的明确恢复动作：清掉提示并用页面 owner 重新打开预览会话。 */
+    /** 错误的明确恢复动作：必要时重新探测能力，再清掉提示并用页面 owner 重新打开预览会话。 */
     fun retryAfterError() {
         mutableState.value = mutableState.value.copy(error = null, degradeNote = null)
-        if (!mutableState.value.recordingActive) openSession()
+        if (mutableState.value.recordingActive) return
+        val current = mutableState.value.capabilities
+        if (current != null && current.probeError == null) {
+            openSession()
+            return
+        }
+        // 启动探测失败时 capabilities 为空或带 probeError；只重开 preview 会再次卡住。
+        viewModelScope.launch {
+            try {
+                applyCapabilities(probe.probe())
+                if (host != null && owner != null) openSession()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                mutableState.value = mutableState.value.copy(
+                    error = error.message ?: "无法读取设备能力，请稍后重试",
+                )
+            }
+        }
     }
 
     fun clearDegradeNote() {
@@ -717,12 +735,7 @@ class CaptureViewModel(
             primaryIsBack = shot.role == LensRole.BACK,
             capturedAtMillis = capturedAtMillis,
         )
-        val plan = HdrOutputPolicy.plan(
-            inspection = rendered.inspection,
-            style = mutableState.value.style,
-            mirrorFront = mirror,
-            watermarkText = watermark,
-        )
+        val plan = HdrOutputPolicy.plan(inspection = rendered.inspection)
         val hdrNote = when (plan.note) {
             HdrOutputNote.GAIN_MAP_PRESERVED -> "HDR 原片已保留"
             HdrOutputNote.NO_GAIN_MAP -> "未检测到增益图，按普通 JPEG 保存"

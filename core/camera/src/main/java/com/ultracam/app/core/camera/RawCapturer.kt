@@ -60,16 +60,25 @@ internal suspend fun captureRawSequentially(
     onCaptured: (suspend (RawCaptureResult) -> Unit)? = null,
 ): List<RawCaptureResult> {
     val results = ArrayList<RawCaptureResult>(targets.size)
+    val saved = ArrayList<RawCaptureResult>(targets.size)
     for (target in targets) {
         val result = try {
             capture(target)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            throw RawCaptureBatchFailure(results.toList(), target, error)
+            throw RawCaptureBatchFailure(saved.toList(), target, error)
+        }
+        try {
+            onCaptured?.invoke(result)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            // 第二路落库失败时，第一路已经保存；批次失败必须携带已保存的结果。
+            throw RawCaptureBatchFailure(saved.toList(), target, error)
         }
         results += result
-        onCaptured?.invoke(result)
+        saved += result
     }
     return results
 }

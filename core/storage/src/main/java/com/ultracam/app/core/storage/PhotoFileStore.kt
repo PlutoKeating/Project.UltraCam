@@ -97,13 +97,19 @@ class PhotoFileStore(internal val root: File) {
     fun committedDirectory(captureId: String): File =
         File(root, RoleOriginalStore.safeName(captureId))
 
-    /** 是否含有可再编辑的后置原图；只有 sidecar 的共享 capture 返回 false。 */
+    /**
+     * 是否含有可再编辑的原图，或可迁移的 v1 单摄原图；
+     * 只有 sidecar 的共享 capture 返回 false。
+     */
     fun hasOriginals(directory: File): Boolean {
         val back = File(directory, RoleOriginalStore.BACK_FILE)
         if (back.isFile && back.length() > 0L) return true
-        // 升级前的 primary/secondary 仍可迁移，不能被当成损坏原图隔离。
-        return File(directory, RoleOriginalStore.PRIMARY_FILE).isFile &&
-            File(directory, RoleOriginalStore.SECONDARY_FILE).isFile
+        // 升级前的 primary/secondary 仍可迁移；单摄只有 primary.jpg 也必须视为有效。
+        // 前置/无法判定时只是只读，绝不因为缺少 back.jpg 就被隔离。
+        return LEGACY_ORIGINAL_FILES.any { name ->
+            val file = File(directory, name)
+            file.isFile && file.length() > 0L
+        }
     }
 
     /** 目录里是否有任意原始图像文件（后置或前置）；用来区分损坏原图与纯 sidecar 目录。 */
@@ -198,6 +204,11 @@ class PhotoFileStore(internal val root: File) {
         private val ORIGINAL_FILES = listOf(
             RoleOriginalStore.BACK_FILE,
             RoleOriginalStore.FRONT_FILE,
+            RoleOriginalStore.PRIMARY_FILE,
+            RoleOriginalStore.SECONDARY_FILE,
+        )
+
+        private val LEGACY_ORIGINAL_FILES = listOf(
             RoleOriginalStore.PRIMARY_FILE,
             RoleOriginalStore.SECONDARY_FILE,
         )

@@ -83,7 +83,7 @@ feature/capabilities/      设备能力报告
 
 ## 3.1 照片私有产物、共享原图与崩溃恢复
 
-照片不再按「主图/副图」位置存原图，而是按镜头角色写 `captures/<captureId>/back.jpg` 与 `front.jpg`，sidecar 升级到 v2（`mirrorFront`、`watermarkText`）。v1 数据仍可读取：只有 sidecar 能明确判定 `lensLabel` 且 legacy `primary.jpg`/`secondary.jpg` 都在时才迁移，否则保留原文件并让详情页只读。
+照片不再按「主图/副图」位置存原图，而是按镜头角色写 `captures/<captureId>/back.jpg` 与 `front.jpg`，sidecar 升级到 v2（`mirrorFront`、`watermarkText`）。v1 数据仍可读取：sidecar 能明确判定 `lensLabel` 时迁移 legacy `primary.jpg`/`secondary.jpg`；v1 单摄只写 `primary.jpg`，`lensLabel=="back"` 迁移为 `back.jpg`，前置/无法判定时保持只读且绝不被恢复当成损坏原图隔离。详情页对无法判定角色的旧目录只读展示，不猜测像素顺序。
 
 发布是事务而不是顺序写文件：
 
@@ -98,9 +98,9 @@ captures/references.json         （临时文件 + 原子替换）
 ```
 
 - 任一步失败都删除本次 pending/published 行与暂存目录；`commit` 因同名目录已存在而失败时只删新行，**旧照片原图不动**。发布与提交在 `NonCancellable` 中完成，取消仍继续向上传播。
-- 另存为不复制原图：新 captureId 只写自己的 `sidecar.json` 并通过引用账本指向同一 `originalSetId`。源集合若还没有账本记录（升级前数据/账本丢失），先补登源引用再登记副本，避免删除副本时把仍在相册里的源照片原图当孤儿。删除时先减引用，计数归零才删除原图目录；相册列表删除与详情删除走同一条路径，并与发布/恢复共用同一把 `photoMutex`。
+- 另存为不复制原图：新 captureId 只写自己的 `sidecar.json` 并通过引用账本指向同一 `originalSetId`。源集合若还没有账本记录（升级前数据/账本丢失），先补登源引用再登记副本，避免删除副本时把仍在相册里的源照片原图当孤儿。删除时先减引用，计数归零才删除原图目录；相册列表删除与详情删除走同一条路径，并与发布/恢复共用同一把 `photoMutex`。`newCaptureId` 在快门路径只用进程内计数、已发放集合与目录存在性判重，不解析账本 JSON。
 - 启动恢复由 `CapturePersistenceService.recoverCaptures()` 执行，只触碰 `Pictures/UltraCam` / `DCIM/UltraCam` 的直接子项与 `captures/`：
-  1. 删除崩溃残留 pending 行，`delete` 返回 0 行按失败记录；
+  1. 删除崩溃残留 pending 行，`delete` 返回 0 行按失败记录；pending 创建（含 HDR/RAW/HEIF）与恢复共用 `photoMutex`，不会删到正在写入的行；
   2. 已发布 + staged 原图 → 补提交、补账本；
   3. 无媒体行的 staged 事务 → 回滚；
   4. **先**补登已发布但缺账本的照片，**再**释放媒体已删的引用；顺序颠倒会删掉仍被旧副本引用、但自身未登记的源照片原图；
@@ -108,7 +108,7 @@ captures/references.json         （临时文件 + 原子替换）
   6. 损坏原图整体移入 `captures/.corrupt/`，隔离失败时保留现场；损坏 sidecar 保留并报告；
   7. 单条失败记录 `RECOVERY_FAILED` 后继续，`CancellationException` 继续抛出；
   8. 幂等以 `hasMutations == false` 与文件字节不变为准；损坏 sidecar 诊断可能重复出现。损坏的账本改名保留，本轮不删除任何原图目录。
-- HDR 原片先于 SDR 处理版发布，是独立可重试的媒体记录；SDR 事务失败不会删除已发布的 HDR 原片。
+- HDR 原片先于 SDR 处理版发布，是独立可重试的媒体记录；SDR 事务失败不会删除已发布的 HDR 原片。HDR 原片不挂 captureId，删除 SDR 成片不会联动删除同拍 HDR；它们与 RAW DNG 一样由用户在系统相册中自行管理。
 
 ## 4. 双摄拍照管线
 
@@ -189,7 +189,7 @@ data class StyleParams(
 
 降级必须：说明原因、写诊断日志、同会话内记住选择不反复试探。`CaptureSessionReducer` 是有效会话状态的唯一裁决点：绑定失败或看门狗报错都会设置持久 `runtimeDegraded`，之后重新协商、切换照片/视频都只按当前能力退到 `SEQUENTIAL` 或 `SINGLE_BACK`，不再尝试 `CONCURRENT`；fallback 再失败直接显示错误。看门狗观察本会话绑定的全部物理 `CameraInfo.cameraState`，由 `WatchdogPolicy` 判定是否有已关闭且带原因的相机；录制中降级只走停止/Finalize，不中途重绑。
 
-**格式能力矩阵**：能力分为 `VERIFIED` / `DECLARED` / `UNVERIFIED` / `UNSUPPORTED`，由 `CameraCapabilities.formats` 与 `ultraHdrRoles` 携带。`VERIFIED` 只能来自 API 35+ 的精确 session 查询或真实绑定成功；API 33/34 或查询不可用时并发 RAW / JPEG_R 标为 `UNVERIFIED` 并禁用，绝不按 HAL 声明伪造并发高阶格式。
+**格式能力矩阵**：能力分为 `VERIFIED` / `DECLARED` / `UNVERIFIED` / `UNSUPPORTED`，由 `CameraCapabilities.formats` 与 `ultraHdrRoles` 携带。`VERIFIED` 只能来自 API 35+ 的精确 per-camera session 查询或单摄真实绑定成功；它证明的是「该相机单独以该格式建流」，**不证明前后摄能同时以该格式出流**，并发 RAW/JPEG_R 仍需独立的并发证据。API 33/34 或查询不可用时并发 RAW / JPEG_R 标为 `UNVERIFIED` 并禁用，绝不按 HAL 声明伪造并发高阶格式。
 
 | 输出 | 单摄 | 并发双摄 | 顺序双摄 | 处理与产物 |
 |---|---|---|---|---|

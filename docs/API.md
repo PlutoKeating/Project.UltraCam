@@ -108,7 +108,7 @@ data class FormatCapability(val level: CapabilityLevel, val reason: String?)  //
 
 | 等级 | 含义 | 界面/门控 |
 |---|---|---|
-| `VERIFIED` | API 35+ 精确 session 查询或真实绑定成功 | 允许对应格式 |
+| `VERIFIED` | API 35+ 精确 per-camera session 查询，或单摄真实绑定成功；**不证明两台相机能同时以该格式出流** | 允许对应格式；并发高阶格式仍需独立的并发证据 |
 | `DECLARED` | HAL 声明但尚未在本机验证 | 允许普通路径；并发高阶格式仍需精确查询 |
 | `UNVERIFIED` | 已声明但平台无法验证（API 33/34 的并发高阶格式） | 禁用并发 RAW/JPEG_R，不伪造能力 |
 | `UNSUPPORTED` | 声明缺失或编码器不存在 | 禁用入口并给出原因码 |
@@ -117,6 +117,7 @@ data class FormatCapability(val level: CapabilityLevel, val reason: String?)  //
 - 并发 JPEG_R 需要 API 35+ 且 `INFO_SESSION_CONFIGURATION_QUERY_VERSION` 可用的精确 session 查询；否则 `HdrGateReason.CONCURRENT_NOT_WIRED` 关闭并发 HDR。
 - HEIF 同时要求系统存在 HEVC 编码器且 `ImageDecoder` 支持 `image/heic`；任一缺失即 `UNSUPPORTED`，设置页与能力报告共用同一结论。
 - 模拟器或单台设备的探测结果不能升级为其他机型的 `VERIFIED`。
+- 精确 session 查询证明的是「该相机单独以该格式建流」；它不等价于前后摄同时以该格式出流。并发 RAW/JPEG_R 仍需专门的并发验证，未验证即禁用。
 
 ```kotlin
 data class RawCameraTarget(val cameraId: String, val role: LensRole)
@@ -259,7 +260,7 @@ object RawCapturePlanner { fun plan(capabilities, dualCaptureEnabled): RawCaptur
 enum class RawCaptureMode { SINGLE_BACK, SEQUENTIAL_DUAL }
 ```
 
-**RAW 语义**：绑定使用 `Camera2Interop.getCameraSelectorFromCameraId(target.cameraId)`；回调按 `SENSOR_TIMESTAMP` 入 `CaptureResultIndex`，ImageProxy 成功后用自身时间戳精确等待，超时抛 `CaptureResultTimeoutException` 并由 `RawCapturer` 转成不生成 DNG 的 `CaptureFailure`。重复结果返回 `DUPLICATE`，超时后迟到的结果返回 `LATE`。`captureDngs` 按目标顺序执行；任一路失败抛 `RawCaptureBatchFailure(captured, failedTarget)`，已成功的结果保留，`onCaptured` 在每一路成功后立即落库。双路 RAW 只以 `SEQUENTIAL_DUAL` 提供，并发 RAW 未开放，不存在绕过能力矩阵的分支。
+**RAW 语义**：绑定使用 `Camera2Interop.getCameraSelectorFromCameraId(target.cameraId)`；回调按 `SENSOR_TIMESTAMP` 入 `CaptureResultIndex`，ImageProxy 成功后用自身时间戳精确等待，超时抛 `CaptureResultTimeoutException` 并由 `RawCapturer` 转成不生成 DNG 的 `CaptureFailure`。重复结果返回 `DUPLICATE`，超时后迟到的结果返回 `LATE`。`captureDngs` 按目标顺序执行；采集失败或 `onCaptured` 落库失败都抛 `RawCaptureBatchFailure(captured, failedTarget)`，`captured` 只包含已经拍摄并成功落库的结果（第二路保存失败时第一路仍在其中）。双路 RAW 只以 `SEQUENTIAL_DUAL` 提供，并发 RAW 未开放，不存在绕过能力矩阵的分支。
 
 ```kotlin
 data class ManualRanges(isoMin, isoMax, shutterMinNanos, shutterMaxNanos, focusMaxDiopters, supported)
@@ -421,11 +422,9 @@ enum class HdrGateReason {
 sealed interface HdrGate { data object NotRequested; data object Allowed; data class Blocked(reason) }
 data class HdrSessionPlan(gate: HdrGate, primaryRole: LensRole,
                           secondaryRole: LensRole?, secondaryHdr: Boolean)
-data class HdrOutputPlan(keepHdrOriginal: Boolean, produceSdr: Boolean, sdrMirrorFront: Boolean,
-                         sdrStyle: StyleParams, sdrWatermark: String?, note: HdrOutputNote)
+data class HdrOutputPlan(keepHdrOriginal: Boolean, note: HdrOutputNote)
 object HdrOutputPolicy {
-    fun plan(inspection: HdrInspection, style: StyleParams,
-             mirrorFront: Boolean, watermarkText: String?): HdrOutputPlan
+    fun plan(inspection: HdrInspection): HdrOutputPlan
     fun session(mode: CaptureMode, hdrRequested: Boolean, capability: CapabilityLevel,
                 primaryIsBack: Boolean, declaredRoles: Set<LensRole>): HdrSessionPlan
 }
@@ -498,7 +497,7 @@ class PhotoFileStore(root: File) {
 }
 
 class CaptureStorage(context) {
-    fun newCaptureId(): String                                         // 同毫秒冲突追加序号
+    fun newCaptureId(): String                                         // 同毫秒冲突追加序号；快门路径不读账本
     fun originalSetOf(captureId): String?                              // 账本解析；无记录回退同名目录
     fun loadOriginals(captureId): RoleOriginals?                       // 跟随 originalSetId
     fun loadSidecar(captureId): CaptureSidecar?                        // 先自己，再原图集合
@@ -540,7 +539,7 @@ class MediaStoreGallery(context) : PhotoPublisher {
 
 class CaptureFileStore(root: File, inspector: VideoPlaybackInspector) { /* 见录像事务 */ }
 class VideoRecoveryInspector(context) : VideoPlaybackInspector    // MediaMetadataRetriever，可播放才给尺寸
-class CapturePersistenceService(fileStore, gallery, photoStore, references, publisher = gallery)
+class CapturePersistenceService(fileStore, gallery, photoStore, references, photoLock, publisher = gallery)
         : RecordingPersistence, PhotoPersistence {
     fun recover(): List<RecordingRecovery>
     suspend fun recoverCaptures(): CaptureRecoveryReport
@@ -572,7 +571,7 @@ class HeifExporter(context) { suspend fun export(bitmap: Bitmap): Uri }
 
 **照片发布事务**：`savePhoto` 的顺序固定为 `stage → publish（pending=0 正好 1 行）→ commit 原图/sidecar → 写引用账本`。需要原图时先写 `captures/.staging/<captureId>`，发布成功后原子 rename；任何一步失败都删除 pending/published 行与暂存目录。若 `commit` 因同名目录已存在而失败，只删除本次发布的行，**旧照片的原图必须原样保留**。发布与提交在 `NonCancellable` 中完成，取消仍在外层下一个挂起点继续传播。账本写入失败时，普通拍摄仍保留照片（同名原图目录可在下次启动补账本），另存为则回滚整笔事务。
 
-**共享原图**：`saveAsNew` 不复制原图，只写新 captureId 的 `sidecar.json` 与引用账本；`loadOriginals(captureId)` 跟随 `originalSetId`，`loadSidecar` 先读自己的目录再回退原图集合。`saveAsNewReference` 发现源集合没有账本记录时（升级前数据或账本丢失），会先补登 `originalSetId → originalSetId`，因此删除新副本不会把仍在相册里的源照片原图当成零引用孤儿。`deleteReference` 与发布/恢复共用 `photoMutex`，删除照片时先解析 captureId；同一 `originalSetId` 的剩余引用为 0 才删除原图目录。`newCaptureId` 对同毫秒冲突追加序号，避免覆盖已有原图。
+**共享原图**：`saveAsNew` 不复制原图，只写新 captureId 的 `sidecar.json` 与引用账本；`loadOriginals(captureId)` 跟随 `originalSetId`，`loadSidecar` 先读自己的目录再回退原图集合。`saveAsNewReference` 发现源集合没有账本记录时（升级前数据或账本丢失），会先补登 `originalSetId → originalSetId`，因此删除新副本不会把仍在相册里的源照片原图当成零引用孤儿。`deleteReference` 与发布/恢复共用 `photoMutex`，删除照片时先解析 captureId；同一 `originalSetId` 的剩余引用为 0 才删除原图目录。`newCaptureId` 只用进程内计数、已发放集合与目录存在性判重，**快门路径不解析引用账本**；同毫秒冲突追加序号。
 
 **HEIF 导出语义**：`HeifEncoderProbe.status()` 同时确认系统有 HEVC 编码器且
 `ImageDecoder` 支持 `image/heic`；任一缺失时 `export` 在创建媒体行前明确失败。
@@ -587,7 +586,7 @@ app 的能力探测与设置页 HEIF 开关注入同一结论，因此“编码�
 已经落盘的 JPEG。`HeifWriter.Builder` 显式接收一个进程级、后台优先级的
 `HandlerThread`，避免每次导出泄漏库内部的 `HeifEncoderThread`。
 
-**MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。RAW 走 `MediaStore.Images` 集合（API 36 的 `Files` 集合拒绝直接写 DCIM），文件名固定为 `UltraCam_<ROLE>_<SENSOR_TIMESTAMP>.dng`；captureId 由 `DngCreator` 写进 EXIF `ImageDescription`（DNG 不支持 `ExifInterface.saveAttributes`），并同时写入 MediaStore `DESCRIPTION` 列。照片的 EXIF `UserComment` 是 captureId 的权威关联，写入失败抛 `ExifLinkException`（本地可操作文案）；不需要再编辑时该关联是 best-effort，只吞掉 EXIF/IO 失败。Ultra HDR 原片用 `saveHdrOriginal` 原样写 `UltraCam_<timestamp>_<ROLE>_HDR.jpg`，**不调用 EXIF 重写**（会丢增益图）也**不挂 captureId**；文件名由拍摄时间与角色确定，重复发布同一路会复用原 URI、不新增行。可再编辑的 captureId 与 sidecar 只属于独立的 SDR 处理版。
+**MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。HDR 原片、RAW DNG 与 HEIF（以及 HDR/RAW/HEIF 的 pending 行创建）与照片发布、启动恢复共用 `photoMutex`，恢复不会删除正在写入的 pending 行。RAW 走 `MediaStore.Images` 集合（API 36 的 `Files` 集合拒绝直接写 DCIM），文件名固定为 `UltraCam_<ROLE>_<SENSOR_TIMESTAMP>.dng`；captureId 由 `DngCreator` 写进 EXIF `ImageDescription`（DNG 不支持 `ExifInterface.saveAttributes`），并同时写入 MediaStore `DESCRIPTION` 列。照片的 EXIF `UserComment` 是 captureId 的权威关联，写入失败抛 `ExifLinkException`（本地可操作文案）；不需要再编辑时该关联是 best-effort，只吞掉 EXIF/IO 失败。Ultra HDR 原片用 `saveHdrOriginal` 原样写 `UltraCam_<timestamp>_<ROLE>_HDR.jpg`，**不调用 EXIF 重写**（会丢增益图）也**不挂 captureId**；文件名由拍摄时间与角色确定，重复发布同一路会复用原 URI、不新增行。可再编辑的 captureId 与 sidecar 只属于独立的 SDR 处理版；由于 HDR 原片没有 captureId，删除 SDR 成片不会联动删除同拍的 HDR 原片，HDR 与 RAW DNG 一样由用户在系统相册中自行管理。
 
 **相册与删除**：`items()` 的 `captureId` 由调用方传入的账本映射（`mediaUri → captureId`）填充，没有映射的旧照片在删除时由 `captureIdOf` 回退读 EXIF。相册列表删除与详情删除都先解析 captureId 再 `deleteReference`，不会只删 MediaStore 行而遗留私有原图。
 
@@ -597,7 +596,7 @@ app 的能力探测与设置页 HEIF 开关注入同一结论，因此“编码�
 3. 没有媒体行的 staged 事务回滚；
 4. **先**为已发布但缺账本的照片补引用（旧数据与 commit 后崩溃），**再**释放媒体已删的引用；顺序颠倒会把仍被副本引用、但自身未登记的源照片原图删除；
 5. 媒体已删的引用释放，引用计数归零才删原图；
-6. 损坏原图整体移入 `captures/.corrupt/<captureId>`，不静默删除；隔离失败时保留现场；损坏 sidecar 原图保留并报告；
+6. 损坏原图整体移入 `captures/.corrupt/<captureId>`，不静默删除；隔离失败时保留现场；损坏 sidecar 原图保留并报告；**v1 单摄只有 `primary.jpg` 时**：`lensLabel=="back"` 迁移为 `back.jpg`，前置/无法判定则保持只读且绝不隔离；
 7. 单条动作抛异常时记录 `RECOVERY_FAILED` 并继续处理其他条目；`CancellationException` 继续向上抛出；
 8. 幂等性以 `hasMutations == false` 与文件字节不变为准：损坏 sidecar 的诊断条目可能每次启动重复出现，不能用 `isEmpty` 断言幂等。损坏的账本改名保留，本轮不删除原图目录。
 
@@ -649,7 +648,7 @@ val recordingPhase: RecordingPhase get() = recording.phase
 val recordingSeconds: Int get() = (recording.elapsedNanos / 1e9).toInt()
 val actionEnabled: Boolean get() = !busy && !recordingActive
 val canShoot: Boolean get() = actionEnabled && hint != CaptureHint.NO_CAMERA
-fun retryAfterError()                          // 错误恢复动作：清提示并用页面 owner 重开预览
+fun retryAfterError()                          // 能力探测失败时先重新 probe；否则清提示并用页面 owner 重开预览
 ```
 
 `CaptureContent` 是无状态外壳（公开供 Compose 仪器测试用可控状态驱动）；模式切换、RAW、版式、主次互换、风格条、手动参数、闪光灯等会重绑或改动会话的入口统一由 `actionEnabled` 门控，录制中快门仍可停止。页面 detach 只摘 Surface，不 unbind、不停止 Service。`app` 的 `androidTest` 依赖 Compose `ui-test-junit4` / `ui-test-manifest` 与 AndroidX test runner/core/ext，运行器为 `androidx.test.runner.AndroidJUnitRunner`。

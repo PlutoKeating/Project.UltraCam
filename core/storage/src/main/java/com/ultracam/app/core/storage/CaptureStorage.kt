@@ -40,12 +40,14 @@ class CaptureStorage internal constructor(private val root: File) {
     private val idLock = Any()
     private var lastStamp: String? = null
     private var stampCounter = 0
+    private val issuedIds = mutableSetOf<String>()
 
     /**
-     * 生成 captureId；同一毫秒内重复调用或与已有目录/引用冲突时追加序号。
+     * 生成 captureId；同一毫秒内重复调用或与已有目录冲突时追加序号。
      *
-     * 时间戳本身不保证唯一，而 captureId 是原图目录与发布事务的主键，
-     * 冲突会触发「拒绝覆盖已提交原图」并丢掉刚拍的照片。
+     * 时间戳本身不保证唯一，而 captureId 是原图目录与发布事务的主键。
+     * 快门路径只使用进程内计数 / 已发放集合与目录存在性判重，**不读取引用账本**：
+     * 账本 JSON 解析属于启动恢复，不能挂在每次快门上。
      */
     fun newCaptureId(): String = synchronized(idLock) {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
@@ -53,20 +55,17 @@ class CaptureStorage internal constructor(private val root: File) {
             lastStamp = stamp
             stampCounter = 0
         }
-        var candidate = if (stampCounter == 0) "uc_$stamp" else "uc_${stamp}_$stampCounter"
-        while (photoStore.committedDirectory(candidate).exists() || referenced(candidate)) {
+        var candidate = idFor(stamp, stampCounter)
+        while (issuedIds.contains(candidate) || photoStore.committedDirectory(candidate).exists()) {
             stampCounter += 1
-            candidate = "uc_${stamp}_$stampCounter"
+            candidate = idFor(stamp, stampCounter)
         }
+        issuedIds += candidate
         candidate
     }
 
-    /** 账本损坏时按目录是否存在判重；启动恢复会隔离并重建账本。 */
-    private fun referenced(captureId: String): Boolean = try {
-        references.reference(captureId) != null
-    } catch (error: CaptureLedgerException) {
-        false
-    }
+    private fun idFor(stamp: String, counter: Int): String =
+        if (counter == 0) "uc_$stamp" else "uc_${stamp}_$counter"
 
     /** 一个 capture 实际使用的原图集合；没有引用记录时回退到同名目录（升级前数据）。 */
     fun originalSetOf(captureId: String): String? = try {

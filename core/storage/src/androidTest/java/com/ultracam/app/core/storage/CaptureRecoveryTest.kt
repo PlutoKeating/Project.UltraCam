@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ultracam.app.core.gallery.CaptureSidecar
+import com.ultracam.app.core.gallery.SidecarCodec
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.RoleOriginals
 import com.ultracam.app.core.model.StyleParams
@@ -91,6 +92,19 @@ class CaptureRecoveryTest {
             hasSecondary = true,
             lensLabel = lens,
         )
+
+    private fun legacySidecar(lens: String): String = SidecarCodec.encode(
+        CaptureSidecar(
+            version = 1,
+            capturedAtMillis = 1_700_000_000_000L,
+            style = StyleParams(),
+            layout = CompositeLayout.DEFAULT,
+            width = 1920,
+            height = 1440,
+            hasSecondary = false,
+            lensLabel = lens,
+        ),
+    )
 
     private fun jpegBytes(): ByteArray {
         val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
@@ -300,6 +314,58 @@ class CaptureRecoveryTest {
         assertTrue("损坏文件必须保留供诊断", File(quarantined, RoleOriginalStore.BACK_FILE).isFile)
         assertNull(storage.references.reference(id))
         assertTrue(service.recoverCaptures().isEmpty)
+    }
+
+    @Test
+    fun `v1 primary only back original is migrated and never quarantined`() = runBlocking {
+        val id = newId()
+        val uri = publish(id)
+        val directory = File(root, id).apply { mkdirs() }
+        File(directory, RoleOriginalStore.PRIMARY_FILE).writeBytes(back)
+        File(directory, RoleOriginalStore.SIDECAR_FILE).writeText(legacySidecar("back"))
+        storage.references.record(id, id, uri.toString())
+
+        val report = service.recoverCaptures()
+
+        assertEquals(0, report.count(CaptureRecoveryAction.QUARANTINED_ORIGINALS))
+        assertFalse(File(root, PhotoFileStore.CORRUPT_DIR).exists())
+        assertTrue(directory.isDirectory)
+        val loaded = storage.loadOriginals(id)!!
+        assertArrayEquals(back, loaded.backJpeg)
+        assertNull(loaded.frontJpeg)
+        assertArrayEquals(back, File(directory, RoleOriginalStore.BACK_FILE).readBytes())
+        assertTrue(File(directory, RoleOriginalStore.PRIMARY_FILE).isFile)
+    }
+
+    @Test
+    fun `indeterminate primary only legacy stays read only without quarantine`() = runBlocking {
+        val id = newId()
+        val uri = publish(id)
+        val directory = File(root, id).apply { mkdirs() }
+        File(directory, RoleOriginalStore.PRIMARY_FILE).writeBytes(front)
+        File(directory, RoleOriginalStore.SIDECAR_FILE).writeText(legacySidecar("front"))
+        storage.references.record(id, id, uri.toString())
+
+        val report = service.recoverCaptures()
+
+        assertEquals(0, report.count(CaptureRecoveryAction.QUARANTINED_ORIGINALS))
+        assertFalse(File(root, PhotoFileStore.CORRUPT_DIR).exists())
+        assertTrue(directory.isDirectory)
+        assertNull(storage.loadOriginals(id))
+        assertArrayEquals(front, File(directory, RoleOriginalStore.PRIMARY_FILE).readBytes())
+        assertFalse(File(directory, RoleOriginalStore.BACK_FILE).exists())
+    }
+
+    @Test
+    fun `newCaptureId never parses the ledger on the shutter path`() = runBlocking {
+        root.mkdirs()
+        val ledgerFile = File(root, CaptureReferenceLedger.FILE_NAME)
+        ledgerFile.writeText("{ broken ledger")
+
+        val ids = List(6) { storage.newCaptureId() }
+
+        assertEquals("captureId 仍必须唯一", 6, ids.toSet().size)
+        assertEquals("快门上不得读取/改写引用账本", "{ broken ledger", ledgerFile.readText())
     }
 
     @Test
