@@ -37,6 +37,23 @@ data class ConcurrentPair(
 /** 设备探测得到的真实相机 ID；并发配置顺序固定为后置、前置。 */
 data class CameraIds(val backId: String, val frontId: String)
 
+/** 本机可能产出的拍摄/导出格式。 */
+enum class CaptureFormat { JPEG, RAW, ULTRA_HDR, HEIF }
+
+/**
+ * 能力可信度：
+ * - [DECLARED] 相机 HAL 声明支持，但尚未在本机验证；
+ * - [VERIFIED] 已通过 API 35+ 精确会话查询或真实绑定验证；
+ * - [UNVERIFIED] 已声明，但当前平台无法验证（例如 API 33/34 的并发高格式）；
+ * - [UNSUPPORTED] 声明缺失或编码器不存在。
+ */
+enum class CapabilityLevel { DECLARED, VERIFIED, UNVERIFIED, UNSUPPORTED }
+
+data class FormatCapability(
+    val level: CapabilityLevel,
+    val reason: String?,
+)
+
 data class CameraCapabilities(
     val hasBack: Boolean,
     val hasFront: Boolean,
@@ -46,8 +63,14 @@ data class CameraCapabilities(
     val supportsRaw: Boolean,
     val supportsHeif: Boolean,
     val cameras: List<CameraSummary>,
+    val formats: Map<CaptureFormat, FormatCapability> = emptyMap(),
+    val concurrentJpegSize: ImageSize? = null,
+    val concurrentVerified: Boolean = false,
     val probeError: String? = null,
 ) {
+    fun formatCapability(format: CaptureFormat): FormatCapability =
+        formats[format] ?: FormatCapability(CapabilityLevel.UNSUPPORTED, "尚未探测")
+
     companion object {
         val EMPTY = CameraCapabilities(
             hasBack = false,
@@ -58,6 +81,9 @@ data class CameraCapabilities(
             supportsRaw = false,
             supportsHeif = false,
             cameras = emptyList(),
+            formats = CaptureFormat.entries.associateWith {
+                FormatCapability(CapabilityLevel.UNSUPPORTED, "尚未探测")
+            },
         )
     }
 }

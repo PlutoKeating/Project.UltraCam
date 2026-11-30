@@ -54,6 +54,8 @@ import com.ultracam.app.core.camera.FlashSetting
 import com.ultracam.app.core.camera.PreviewSlot
 import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
+import com.ultracam.app.core.model.CapabilityLevel
+import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.PipCorner
@@ -588,6 +590,7 @@ private fun BottomControls(
             .padding(bottom = Qz.Space.lg, top = Qz.Space.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val rawEnabled = enabled && rawFormatAllowed(state)
         SegmentedRow(
             options = listOf(stringResource(R.string.mode_photo), stringResource(R.string.mode_video)),
             selectedIndex = if (state.videoMode) 1 else 0,
@@ -613,9 +616,9 @@ private fun BottomControls(
                 recording = state.recordingActive,
                 modifier = Modifier.testTag("capture_shutter"),
             )
-            Box(Modifier.gated(enabled, "capture_raw")) {
+            Box(Modifier.gated(rawEnabled, "capture_raw")) {
                 CircleButton(
-                    onClick = { if (enabled) onRaw() },
+                    onClick = { if (rawEnabled) onRaw() },
                     size = 46,
                     borderColor = Qz.LineControl,
                     modifier = Modifier.testTag("capture_raw_button"),
@@ -641,6 +644,20 @@ private fun formatDuration(seconds: Int): String {
     val minutes = seconds / 60
     val rest = seconds % 60
     return "%02d:%02d".format(minutes, rest)
+}
+
+/**
+ * RAW 按钮按当前矩阵门控：声明缺失时不开放；并发会话只有在 API 35+
+ * 精确查询证明并发 RAW 后才开放，单摄/顺序拍摄按已声明 RAW 放行。
+ */
+private fun rawFormatAllowed(state: CaptureUiState): Boolean {
+    val capabilities = state.capabilities ?: return true
+    return when (capabilities.formatCapability(CaptureFormat.RAW).level) {
+        CapabilityLevel.UNSUPPORTED -> false
+        CapabilityLevel.VERIFIED -> true
+        CapabilityLevel.DECLARED, CapabilityLevel.UNVERIFIED ->
+            state.mode != CaptureMode.CONCURRENT
+    }
 }
 
 @Composable

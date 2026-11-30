@@ -64,6 +64,18 @@
     <string name="capability_unsupported">不支持</string>
     <string name="capability_probe_failed">探测失败</string>
     <string name="capability_cameras">相机列表</string>
+    <string name="capability_refresh">重新探测</string>
+    <string name="capability_concurrent_verified">并发验证状态</string>
+    <string name="capability_concurrent_size">并发 JPEG 尺寸</string>
+    <string name="capability_format_matrix">格式矩阵</string>
+    <string name="capability_format_jpeg">JPEG</string>
+    <string name="capability_format_raw">RAW</string>
+    <string name="capability_format_ultra_hdr">Ultra HDR</string>
+    <string name="capability_format_heif">HEIF</string>
+    <string name="capability_level_declared">已声明</string>
+    <string name="capability_level_verified">已验证</string>
+    <string name="capability_level_unverified">待验证</string>
+    <string name="capability_level_unsupported">不支持</string>
     <string name="capability_platform_note">前后摄并发是设备可选能力。AOSP 只承诺 720p 预览 + 1440p 拍照级别的并发流，厂商可以不实现；报告里的数值来自本机相机服务，不是应用推断。</string>
 
     <!-- 相册 -->

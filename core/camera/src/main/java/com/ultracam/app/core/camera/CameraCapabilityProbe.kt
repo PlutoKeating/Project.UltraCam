@@ -6,6 +6,8 @@ import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.params.StreamConfigurationMap
+import android.media.MediaCodecList
+import android.media.MediaFormat
 import android.os.Build
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraInfo
@@ -24,8 +26,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 interface CameraCapabilityProbe {
-    /** 幂等、可缓存；首次调用会触发相机枚举。 */
+    /** 幂等、可缓存；首次调用会触发相机枚举。失败结果不会永久缓存。 */
     suspend fun probe(): CameraCapabilities
+
+    /** 清除缓存并重新探测；能力页的“重试”入口走这里。 */
+    suspend fun refresh(): CameraCapabilities
 }
 
 /**
@@ -33,6 +38,9 @@ interface CameraCapabilityProbe {
  *
  * 并发前后摄是设备可选能力：只有 [ProcessCameraProvider.availableConcurrentCameraInfos]
  * 里真的存在「后置 + 前置」的组合，才认为本机支持同拍。
+ *
+ * 声明与验证严格分开：RAW/JPEG_R 的 HAL 声明只产生 DECLARED；只有 API 35+
+ * 的精确会话查询或真实并发绑定才能把对应格式提升为 VERIFIED。
  */
 @OptIn(ExperimentalCamera2Interop::class)
 class CameraXCapabilityProbe(
@@ -42,13 +50,15 @@ class CameraXCapabilityProbe(
 ) : CameraCapabilityProbe {
 
     private val cameraManager: CameraManager? = context.getSystemService(CameraManager::class.java)
+    private val concurrentFormatProbe = ConcurrentFormatProbe(context)
+    private val cache = CapabilityCachePolicy()
     private val mutex = Mutex()
-    private var cached: CameraCapabilities? = null
 
     override suspend fun probe(): CameraCapabilities {
-        cached?.let { return it }
+        cache.cached()?.let { return publish(withRuntimeVerification(it)) }
         return mutex.withLock {
-            cached ?: withContext(ioDispatcher) {
+            cache.cached()?.let { return@withLock publish(withRuntimeVerification(it)) }
+            withContext(ioDispatcher) {
                 val result = try {
                     buildCapabilities(session.provider())
                 } catch (throwable: Throwable) {
@@ -56,10 +66,26 @@ class CameraXCapabilityProbe(
                         probeError = throwable.message ?: throwable.javaClass.simpleName,
                     )
                 }
-                cached = result
-                result
+                cache.record(result)
+                publish(withRuntimeVerification(result))
             }
         }
+    }
+
+    override suspend fun refresh(): CameraCapabilities {
+        cache.invalidate()
+        return probe()
+    }
+
+    private fun publish(capabilities: CameraCapabilities): CameraCapabilities {
+        CameraCapabilityState.publish(capabilities)
+        return capabilities
+    }
+
+    private fun withRuntimeVerification(capabilities: CameraCapabilities): CameraCapabilities {
+        val pair = capabilities.concurrentPair ?: return capabilities
+        if (!ConcurrentVerificationRegistry.isVerified(pair)) return capabilities
+        return CapabilityPolicy.promoteConcurrentVerified(capabilities)
     }
 
     private fun buildCapabilities(provider: ProcessCameraProvider): CameraCapabilities {
@@ -71,16 +97,64 @@ class CameraXCapabilityProbe(
         val pair = findConcurrentPair(provider, infos)
         val backInfo = infos.firstOrNull { it.lensFacingOrNull() == CameraSelector.LENS_FACING_BACK }
         val backCharacteristics = backInfo?.let { characteristicsOf(it) }
+        val pairBackCharacteristics = pair?.let { characteristicsOfId(it.backId) }
+        val pairFrontCharacteristics = pair?.let { characteristicsOfId(it.frontId) }
+
+        // 单摄格式按默认后置相机判定（RawCapturer / HDR 单摄走这条路径）；
+        // 并发格式要求前后两台都声明，缺一台只影响并发，不否定单摄。
+        val rawDeclared = hasOutputSizes(backCharacteristics, ImageFormat.RAW_SENSOR)
+        val concurrentRawDeclared = pair != null &&
+            hasOutputSizes(pairBackCharacteristics, ImageFormat.RAW_SENSOR) &&
+            hasOutputSizes(pairFrontCharacteristics, ImageFormat.RAW_SENSOR)
+        val jpegRDeclared = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            hasOutputSizes(backCharacteristics, ImageFormat.JPEG_R)
+        val concurrentJpegRDeclared = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            pair != null &&
+            hasOutputSizes(pairBackCharacteristics, ImageFormat.JPEG_R) &&
+            hasOutputSizes(pairFrontCharacteristics, ImageFormat.JPEG_R)
+        val hevcEncoder = hevcEncoderAvailable()
+
+        val sessionQueryAvailable = pair != null && concurrentFormatProbe.queryAvailable(pair)
+        val query = pair?.let { currentPair ->
+            if (sessionQueryAvailable) {
+                concurrentFormatProbe.query(
+                    currentPair,
+                    CapabilityPolicy.concurrentJpegSize(currentPair),
+                )
+            } else {
+                ConcurrentQueryResult.UNAVAILABLE
+            }
+        } ?: ConcurrentQueryResult.UNAVAILABLE
+        val evidence = CapabilityEvidence(
+            sdkInt = Build.VERSION.SDK_INT,
+            rawSizesDeclared = rawDeclared,
+            jpegRSizesDeclared = jpegRDeclared,
+            hevcEncoderAvailable = hevcEncoder,
+            concurrentPairDeclared = pair != null,
+            backMaxJpeg = pair?.backMaxJpeg,
+            frontMaxJpeg = pair?.frontMaxJpeg,
+            concurrentRawSizesDeclared = concurrentRawDeclared,
+            concurrentJpegRSizesDeclared = concurrentJpegRDeclared,
+            sessionQueryAvailable = sessionQueryAvailable,
+            concurrentJpegAccepted = query.jpeg,
+            concurrentRawAccepted = query.raw,
+            concurrentUltraHdrAccepted = query.ultraHdr,
+            concurrentBindSucceeded = pair != null && ConcurrentVerificationRegistry.isVerified(pair),
+        )
+        val matrix = CapabilityPolicy.evaluate(evidence)
 
         return CameraCapabilities(
             hasBack = hasBack,
             hasFront = hasFront,
             concurrentPair = pair,
             supportsRealtimeEffect = supportsRealtimeEffect(context),
-            supportsUltraHdr = supportsUltraHdr(backCharacteristics),
-            supportsRaw = supportsRaw(backCharacteristics),
-            supportsHeif = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P,
+            supportsUltraHdr = jpegRDeclared,
+            supportsRaw = rawDeclared,
+            supportsHeif = hevcEncoder,
             cameras = summaries,
+            formats = matrix.formats,
+            concurrentJpegSize = matrix.concurrentJpegSize,
+            concurrentVerified = matrix.concurrentVerified,
         )
     }
 
@@ -143,6 +217,12 @@ class CameraXCapabilityProbe(
         null
     }
 
+    private fun characteristicsOfId(cameraId: String): CameraCharacteristics? = try {
+        cameraManager?.getCameraCharacteristics(cameraId)
+    } catch (throwable: Throwable) {
+        null
+    }
+
     private fun cameraIdOf(info: CameraInfo): String = try {
         Camera2CameraInfo.from(info).cameraId
     } catch (throwable: Throwable) {
@@ -161,15 +241,19 @@ class CameraXCapabilityProbe(
         return ImageSize(biggest.width, biggest.height)
     }
 
-    private fun supportsRaw(characteristics: CameraCharacteristics?): Boolean {
+    private fun hasOutputSizes(characteristics: CameraCharacteristics?, format: Int): Boolean {
         val map = characteristics?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return false
-        return !map.getOutputSizes(ImageFormat.RAW_SENSOR).isNullOrEmpty()
+        return !map.getOutputSizes(format).isNullOrEmpty()
     }
 
-    private fun supportsUltraHdr(characteristics: CameraCharacteristics?): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
-        val map = characteristics?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return false
-        return !map.getOutputSizes(ImageFormat.JPEG_R).isNullOrEmpty()
+    private fun hevcEncoderAvailable(): Boolean = try {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+            info.isEncoder && info.supportedTypes.any {
+                it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true)
+            }
+        }
+    } catch (throwable: Throwable) {
+        false
     }
 
     private fun supportsRealtimeEffect(context: Context): Boolean {

@@ -13,12 +13,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ultracam.app.core.ui.R
+import com.ultracam.app.core.camera.CameraCapabilityState
+import com.ultracam.app.core.model.CapabilityLevel
+import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.SettingsSnapshot
 import com.ultracam.app.core.storage.AppSettings
 import com.ultracam.app.ui.components.Hairline
@@ -42,6 +47,13 @@ fun SettingsScreen(
     val versionName = remember(context) {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     }
+    val capabilities by CameraCapabilityState.capabilities.collectAsStateWithLifecycle()
+    val heifSupported = capabilities
+        ?.formatCapability(CaptureFormat.HEIF)
+        ?.level != CapabilityLevel.UNSUPPORTED
+    val ultraHdrSupported = capabilities
+        ?.formatCapability(CaptureFormat.ULTRA_HDR)
+        ?.level != CapabilityLevel.UNSUPPORTED
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) onImportLut(uri) }
@@ -98,6 +110,7 @@ fun SettingsScreen(
                 label = stringResource(R.string.settings_heif),
                 description = stringResource(R.string.settings_heif_desc),
                 checked = settings.exportHeif,
+                enabled = heifSupported,
                 onCheckedChange = { enabled -> onChange { it.copy(exportHeif = enabled) } },
             )
             Hairline()
@@ -105,6 +118,7 @@ fun SettingsScreen(
                 label = stringResource(R.string.settings_ultra_hdr),
                 description = stringResource(R.string.settings_ultra_hdr_desc),
                 checked = settings.ultraHdrPreferred,
+                enabled = ultraHdrSupported,
                 onCheckedChange = { enabled -> onChange { it.copy(ultraHdrPreferred = enabled) } },
             )
             Hairline()

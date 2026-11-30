@@ -63,6 +63,18 @@
     <string name="capability_unsupported">No</string>
     <string name="capability_probe_failed">Probe failed</string>
     <string name="capability_cameras">Cameras</string>
+    <string name="capability_refresh">Probe again</string>
+    <string name="capability_concurrent_verified">Concurrency verified</string>
+    <string name="capability_concurrent_size">Concurrent JPEG size</string>
+    <string name="capability_format_matrix">Format matrix</string>
+    <string name="capability_format_jpeg">JPEG</string>
+    <string name="capability_format_raw">RAW</string>
+    <string name="capability_format_ultra_hdr">Ultra HDR</string>
+    <string name="capability_format_heif">HEIF</string>
+    <string name="capability_level_declared">Declared</string>
+    <string name="capability_level_verified">Verified</string>
+    <string name="capability_level_unverified">Unverified</string>
+    <string name="capability_level_unsupported">Unsupported</string>
     <string name="capability_platform_note">Concurrent front and back capture is optional for devices. AOSP only guarantees 720p preview plus 1440p stills for concurrent streams, and vendors may skip it entirely. These values come from the camera service on this device, not from app guesses.</string>
 
     <!-- Gallery -->

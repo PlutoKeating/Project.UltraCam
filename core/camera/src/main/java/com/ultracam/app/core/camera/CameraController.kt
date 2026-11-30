@@ -106,6 +106,14 @@ class CameraController(
     private var videoCapture: VideoCapture<Recorder>? = null
     private var recording: Recording? = null
 
+    /**
+     * 并发会话真实绑定成功后的验证回调。默认登记进程级验证事实，
+     * 让能力探测把 DECLARED 提升为 VERIFIED；调用方可覆盖为额外 UI 更新。
+     */
+    var onConcurrentVerified: (ConcurrentPair) -> Unit = {
+        ConcurrentVerificationRegistry.markVerified(it)
+    }
+
     // 稳定的 Preview：页面 detach 只替换 SurfaceProvider，绝不 unbind/rebind。
     private var mainPreview: Preview? = null
     private var pipPreview: Preview? = null
@@ -290,6 +298,7 @@ class CameraController(
         pipCapture = pipShot
         mainRole = primary
         pipRole = secondary
+        onConcurrentVerified(pair)
     }
 
     /** 两路各自独立成功/失败：一路失败不取消另一路，成功帧一律交由汇总器保留。 */
@@ -453,6 +462,7 @@ class CameraController(
         activeCamera = concurrentCamera?.cameras?.firstOrNull()
         boundMode = CaptureMode.CONCURRENT
         mainRole = primaryRoleOf(layout)
+        onConcurrentVerified(pair)
         true
     }
 

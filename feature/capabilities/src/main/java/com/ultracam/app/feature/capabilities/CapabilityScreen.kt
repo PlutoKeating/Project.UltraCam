@@ -1,6 +1,7 @@
 package com.ultracam.app.feature.capabilities
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,6 +27,9 @@ import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.camera.CameraCapabilityProbe
 import com.ultracam.app.core.model.CameraCapabilities
 import com.ultracam.app.core.model.CameraSummary
+import com.ultracam.app.core.model.CapabilityLevel
+import com.ultracam.app.core.model.CaptureFormat
+import com.ultracam.app.core.model.FormatCapability
 import com.ultracam.app.ui.components.Hairline
 import com.ultracam.app.ui.components.Index
 import com.ultracam.app.ui.components.ScreenHeader
@@ -54,7 +59,7 @@ class CapabilityViewModel(private val probe: CameraCapabilityProbe) : ViewModel(
     fun refresh() {
         viewModelScope.launch {
             mutableState.value = CapabilityUiState(loading = true)
-            mutableState.value = CapabilityUiState(loading = false, capabilities = probe.probe())
+            mutableState.value = CapabilityUiState(loading = false, capabilities = probe.refresh())
         }
     }
 }
@@ -83,6 +88,14 @@ fun CapabilityScreen(viewModel: CapabilityViewModel, onBack: () -> Unit) {
             color = Qz.InkQuiet,
             size = Qz.TypeScale.monoLarge,
         )
+        Mono(
+            text = stringResource(R.string.capability_refresh),
+            color = Qz.Ice,
+            modifier = Modifier
+                .padding(top = Qz.Space.xs)
+                .clickable { viewModel.refresh() }
+                .testTag("capability_refresh"),
+        )
         Spacer(Modifier.height(Qz.Space.lg))
 
         FactRow(
@@ -104,6 +117,21 @@ fun CapabilityScreen(viewModel: CapabilityViewModel, onBack: () -> Unit) {
         )
         Hairline()
         FactRow(
+            label = stringResource(R.string.capability_concurrent_verified),
+            value = if (capabilities.concurrentVerified) {
+                stringResource(R.string.capability_level_verified)
+            } else {
+                stringResource(R.string.capability_level_declared)
+            },
+            accent = capabilities.concurrentVerified,
+        )
+        Hairline()
+        FactRow(
+            label = stringResource(R.string.capability_concurrent_size),
+            value = capabilities.concurrentJpegSize?.let { "${it.width}×${it.height}" } ?: "—",
+        )
+        Hairline()
+        FactRow(
             label = stringResource(R.string.capability_realtime_style),
             value = if (capabilities.supportsRealtimeEffect) {
                 stringResource(R.string.capability_supported)
@@ -113,33 +141,13 @@ fun CapabilityScreen(viewModel: CapabilityViewModel, onBack: () -> Unit) {
             accent = capabilities.supportsRealtimeEffect,
         )
         Hairline()
-        FactRow(
-            label = stringResource(R.string.capability_ultra_hdr),
-            value = if (capabilities.supportsUltraHdr) {
-                stringResource(R.string.capability_supported)
-            } else {
-                stringResource(R.string.capability_unsupported)
-            },
-        )
-        Hairline()
-        FactRow(
-            label = stringResource(R.string.capability_raw),
-            value = if (capabilities.supportsRaw) {
-                stringResource(R.string.capability_supported)
-            } else {
-                stringResource(R.string.capability_unsupported)
-            },
-        )
-        Hairline()
-        FactRow(
-            label = stringResource(R.string.capability_heif),
-            value = if (capabilities.supportsHeif) {
-                stringResource(R.string.capability_supported)
-            } else {
-                stringResource(R.string.capability_unsupported)
-            },
-        )
-        Hairline()
+
+        Spacer(Modifier.height(Qz.Space.xl))
+        SectionLabel(stringResource(R.string.capability_format_matrix))
+        for (format in CaptureFormat.entries) {
+            FormatRow(format = format, capability = capabilities.formatCapability(format))
+            Hairline()
+        }
 
         if (capabilities.probeError != null) {
             Spacer(Modifier.height(Qz.Space.md))
@@ -209,6 +217,64 @@ private fun FactRow(
         )
     }
 }
+
+@Composable
+private fun FormatRow(format: CaptureFormat, capability: FormatCapability) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Qz.Space.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = formatLabel(format),
+                color = Qz.Ink,
+                style = UltraCamTypography.bodyLarge,
+            )
+            val reason = capability.reason
+            if (reason != null) {
+                Mono(
+                    text = reason,
+                    color = Qz.InkQuiet,
+                    modifier = Modifier.padding(top = Qz.Space.xxs),
+                )
+            }
+        }
+        Spacer(Modifier.width(Qz.Space.sm))
+        Mono(
+            text = levelLabel(capability.level),
+            color = when (capability.level) {
+                CapabilityLevel.VERIFIED -> Qz.Ice
+                CapabilityLevel.DECLARED -> Qz.InkSupport
+                CapabilityLevel.UNVERIFIED -> Qz.Amber
+                CapabilityLevel.UNSUPPORTED -> Qz.InkQuiet
+            },
+            size = Qz.TypeScale.mono,
+        )
+    }
+}
+
+@Composable
+private fun levelLabel(level: CapabilityLevel): String = stringResource(
+    when (level) {
+        CapabilityLevel.DECLARED -> R.string.capability_level_declared
+        CapabilityLevel.VERIFIED -> R.string.capability_level_verified
+        CapabilityLevel.UNVERIFIED -> R.string.capability_level_unverified
+        CapabilityLevel.UNSUPPORTED -> R.string.capability_level_unsupported
+    },
+)
+
+@Composable
+private fun formatLabel(format: CaptureFormat): String = stringResource(
+    when (format) {
+        CaptureFormat.JPEG -> R.string.capability_format_jpeg
+        CaptureFormat.RAW -> R.string.capability_format_raw
+        CaptureFormat.ULTRA_HDR -> R.string.capability_format_ultra_hdr
+        CaptureFormat.HEIF -> R.string.capability_format_heif
+    },
+)
 
 @Composable
 private fun CameraRow(index: Int, camera: CameraSummary) {

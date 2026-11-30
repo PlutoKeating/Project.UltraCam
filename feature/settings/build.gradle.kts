@@ -26,6 +26,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:camera"))
     implementation(project(":core:storage"))
     implementation(project(":core:style"))
     implementation(project(":core:model"))
