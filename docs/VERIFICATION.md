@@ -107,7 +107,7 @@
 ### 7. 进阶（M7）
 1. 点「RAW」按钮 → 出现「RAW · xxx KB」提示；DCIM/UltraCam 下出现 `.dng`，可用 Lightroom/Snapseed 打开。
 2. 设置里开「HDR 优先」→ 回到取景拍一张 → 成片不做调色（保留增益图），提示以 `HDR ·` 开头。
-3. 设置里开「同时导出 HEIF」→ 拍一张 → 相册出现 `.heic`。若失败会给出提示且不影响 JPEG。
+3. 设置里开「同时导出 HEIF」→ 拍一张 → 相册出现 `.heic`。若失败会给出提示且不影响 JPEG；HEIC 必须能被系统解码器打开。
 4. 设置里开「方形水印」→ 成片左下角出现等宽小字 + 一条发丝线。
 - 不符合：`RawCapturer` / `HeifExporter` / `ImagePipeline.persistDirect`。
 
@@ -140,7 +140,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 |---|---|---|
 | 某些机型并发绑定抛 `IllegalArgumentException` | 能力报告 + 取景页降级提示 | 自动切顺序拍摄，文案说明原因 |
 | 并发时 HAL 报 `ERROR_CAMERA_DEVICE` | 看门狗监听 `CameraState` | 同上，并记录原因 |
-| HEIF 编码器缺失或拒绝 HEVC | 提示「HEIF 导出失败」 | JPEG 已落盘，功能不受影响 |
+| HEIF 编码器缺失、HEIC 解码不支持或编码超时 | 提示「HEIF 导出失败」及原因 | 编码前门控；失败删除临时文件与 pending 行，JPEG 已落盘，功能不受影响 |
 | CPU 成片耗时（300 万像素约 1–2 秒） | 快门到「已保存」的间隔 | 期间有「正在合成」遮罩；后续可改多线程分块 |
 | 取景色彩近似与成片有差距 | 对比风格缩略图与成片 | 缩略图是完整渲染，用户拍前就能看到准确结果 |
 | 离线依赖解析有 10 个包缺失 | `python3 tools/typecheck.py` 的 `missing` 列表 | Gradle 真实依赖解析与完整构建作为最终门控 |

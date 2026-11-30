@@ -43,7 +43,7 @@
 |---|---|---|
 | 16 | 去掉 Hilt，改显式依赖图 `AppGraph` | 应用只有十来个进程级单例；Hilt 需要 KSP + Gradle 插件，与 Compose 编译器、AGP 的版本三角是本项目最不可控的构建风险。手写图零插件、可读、启动更快，模块化后仍由 `app` 统一组装。 |
 | 17 | 合成与调色统一走 CPU 像素管线，不用 OpenGL | 一台设备上 GPU 路径失败就整条链路失败；而 CPU 路径与风格缩略图、相册再编辑**共用同一份像素运算**，「预览/成片/再编辑」观感天然一致。实测 300 万像素单次成片约 1–2 秒，可接受；优化手段（多线程分块、原地处理）留在需要时再做。 |
-| 18 | 取景实时风格用 RenderEffect 色彩矩阵近似，不用 `CameraEffect` + SurfaceProcessor | CameraX 1.7 的 `CameraEffect` 构造函数是 `@RestrictTo(LIBRARY_GROUP)`，第三方无法实现自己的 SurfaceProcessor 效果；`HeifWriter` 也是系统接口。两条路都只能绕开，见 §6。 |
+| 18 | 取景实时风格用 RenderEffect 色彩矩阵近似，不用 `CameraEffect` + SurfaceProcessor | CameraX 1.7 的 `CameraEffect` 构造函数是 `@RestrictTo(LIBRARY_GROUP)`，第三方无法实现自己的 SurfaceProcessor 效果；系统 `HeifWriter` 同样不是公开 API。取景近似留在 RenderEffect，HEIF 导出则使用 `androidx.heifwriter` 的公开封装，见 §6。 |
 
 ---
 

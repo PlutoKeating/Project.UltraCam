@@ -67,7 +67,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | 双摄几秒后崩溃/黑屏 | HAL 不支持稳定并发 | 已自动降级为顺序拍摄；请提供 `adb logcat -s UltraCam:*` |
 | 成片要等 1–2 秒才出现「已保存」 | CPU 像素管线在 300 万像素上的正常耗时 | 期间有「正在合成」遮罩；不是卡死 |
 | 取景画面偏色但成片不同 | 取景用色彩矩阵近似，成片是完整渲染 | 以风格缩略图与成片为准 |
-| HEIF 导出提示失败 | 设备没有可用的 HEVC 编码器 | JPEG 已保存，功能不受影响 |
+| HEIF 导出提示失败 | 设备没有 HEVC 编码器 / HEIC 解码器，或编码超时 | JPEG 已保存；失败会清掉 HEIF 临时文件与 pending 行，功能不受影响 |
 
 ## 6. 调试命令
 
