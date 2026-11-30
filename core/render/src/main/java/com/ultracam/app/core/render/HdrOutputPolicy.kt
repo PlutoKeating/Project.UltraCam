@@ -2,6 +2,7 @@ package com.ultracam.app.core.render
 
 import com.ultracam.app.core.model.CapabilityLevel
 import com.ultracam.app.core.model.CaptureMode
+import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.StyleParams
 
 /** 策略层给界面的说明码；本地化文案由界面层决定。 */
@@ -13,18 +14,41 @@ enum class HdrOutputNote {
     NO_GAIN_MAP,
 }
 
-/** Ultra HDR 快门被拒绝的原因码。 */
+/** Ultra HDR 会话被拒绝、必须回退 SDR 的原因码。 */
 enum class HdrGateReason {
-    RAW_HDR_EXCLUSIVE,
-    CONCURRENT_UNVERIFIED,
+    /** 并发 JPEG_R 尚未接线，即使矩阵显示 VERIFIED 也不开放。 */
+    CONCURRENT_NOT_WIRED,
+
+    /** 当前主画面镜头没有声明 JPEG_R。 */
+    PRIMARY_ROLE_UNSUPPORTED,
+
+    /** 顺序拍摄要求前后两路都声明 JPEG_R，缺一路就整体回退 SDR。 */
+    SEQUENTIAL_ROLES_UNSUPPORTED,
+
+    /** 平台或 HAL 没有声明 JPEG_R 输出。 */
     FORMAT_UNSUPPORTED,
 }
 
-/** 一次 PRESS 的 HDR 准入结论。 */
+/** 一次快门的 HDR 准入结论。 */
 sealed interface HdrGate {
     data object NotRequested : HdrGate
     data object Allowed : HdrGate
     data class Blocked(val reason: HdrGateReason) : HdrGate
+}
+
+/**
+ * 一次会话的 HDR 决策：角色分配与准入结论。
+ *
+ * `primaryRole` / `secondaryRole` 与 [com.ultracam.app.core.model.CompositeLayout]
+ * 的主次一致；顺序拍摄的恢复取景必须复用同一份决策，格式才能保持一致。
+ */
+data class HdrSessionPlan(
+    val gate: HdrGate,
+    val primaryRole: LensRole,
+    /** 顺序拍摄的第二路角色；单摄与并发为 null。 */
+    val secondaryRole: LensRole?,
+) {
+    val hdrActive: Boolean get() = gate == HdrGate.Allowed
 }
 
 /**
@@ -50,7 +74,7 @@ data class HdrOutputPlan(
  * Ultra HDR 的纯策略裁决点。
  *
  * 这里只决定「保留什么、拒绝什么、提示什么」，不接触 Bitmap、CameraX 或 MediaStore，
- * 因此可以在 JVM 上覆盖有/无增益图、镜像、风格、水印、RAW 互斥与并发未验证。
+ * 因此可以在 JVM 上覆盖有/无增益图、镜像、风格、水印与逐镜头 HDR 准入。
  */
 object HdrOutputPolicy {
 
@@ -76,23 +100,39 @@ object HdrOutputPolicy {
     }
 
     /**
-     * Ultra HDR 准入：
-     * - RAW 与 HDR 每次快门互斥；
-     * - 单摄/顺序只需要 HAL 声明 JPEG_R；
-     * - 并发 JPEG_R 必须由 API 35+ 精确查询或真实绑定证明为 VERIFIED。
+     * 会话级 HDR 准入：
+     * - 单摄固定后置，只要求后置自己的相机声明 JPEG_R；
+     * - 顺序拍摄按版式决定主次，要求前后两路都声明 JPEG_R；
+     * - 并发 JPEG_R 尚未接线，任何矩阵等级都不开放；
+     * - RAW 与 HDR 是两次独立快门，视图层不会同时发起，故这里没有组合分支。
      */
-    fun gate(
+    fun session(
         mode: CaptureMode,
         hdrRequested: Boolean,
-        rawRequestedThisShutter: Boolean,
         capability: CapabilityLevel,
-    ): HdrGate = when {
-        !hdrRequested -> HdrGate.NotRequested
-        rawRequestedThisShutter -> HdrGate.Blocked(HdrGateReason.RAW_HDR_EXCLUSIVE)
-        capability == CapabilityLevel.UNSUPPORTED -> HdrGate.Blocked(HdrGateReason.FORMAT_UNSUPPORTED)
-        mode == CaptureMode.CONCURRENT && capability != CapabilityLevel.VERIFIED ->
-            HdrGate.Blocked(HdrGateReason.CONCURRENT_UNVERIFIED)
+        primaryIsBack: Boolean,
+        declaredRoles: Set<LensRole>,
+    ): HdrSessionPlan {
+        val primaryRole = when (mode) {
+            CaptureMode.SINGLE_BACK -> LensRole.BACK
+            CaptureMode.SEQUENTIAL, CaptureMode.CONCURRENT ->
+                if (primaryIsBack) LensRole.BACK else LensRole.FRONT
+        }
+        val secondaryRole = if (mode == CaptureMode.SEQUENTIAL) {
+            if (primaryRole == LensRole.BACK) LensRole.FRONT else LensRole.BACK
+        } else {
+            null
+        }
+        val gate = when {
+            !hdrRequested -> HdrGate.NotRequested
+            capability == CapabilityLevel.UNSUPPORTED -> HdrGate.Blocked(HdrGateReason.FORMAT_UNSUPPORTED)
+            mode == CaptureMode.CONCURRENT -> HdrGate.Blocked(HdrGateReason.CONCURRENT_NOT_WIRED)
+            primaryRole !in declaredRoles -> HdrGate.Blocked(HdrGateReason.PRIMARY_ROLE_UNSUPPORTED)
+            secondaryRole != null && secondaryRole !in declaredRoles ->
+                HdrGate.Blocked(HdrGateReason.SEQUENTIAL_ROLES_UNSUPPORTED)
 
-        else -> HdrGate.Allowed
+            else -> HdrGate.Allowed
+        }
+        return HdrSessionPlan(gate = gate, primaryRole = primaryRole, secondaryRole = secondaryRole)
     }
 }

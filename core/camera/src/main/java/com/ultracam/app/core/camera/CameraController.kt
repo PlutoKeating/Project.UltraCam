@@ -192,15 +192,21 @@ class CameraController(
         boundMode
     }
 
-    /** 顺序拍摄翻转镜头：解绑重挂，保留当前取景布局。 */
+    /**
+     * 顺序拍摄翻转镜头：解绑重挂，保留当前取景布局。
+     *
+     * `ultraHdr` 必须与会话的 HDR 决策保持一致；否则翻转/恢复取景后第二路会退回
+     * 普通 JPEG，而 [CaptureViewModel] 仍以为整个会话都是 HDR。
+     */
     suspend fun bindLens(
         owner: androidx.lifecycle.LifecycleOwner,
         host: CameraPreviewHost,
         role: LensRole,
+        ultraHdr: Boolean = false,
     ) = session.withLease {
         val cameraProvider = provider ?: session.provider().also { provider = it }
         cameraProvider.unbindAll()
-        bindSingle(cameraProvider, owner, host, role)
+        bindSingle(cameraProvider, owner, host, role, ultraHdr)
     }
 
     private fun bindSingle(

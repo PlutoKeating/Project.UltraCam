@@ -8,9 +8,11 @@ import com.ultracam.app.core.model.CameraCapabilities
 import com.ultracam.app.core.model.CapabilityLevel
 import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.ImageSize
+import com.ultracam.app.core.model.LensRole
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -78,6 +80,32 @@ class ConcurrentFormatProbeTest {
                 assertNotNull("并发 JPEG_R 必须带原因码", hdr.reason)
             }
             assertTrue("API 33/34 不允许声称并发已验证", !capabilities.concurrentVerified)
+        }
+    }
+
+    @Test
+    fun ultraHdrRolesFollowThePerCameraDeclaration() {
+        assumeTrue(
+            "JPEG_R 只在 API 34+ 可用",
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+        )
+        val capabilities = probeCapabilities()
+        if (capabilities.supportsUltraHdr) {
+            assertTrue(
+                "后置声明 JPEG_R 时角色集合必须包含 BACK",
+                LensRole.BACK in capabilities.ultraHdrRoles,
+            )
+        } else {
+            assertFalse(
+                "后置没有 JPEG_R 时不得声称 BACK 支持 HDR",
+                LensRole.BACK in capabilities.ultraHdrRoles,
+            )
+        }
+        if (!capabilities.hasFront) {
+            assertFalse(
+                "没有前置相机时不得声称 FRONT 支持 HDR",
+                LensRole.FRONT in capabilities.ultraHdrRoles,
+            )
         }
     }
 

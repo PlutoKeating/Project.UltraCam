@@ -46,7 +46,7 @@ import com.ultracam.app.core.model.StyleParams
 import com.ultracam.app.core.model.StylePresets
 import com.ultracam.app.core.model.TextureChoice
 import com.ultracam.app.core.render.HdrGate
-import com.ultracam.app.core.render.HdrInspection
+import com.ultracam.app.core.render.HdrGateReason
 import com.ultracam.app.core.render.HdrOutputNote
 import com.ultracam.app.core.render.HdrOutputPolicy
 import com.ultracam.app.core.render.ImagePipeline
@@ -95,6 +95,8 @@ data class CaptureUiState(
     val hint: CaptureHint = CaptureHint.NO_CAMERA,
     val sequentialStage: SequentialStage = SequentialStage.IDLE,
     val degradeNote: String? = null,
+    /** Ultra HDR 无法启用时的明确原因；与会话降级分开，便于分别清除。 */
+    val hdrNote: String? = null,
     val lastSaved: String? = null,
     val error: String? = null,
     val thumbnails: Map<String, Bitmap> = emptyMap(),
@@ -161,6 +163,8 @@ class CaptureViewModel(
     private var host: CameraPreviewHost? = null
     private var owner: androidx.lifecycle.LifecycleOwner? = null
     private var sequentialPrimary: Shot? = null
+    /** 本组顺序拍摄的第一张是否按 JPEG_R 拍下；翻转降级后仍需保留它的原片。 */
+    private var sequentialPrimaryHdr = false
     private var pendingRecordingStart = false
     private var notificationPrompted = false
     private var thumbnailJob: Job? = null
@@ -312,39 +316,113 @@ class CaptureViewModel(
         watchdog.stop()
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在打开相机")
-            // 并发 JPEG_R 的准入由 HdrOutputPolicy 裁决（只有 VERIFIED 才 Allowed），
-            // 但 CameraX 1.7 的并发 ImageCapture 仍只绑定普通 JPEG；本版只把
-            // 单摄与顺序拍摄标记为 HDR，不伪造并发 HDR 产物。
-            ultraHdrActive = !state.videoMode &&
-                state.mode != CaptureMode.CONCURRENT &&
-                HdrOutputPolicy.gate(
-                    mode = state.mode,
-                    hdrRequested = mutableState.value.settings.ultraHdrPreferred,
-                    rawRequestedThisShutter = false,
-                    capability = capabilities.formatCapability(CaptureFormat.ULTRA_HDR).level,
-                ) == HdrGate.Allowed
+            // HDR 按实际镜头角色准入：单摄只要求后置，顺序要求前后都声明 JPEG_R；
+            // 并发 JPEG_R 尚未接线，任何矩阵等级都不开放。角色信息来自能力探测。
+            val hdrSession = HdrOutputPolicy.session(
+                mode = state.mode,
+                hdrRequested = mutableState.value.settings.ultraHdrPreferred,
+                capability = capabilities.formatCapability(CaptureFormat.ULTRA_HDR).level,
+                primaryIsBack = layout.primaryIsBack,
+                declaredRoles = capabilities.ultraHdrRoles,
+            )
+            ultraHdrActive = !state.videoMode && hdrSession.hdrActive
+            mutableState.value = mutableState.value.copy(
+                hdrNote = if (state.videoMode) null else hdrFallbackNote(hdrSession.gate),
+            )
             // 双摄录像被关掉或本会话已经降级时，只绑定单后置；录像本身仍然可用。
             val pair = if (state.dualVideoAllowed) capabilities.concurrentPair else null
             try {
-                if (state.videoMode) {
-                    controller.openVideo(owner, pair, layout)
-                } else {
-                    controller.openPhoto(
-                        owner,
-                        host,
-                        state.mode,
-                        pair,
-                        layout,
-                        ultraHdrActive,
-                    )
-                }
+                bindSession(owner, host, state, pair, layout, ultraHdrActive)
             } catch (error: CaptureFailure) {
                 onSessionFailure(error, capabilities)
                 return@launch
+            } catch (error: IllegalArgumentException) {
+                if (!retrySessionWithoutHdr(error, capabilities, owner, host, state, pair, layout)) {
+                    return@launch
+                }
+            } catch (error: UnsupportedOperationException) {
+                if (!retrySessionWithoutHdr(error, capabilities, owner, host, state, pair, layout)) {
+                    return@launch
+                }
             }
             watchdog.watch(controller.activeCameraInfos, ::onDegrade)
             mutableState.value = mutableState.value.copy(busy = false, busyMessage = null)
             refreshThumbnails()
+        }
+    }
+
+    private suspend fun bindSession(
+        owner: androidx.lifecycle.LifecycleOwner,
+        host: CameraPreviewHost,
+        state: CaptureSessionState,
+        pair: ConcurrentPair?,
+        layout: CompositeLayout,
+        ultraHdr: Boolean,
+    ) {
+        if (state.videoMode) {
+            controller.openVideo(owner, pair, layout)
+        } else {
+            controller.openPhoto(owner, host, state.mode, pair, layout, ultraHdr)
+        }
+    }
+
+    /**
+     * CameraX 在相机实际不支持 JPEG_R 时会抛 [IllegalArgumentException] /
+     * [UnsupportedOperationException]，不会走 [CaptureFailure]。这里把会话降回
+     * SDR 重绑一次，并把真实原因显示给用户，绝不让能力声明把页面打崩。
+     */
+    private suspend fun retrySessionWithoutHdr(
+        error: Throwable,
+        capabilities: CameraCapabilities,
+        owner: androidx.lifecycle.LifecycleOwner,
+        host: CameraPreviewHost,
+        state: CaptureSessionState,
+        pair: ConcurrentPair?,
+        layout: CompositeLayout,
+    ): Boolean {
+        if (!ultraHdrActive) {
+            mutableState.value = mutableState.value.copy(
+                busy = false,
+                busyMessage = null,
+                error = error.message ?: "相机拒绝了当前会话配置",
+            )
+            return false
+        }
+        ultraHdrActive = false
+        mutableState.value = mutableState.value.copy(
+            hdrNote = "相机拒绝了 Ultra HDR 格式，已改用普通 JPEG",
+        )
+        return try {
+            bindSession(owner, host, state, pair, layout, ultraHdr = false)
+            true
+        } catch (error: CaptureFailure) {
+            onSessionFailure(error, capabilities)
+            false
+        } catch (retryError: IllegalArgumentException) {
+            mutableState.value = mutableState.value.copy(
+                busy = false,
+                busyMessage = null,
+                error = retryError.message ?: "相机拒绝了当前会话配置",
+            )
+            false
+        } catch (retryError: UnsupportedOperationException) {
+            mutableState.value = mutableState.value.copy(
+                busy = false,
+                busyMessage = null,
+                error = retryError.message ?: "相机拒绝了当前会话配置",
+            )
+            false
+        }
+    }
+
+    private fun hdrFallbackNote(gate: HdrGate): String? = when (gate) {
+        HdrGate.NotRequested, HdrGate.Allowed -> null
+        is HdrGate.Blocked -> when (gate.reason) {
+            HdrGateReason.FORMAT_UNSUPPORTED -> "本机没有声明 Ultra HDR 输出，已使用普通 JPEG"
+            HdrGateReason.CONCURRENT_NOT_WIRED -> "并发 Ultra HDR 尚未开放，已使用普通 JPEG"
+            HdrGateReason.PRIMARY_ROLE_UNSUPPORTED -> "当前主镜头不支持 Ultra HDR，已使用普通 JPEG"
+            HdrGateReason.SEQUENTIAL_ROLES_UNSUPPORTED ->
+                "前后镜头未同时支持 Ultra HDR，本次顺序拍摄使用普通 JPEG"
         }
     }
 
@@ -478,7 +556,7 @@ class CaptureViewModel(
     }
 
     fun clearDegradeNote() {
-        mutableState.value = mutableState.value.copy(degradeNote = null)
+        mutableState.value = mutableState.value.copy(degradeNote = null, hdrNote = null)
     }
 
     fun clearSaved() {
@@ -511,6 +589,7 @@ class CaptureViewModel(
                     CaptureMode.SEQUENTIAL -> {
                         val shot = controller.captureOne(mutableState.value.flash)
                         sequentialPrimary = shot
+                        sequentialPrimaryHdr = ultraHdrActive
                         mutableState.value = mutableState.value.copy(
                             busy = false,
                             busyMessage = null,
@@ -556,7 +635,7 @@ class CaptureViewModel(
     }
 
     private suspend fun saveSingle(shot: Shot, note: String?) {
-        if (ultraHdrActive) {
+        if (isHdrShot(shot)) {
             saveHdrSingle(shot, note)
             return
         }
@@ -571,6 +650,15 @@ class CaptureViewModel(
         )
         persist(output, roleOriginalsOf(shot, null), savedNote = note)
     }
+
+    /**
+     * 单张原片是否要按 HDR 双产物落库。
+     *
+     * 当前会话是 HDR，或者这张是顺序拍摄中已经按 JPEG_R 拍下的第一张——
+     * 即使翻转时相机降级为 SDR，也不能把已经到手的增益图丢掉。
+     */
+    private fun isHdrShot(shot: Shot): Boolean =
+        ultraHdrActive || (sequentialPrimaryHdr && shot === sequentialPrimary)
 
     /**
      * Ultra HDR 单张落库：
@@ -639,7 +727,7 @@ class CaptureViewModel(
             val target = if (mutableState.value.layout.primaryIsBack) LensRole.FRONT else LensRole.BACK
             watchdog.stop()
             try {
-                controller.bindLens(owner, host, target)
+                bindLensWithHdrFallback(owner, host, target)
                 // 翻转后绑定的是新物理相机，看门狗必须重新观察。
                 watchdog.watch(controller.activeCameraInfos, ::onDegrade)
                 mutableState.value = mutableState.value.copy(
@@ -677,10 +765,30 @@ class CaptureViewModel(
                     mutableState.value.settings.mirrorFront,
                     watermarkText(),
                 )
+                // 顺序双 HDR 时前后两路都可能各自带增益图；逐路保留原片，
+                // SDR 合成版仍是唯一可再编辑的成片。以真实字节为准：
+                // 即使翻转时降级为 SDR，第一张已经拍下的 HDR 原片也不能丢。
+                val hdrAttempted = sequentialPrimaryHdr || ultraHdrActive
+                val hdrLegs = if (hdrAttempted) {
+                    listOf(primary, secondary).filter { pipeline.inspect(it.jpeg).hasGainMap }
+                } else {
+                    emptyList()
+                }
+                val hdrNote = when {
+                    hdrLegs.isEmpty() && hdrAttempted -> "未检测到增益图，按普通 JPEG 处理"
+                    hdrLegs.size == 2 -> "HDR 原片已保留（前后各一张）"
+                    hdrLegs.size == 1 -> "HDR 原片已保留"
+                    else -> null
+                }
                 persist(
                     output,
                     roleOriginalsOf(primary, secondary),
-                    savedNote = saveSequentialHdrOriginal(primary, capturedAt),
+                    savedNote = hdrNote,
+                    beforeProcessed = if (hdrLegs.isNotEmpty()) {
+                        { hdrLegs.forEach { gallery.saveHdrOriginal(it.jpeg, capturedAt) } }
+                    } else {
+                        null
+                    },
                 )
             } catch (error: CancellationException) {
                 keepForRetry = true
@@ -710,6 +818,7 @@ class CaptureViewModel(
                     )
                 } else {
                     sequentialPrimary = null
+                    sequentialPrimaryHdr = false
                     mutableState.value = mutableState.value.copy(sequentialStage = SequentialStage.IDLE)
                 }
                 restoreSequentialLens()
@@ -723,7 +832,7 @@ class CaptureViewModel(
         watchdog.stop()
         try {
             val role = if (mutableState.value.layout.primaryIsBack) LensRole.BACK else LensRole.FRONT
-            controller.bindLens(owner, host, role)
+            bindLensWithHdrFallback(owner, host, role)
             watchdog.watch(controller.activeCameraInfos, ::onDegrade)
         } catch (error: CancellationException) {
             throw error
@@ -732,6 +841,37 @@ class CaptureViewModel(
                 error = error.message ?: "恢复取景失败",
             )
         }
+    }
+
+    /**
+     * 顺序拍摄翻转/恢复取景时必须沿用会话的 HDR 决策，否则第二路会退回普通 JPEG。
+     * 相机实际拒绝 JPEG_R 时降回 SDR 重绑一次并说明原因。
+     */
+    private suspend fun bindLensWithHdrFallback(
+        owner: androidx.lifecycle.LifecycleOwner,
+        host: CameraPreviewHost,
+        role: LensRole,
+    ) {
+        if (!ultraHdrActive) {
+            controller.bindLens(owner, host, role, ultraHdr = false)
+            return
+        }
+        try {
+            controller.bindLens(owner, host, role, ultraHdr = true)
+        } catch (error: IllegalArgumentException) {
+            fallbackToSdr()
+            controller.bindLens(owner, host, role, ultraHdr = false)
+        } catch (error: UnsupportedOperationException) {
+            fallbackToSdr()
+            controller.bindLens(owner, host, role, ultraHdr = false)
+        }
+    }
+
+    private fun fallbackToSdr() {
+        ultraHdrActive = false
+        mutableState.value = mutableState.value.copy(
+            hdrNote = "相机拒绝了 Ultra HDR 格式，已改用普通 JPEG",
+        )
     }
 
     private suspend fun finishCapture(pair: RawCapturePair) {
@@ -743,21 +883,6 @@ class CaptureViewModel(
             watermarkText(),
         )
         persist(output, roleOriginalsOf(pair.primary, pair.secondary))
-    }
-
-    /**
-     * 顺序拍摄只有第一张按 JPEG_R 绑定；这里以真实字节的增益图为准，
-     * 带增益图时另存独立 HDR 原片，SDR 合成版仍走普通落库。
-     */
-    private suspend fun saveSequentialHdrOriginal(shot: Shot, capturedAtMillis: Long): String? {
-        if (!ultraHdrActive) return null
-        val inspection: HdrInspection = pipeline.inspect(shot.jpeg)
-        return if (inspection.hasGainMap) {
-            gallery.saveHdrOriginal(shot.jpeg, capturedAtMillis)
-            "HDR 原片已保留"
-        } else {
-            "未检测到增益图，按普通 JPEG 处理"
-        }
     }
 
     private suspend fun persist(

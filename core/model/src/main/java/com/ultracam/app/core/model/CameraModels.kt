@@ -94,6 +94,14 @@ data class CameraCapabilities(
     val formats: Map<CaptureFormat, FormatCapability> = emptyMap(),
     val concurrentJpegSize: ImageSize? = null,
     val concurrentVerified: Boolean = false,
+    /**
+     * 默认后置 / 前置相机各自是否声明 JPEG_R 输出。
+     *
+     * 聚合的 [formats] 只能说明「有一台相机能拍 HDR」，无法回答「当前主画面镜头
+     * 能不能拍 HDR」。顺序拍摄会按版式切换主次，因此必须按角色判断，避免把
+     * JPEG_R 绑到不支持的前置相机上导致 CameraX 抛异常。
+     */
+    val ultraHdrRoles: Set<LensRole> = emptySet(),
     val probeError: String? = null,
 ) {
     fun formatCapability(format: CaptureFormat): FormatCapability =

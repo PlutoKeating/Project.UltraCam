@@ -2,6 +2,7 @@ package com.ultracam.app.core.render
 
 import com.ultracam.app.core.model.CapabilityLevel
 import com.ultracam.app.core.model.CaptureMode
+import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.StyleParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,12 +11,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Ultra HDR 双产物策略的纯 JVM 契约：
+ * Ultra HDR 双产物与会话准入的纯 JVM 契约：
  * - 原片字节永不重写，风格/水印/镜像只作用于 SDR 处理版；
  * - 没有增益图时按普通 JPEG 处理并明确提示；
- * - RAW 与 HDR 同快门互斥，并发 JPEG_R 只有 VERIFIED 才开放。
+ * - HDR 按实际镜头角色放开：单摄只要求后置，顺序要求前后都声明 JPEG_R；
+ * - 并发 JPEG_R 尚未接线，任何矩阵等级都不开放。
  */
 class HdrOutputPolicyTest {
+
+    private val bothRoles = setOf(LensRole.BACK, LensRole.FRONT)
+    private val backOnly = setOf(LensRole.BACK)
 
     private val gainMap = HdrInspection(
         hasGainMap = true,
@@ -23,6 +28,20 @@ class HdrOutputPolicyTest {
         height = 3000,
         gainMapWidth = 1000,
         gainMapHeight = 750,
+    )
+
+    private fun session(
+        mode: CaptureMode,
+        hdrRequested: Boolean = true,
+        capability: CapabilityLevel = CapabilityLevel.DECLARED,
+        primaryIsBack: Boolean = true,
+        declaredRoles: Set<LensRole> = bothRoles,
+    ): HdrSessionPlan = HdrOutputPolicy.session(
+        mode = mode,
+        hdrRequested = hdrRequested,
+        capability = capability,
+        primaryIsBack = primaryIsBack,
+        declaredRoles = declaredRoles,
     )
 
     @Test
@@ -76,65 +95,93 @@ class HdrOutputPolicyTest {
     }
 
     @Test
-    fun `RAW 与 HDR 同快门互斥`() {
+    fun `并发 HDR 尚未接线时任何矩阵等级都不开放`() {
+        for (level in listOf(
+            CapabilityLevel.DECLARED,
+            CapabilityLevel.UNVERIFIED,
+            CapabilityLevel.VERIFIED,
+        )) {
+            val plan = session(CaptureMode.CONCURRENT, capability = level)
+            assertEquals(
+                "并发 $level 也不能开放未接线的 JPEG_R",
+                HdrGate.Blocked(HdrGateReason.CONCURRENT_NOT_WIRED),
+                plan.gate,
+            )
+            assertFalse(plan.hdrActive)
+        }
+    }
+
+    @Test
+    fun `单摄 HDR 只依赖后置声明`() {
+        assertTrue("后置声明 JPEG_R 即可单摄 HDR", session(CaptureMode.SINGLE_BACK, declaredRoles = backOnly).hdrActive)
         assertEquals(
-            HdrGate.Blocked(HdrGateReason.RAW_HDR_EXCLUSIVE),
-            HdrOutputPolicy.gate(
-                mode = CaptureMode.SINGLE_BACK,
-                hdrRequested = true,
-                rawRequestedThisShutter = true,
-                capability = CapabilityLevel.VERIFIED,
-            ),
+            "只有前置声明时不能把单摄当 HDR",
+            HdrGate.Blocked(HdrGateReason.PRIMARY_ROLE_UNSUPPORTED),
+            session(CaptureMode.SINGLE_BACK, declaredRoles = setOf(LensRole.FRONT)).gate,
+        )
+        assertEquals(
+            "角色信息缺失时保守回退 SDR",
+            HdrGate.Blocked(HdrGateReason.PRIMARY_ROLE_UNSUPPORTED),
+            session(CaptureMode.SINGLE_BACK, declaredRoles = emptySet()).gate,
         )
     }
 
     @Test
-    fun `并发 HDR 只有 VERIFIED 才开放`() {
-        for (level in listOf(CapabilityLevel.DECLARED, CapabilityLevel.UNVERIFIED)) {
-            assertEquals(
-                "并发 $level 不能开放 JPEG_R",
-                HdrGate.Blocked(HdrGateReason.CONCURRENT_UNVERIFIED),
-                HdrOutputPolicy.gate(CaptureMode.CONCURRENT, true, false, level),
-            )
-        }
+    fun `顺序 HDR 需要前后两路都声明 JPEG_R`() {
+        assertTrue("前后都声明时顺序双 HDR 可用", session(CaptureMode.SEQUENTIAL).hdrActive)
         assertEquals(
-            "并发精确查询通过后才允许 JPEG_R",
-            HdrGate.Allowed,
-            HdrOutputPolicy.gate(CaptureMode.CONCURRENT, true, false, CapabilityLevel.VERIFIED),
+            "只有后置声明时顺序双 HDR 必须整体回退 SDR",
+            HdrGate.Blocked(HdrGateReason.SEQUENTIAL_ROLES_UNSUPPORTED),
+            session(CaptureMode.SEQUENTIAL, declaredRoles = backOnly).gate,
         )
     }
 
     @Test
-    fun `单摄与顺序 HDR 只需声明`() {
-        for (mode in listOf(CaptureMode.SINGLE_BACK, CaptureMode.SEQUENTIAL)) {
-            assertEquals(
-                "$mode 的 JPEG_R 只需 HAL 声明",
-                HdrGate.Allowed,
-                HdrOutputPolicy.gate(mode, true, false, CapabilityLevel.DECLARED),
-            )
-        }
+    fun `前置主画面缺少 JPEG_R 时不崩溃而是回退 SDR`() {
+        val plan = session(
+            CaptureMode.SEQUENTIAL,
+            primaryIsBack = false,
+            declaredRoles = backOnly,
+        )
+        assertEquals(LensRole.FRONT, plan.primaryRole)
+        assertEquals(LensRole.BACK, plan.secondaryRole)
+        assertEquals(HdrGate.Blocked(HdrGateReason.PRIMARY_ROLE_UNSUPPORTED), plan.gate)
+        assertFalse("前置主画面没有 JPEG_R 时不得启用 HDR", plan.hdrActive)
+    }
+
+    @Test
+    fun `镜头翻转恢复后仍按同一角色保持 HDR`() {
+        // restoreSequentialLens 回到初始主画面角色，决策必须与首次绑定完全一致。
+        val initial = session(CaptureMode.SEQUENTIAL, primaryIsBack = true)
+        val restored = session(CaptureMode.SEQUENTIAL, primaryIsBack = true)
+        assertEquals("恢复取景后的角色决策不能漂移", initial, restored)
+        assertTrue("恢复后必须继续使用 HDR", restored.hdrActive)
+        assertEquals(LensRole.BACK, restored.primaryRole)
+        assertEquals(LensRole.FRONT, restored.secondaryRole)
+
+        // 前置主画面同样在恢复后保持 HDR，前提是前置声明 JPEG_R。
+        val frontInitial = session(CaptureMode.SEQUENTIAL, primaryIsBack = false)
+        val frontRestored = session(CaptureMode.SEQUENTIAL, primaryIsBack = false)
+        assertEquals(frontInitial, frontRestored)
+        assertTrue("前置声明 JPEG_R 时恢复后仍保持 HDR", frontRestored.hdrActive)
+        assertEquals(LensRole.FRONT, frontRestored.primaryRole)
+    }
+
+    @Test
+    fun `没有 JPEG_R 或未请求 HDR 时明确回退`() {
         assertEquals(
-            "没有 JPEG_R 输出尺寸时必须拒绝",
+            "API 33 或缺少 JPEG_R 输出尺寸",
             HdrGate.Blocked(HdrGateReason.FORMAT_UNSUPPORTED),
-            HdrOutputPolicy.gate(
+            session(
                 CaptureMode.SINGLE_BACK,
-                true,
-                false,
-                CapabilityLevel.UNSUPPORTED,
-            ),
+                capability = CapabilityLevel.UNSUPPORTED,
+                declaredRoles = emptySet(),
+            ).gate,
         )
-    }
-
-    @Test
-    fun `未开启 HDR 时不干预普通快门`() {
         assertEquals(
+            "未请求 HDR 时不干预普通快门",
             HdrGate.NotRequested,
-            HdrOutputPolicy.gate(
-                mode = CaptureMode.SINGLE_BACK,
-                hdrRequested = false,
-                rawRequestedThisShutter = true,
-                capability = CapabilityLevel.DECLARED,
-            ),
+            session(CaptureMode.SINGLE_BACK, hdrRequested = false).gate,
         )
     }
 }

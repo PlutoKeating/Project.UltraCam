@@ -19,6 +19,7 @@ import com.ultracam.app.core.model.CameraCapabilities
 import com.ultracam.app.core.model.CameraSummary
 import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.ImageSize
+import com.ultracam.app.core.model.LensRole
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -102,7 +103,9 @@ class CameraXCapabilityProbe(
 
         val pair = findConcurrentPair(provider, infos)
         val backInfo = infos.firstOrNull { it.lensFacingOrNull() == CameraSelector.LENS_FACING_BACK }
+        val frontInfo = infos.firstOrNull { it.lensFacingOrNull() == CameraSelector.LENS_FACING_FRONT }
         val backCharacteristics = backInfo?.let { characteristicsOf(it) }
+        val frontCharacteristics = frontInfo?.let { characteristicsOf(it) }
         val pairBackCharacteristics = pair?.let { characteristicsOfId(it.backId) }
         val pairFrontCharacteristics = pair?.let { characteristicsOfId(it.frontId) }
 
@@ -112,9 +115,13 @@ class CameraXCapabilityProbe(
         val concurrentRawDeclared = pair != null &&
             hasOutputSizes(pairBackCharacteristics, ImageFormat.RAW_SENSOR) &&
             hasOutputSizes(pairFrontCharacteristics, ImageFormat.RAW_SENSOR)
-        val jpegRDeclared = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        val jpegRSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        val backJpegRDeclared = jpegRSupported &&
             hasOutputSizes(backCharacteristics, ImageFormat.JPEG_R)
-        val concurrentJpegRDeclared = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        val frontJpegRDeclared = jpegRSupported &&
+            hasOutputSizes(frontCharacteristics, ImageFormat.JPEG_R)
+        val jpegRDeclared = backJpegRDeclared
+        val concurrentJpegRDeclared = jpegRSupported &&
             pair != null &&
             hasOutputSizes(pairBackCharacteristics, ImageFormat.JPEG_R) &&
             hasOutputSizes(pairFrontCharacteristics, ImageFormat.JPEG_R)
@@ -161,6 +168,10 @@ class CameraXCapabilityProbe(
             formats = matrix.formats,
             concurrentJpegSize = matrix.concurrentJpegSize,
             concurrentVerified = matrix.concurrentVerified,
+            ultraHdrRoles = buildSet {
+                if (backJpegRDeclared) add(LensRole.BACK)
+                if (frontJpegRDeclared) add(LensRole.FRONT)
+            },
         )
     }
 

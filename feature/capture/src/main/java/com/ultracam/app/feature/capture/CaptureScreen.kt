@@ -367,7 +367,7 @@ private fun StatusLine(
     onDismissNote: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val message = state.error ?: state.degradeNote
+    val message = state.error ?: state.degradeNote ?: state.hdrNote
     Column(
         modifier = Modifier
             .fillMaxWidth()

@@ -86,7 +86,7 @@ data class SettingsSnapshot(
 )
 ```
 
-相机 DTO 同样归属 `core:model`：`CameraCapabilities`、`CameraSummary`、`ConcurrentPair`、`CameraIds`、`Negotiation`、`CaptureMode`、`CaptureHint`、`LensRole`、`DegradeReason`、`Shot`、`CapturePairResult`、`RawCapturePair`、`RawCameraTarget`、`RawCaptureResult`。这样 `core:render` 无需反向依赖 `core:camera`。
+相机 DTO 同样归属 `core:model`：`CameraCapabilities`、`CameraSummary`、`ConcurrentPair`、`CameraIds`、`Negotiation`、`CaptureMode`、`CaptureHint`、`LensRole`、`DegradeReason`、`Shot`、`CapturePairResult`、`RawCapturePair`、`RawCameraTarget`、`RawCaptureResult`。这样 `core:render` 无需反向依赖 `core:camera`。`CameraCapabilities.ultraHdrRoles` 记录默认后置/前置各自是否声明 JPEG_R；聚合的 `formats[ULTRA_HDR]` 不能代替它。
 
 ```kotlin
 data class RawCameraTarget(val cameraId: String, val role: LensRole)
@@ -385,15 +385,19 @@ object NoGainmapInspector : GainmapInspector                                 // 
 data class HdrRenderOutput(original: ByteArray, sdr: RenderOutput, inspection: HdrInspection)
 
 enum class HdrOutputNote { GAIN_MAP_PRESERVED, NO_GAIN_MAP }
-enum class HdrGateReason { RAW_HDR_EXCLUSIVE, CONCURRENT_UNVERIFIED, FORMAT_UNSUPPORTED }
+enum class HdrGateReason {
+    CONCURRENT_NOT_WIRED, PRIMARY_ROLE_UNSUPPORTED,
+    SEQUENTIAL_ROLES_UNSUPPORTED, FORMAT_UNSUPPORTED,
+}
 sealed interface HdrGate { data object NotRequested; data object Allowed; data class Blocked(reason) }
+data class HdrSessionPlan(gate: HdrGate, primaryRole: LensRole, secondaryRole: LensRole?)
 data class HdrOutputPlan(keepHdrOriginal: Boolean, produceSdr: Boolean, sdrMirrorFront: Boolean,
                          sdrStyle: StyleParams, sdrWatermark: String?, note: HdrOutputNote)
 object HdrOutputPolicy {
     fun plan(inspection: HdrInspection, style: StyleParams,
              mirrorFront: Boolean, watermarkText: String?): HdrOutputPlan
-    fun gate(mode: CaptureMode, hdrRequested: Boolean,
-             rawRequestedThisShutter: Boolean, capability: CapabilityLevel): HdrGate
+    fun session(mode: CaptureMode, hdrRequested: Boolean, capability: CapabilityLevel,
+                primaryIsBack: Boolean, declaredRoles: Set<LensRole>): HdrSessionPlan
 }
 
 object JpegIo           { fun decode(bytes, maxLongSide, mirrorHorizontally): Bitmap; fun encode(bitmap, quality): ByteArray }
@@ -408,8 +412,16 @@ object WatermarkPainter { fun paint(bitmap: Bitmap, text: String) }
 API 34+ 使用 `Bitmap.hasGainmap()` / `getGainmap()`；API 33 直接返回无增益图。
 `renderHdr` 永不重写 `original`（含增益图），只用 SDR 基础图生成 `sdr`；镜像、风格、水印只
 烘焙进 SDR 处理版。没有增益图时 `HdrOutputPlan.keepHdrOriginal = false`，按普通 JPEG 处理并
-以 `HdrOutputNote.NO_GAIN_MAP` 提示。`HdrOutputPolicy.gate` 保证 RAW 与 HDR 同快门互斥，并发
-JPEG_R 只有 `VERIFIED` 才开放（单摄/顺序只需 `DECLARED`）。首版不承诺 gain-map HDR HEIF。
+以 `HdrOutputNote.NO_GAIN_MAP` 提示。
+
+**HDR 会话准入**：`CameraCapabilities.ultraHdrRoles` 暴露默认后置/前置各自是否声明 JPEG_R，
+`HdrOutputPolicy.session` 据此按实际镜头角色裁决。单摄固定后置，只要求后置声明；顺序拍摄按版式
+决定主次，要求前后两路都声明，否则整体回退 SDR（`PRIMARY_ROLE_UNSUPPORTED` /
+`SEQUENTIAL_ROLES_UNSUPPORTED`），并通过 `CaptureUiState.hdrNote` 说明原因。翻转与恢复取景
+必须把同一 `hdrActive` 传给 `CameraController.bindLens`，否则第二路会退回普通 JPEG。并发 JPEG_R
+尚未接线，`CONCURRENT_NOT_WIRED` 对任何矩阵等级都关闭；`CameraController` 只对单摄/顺序绑定
+JPEG_R。相机实际拒绝格式时，会话边界捕获 `IllegalArgumentException` /
+`UnsupportedOperationException`，降回 SDR 重绑一次并提示，不崩溃。首版不承诺 gain-map HDR HEIF。
 
 ---
 
