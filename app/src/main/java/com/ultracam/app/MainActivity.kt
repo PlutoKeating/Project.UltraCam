@@ -18,30 +18,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.ultracam.app.ui.components.PermissionScreen
+import com.ultracam.app.ui.components.PermissionUiState
 import com.ultracam.app.ui.nav.UltraCamNavHost
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTheme
 
 class MainActivity : ComponentActivity() {
 
-    private var hasCamera by mutableStateOf(false)
-    private var permissionRequested by mutableStateOf(false)
+    private var permissionState by mutableStateOf(PermissionUiState.EXPLAIN)
+    private var cameraPermissionRequested = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
-        permissionRequested = true
-        hasCamera = granted[Manifest.permission.CAMERA] ?: hasCameraPermission()
+        cameraPermissionRequested = true
+        val cameraGranted = granted[Manifest.permission.CAMERA] ?: hasCameraPermission()
+        permissionState = permissionStateAfterResult(
+            cameraGranted = cameraGranted,
+            requested = true,
+            shouldShowRationale = shouldShowCameraRationale(),
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        hasCamera = hasCameraPermission()
-        if (!hasCamera) {
-            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
-        }
+        permissionState = permissionStateAfterResult(
+            cameraGranted = hasCameraPermission(),
+            requested = false,
+            shouldShowRationale = false,
+        )
         val graph = (application as UltraCamApplication).graph
         setContent {
             UltraCamTheme {
@@ -50,24 +57,13 @@ class MainActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(Qz.Void),
                 ) {
-                    if (hasCamera) {
+                    if (permissionState == PermissionUiState.GRANTED) {
                         UltraCamNavHost(graph)
                     } else {
                         PermissionScreen(
-                            permanentlyDenied = permissionRequested,
-                            onRequest = {
-                                permissionLauncher.launch(
-                                    arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO),
-                                )
-                            },
-                            onOpenSettings = {
-                                startActivity(
-                                    Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.fromParts("package", packageName, null),
-                                    ),
-                                )
-                            },
+                            state = permissionState,
+                            onRequest = ::requestCameraPermission,
+                            onOpenSettings = ::openAppSettings,
                         )
                     }
                 }
@@ -77,10 +73,55 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        hasCamera = hasCameraPermission()
+        permissionState = when {
+            hasCameraPermission() -> PermissionUiState.GRANTED
+            cameraPermissionRequested -> permissionStateAfterResult(
+                cameraGranted = false,
+                requested = true,
+                shouldShowRationale = shouldShowCameraRationale(),
+            )
+            else -> permissionState
+        }
     }
+
+    private fun requestCameraPermission() {
+        cameraPermissionRequested = true
+        permissionState = PermissionUiState.REQUESTING
+        permissionLauncher.launch(
+            arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO),
+        )
+    }
+
+    private fun openAppSettings() {
+        startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null),
+            ),
+        )
+    }
+
+    private fun shouldShowCameraRationale(): Boolean =
+        shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
 
     private fun hasCameraPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
+}
+
+/**
+ * 区分「还没请求」「拒绝但可再问」「永久拒绝」。
+ *
+ * `shouldShowRequestPermissionRationale` 在首次请求前也是 false，所以必须配合
+ * 已请求标记；否则应用会把从未询问过的状态误判成永久拒绝。
+ */
+internal fun permissionStateAfterResult(
+    cameraGranted: Boolean,
+    requested: Boolean,
+    shouldShowRationale: Boolean,
+): PermissionUiState = when {
+    cameraGranted -> PermissionUiState.GRANTED
+    !requested -> PermissionUiState.EXPLAIN
+    shouldShowRationale -> PermissionUiState.DENIED
+    else -> PermissionUiState.PERMANENTLY_DENIED
 }

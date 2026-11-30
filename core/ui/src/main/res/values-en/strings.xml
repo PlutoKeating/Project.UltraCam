@@ -2,6 +2,7 @@
 <resources>
     <!-- General -->
     <string name="action_dismiss">Tap to dismiss</string>
+    <string name="action_retry">Try again</string>
     <string name="busy_working">Working</string>
     <string name="swap_back">Main frame: back</string>
     <string name="swap_front">Main frame: front</string>
@@ -12,6 +13,7 @@
     <string name="capture_mode_single">Single camera · back only</string>
     <string name="capture_mode_video">Recording · composited</string>
     <string name="capture_saved">Saved</string>
+    <string name="capture_silent">Silent recording</string>
     <string name="recording_channel_name">Recording status</string>
     <string name="recording_notification_title">UltraCam is recording</string>
     <string name="recording_notification_text">Return to the viewfinder, or stop to save</string>
@@ -29,13 +31,17 @@
     <string name="layout_blend">Blend</string>
     <string name="mode_photo">Photo</string>
     <string name="mode_video">Video</string>
+    <string name="capture_primary_back">Back</string>
+    <string name="capture_primary_front">Front</string>
     <string name="raw_mode_single">RAW · Single back</string>
     <string name="raw_mode_dual">RAW · Sequential dual</string>
     <string name="style_intensity">Intensity</string>
 
     <!-- Permission -->
+    <string name="permission_kicker">CAMERA · PERMISSION</string>
     <string name="permission_title">Camera access needed</string>
     <string name="permission_body">Preview, the shutter and dual capture all need the camera. The microphone is only used for video sound; photos work without it.</string>
+    <string name="permission_denied_body">Camera access was denied. Preview and the shutter both need it; tap Try again to ask the system once more. The microphone is optional and only affects video sound.</string>
     <string name="permission_action">Grant access</string>
     <string name="permission_open_settings">Open system settings</string>
     <string name="permission_settings_hint">Access was denied and the system will not ask again. Turn it on in settings.</string>

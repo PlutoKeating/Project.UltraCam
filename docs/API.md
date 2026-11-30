@@ -612,9 +612,16 @@ app 的能力探测与设置页 HEIF 开关注入同一结论，因此“编码�
 object R                         // namespace = com.ultracam.app.core.ui
 object Qz                        // 颜色、间距、字体、圆角令牌
 @Composable fun UltraCamTheme(content: @Composable () -> Unit)
-@Composable fun PermissionScreen(permanentlyDenied, onRequest, onOpenSettings)
+
+enum class PermissionUiState { EXPLAIN, REQUESTING, DENIED, PERMANENTLY_DENIED, GRANTED }
+@Composable fun PermissionScreen(state: PermissionUiState, onRequest, onOpenSettings)
 @Composable fun ScreenHeader(...); @Composable fun StyleStrip(...)
 ```
+
+`PermissionScreen` 首次进入只解释权限用途，用户点主按钮后才由 `app` 发起系统请求；拒绝与永久拒绝用
+`shouldShowRequestPermissionRationale` 加已请求标记区分，永久拒绝的唯一主动作是打开系统设置。
+相机权限是硬门槛，麦克风拒绝只影响录像音轨。`StyleStrip` 的风格名通过
+`StylePreset.name(chinese)` 按当前 Compose `LocalConfiguration` 的 locale 选择，不硬编码中文。
 
 `app_name` 是不可翻译资源。共享 UI 通过 `api(project(":core:model"))` 公开组件签名中的模型类型；feature 只消费主题与组件，不反向依赖 `app`。
 

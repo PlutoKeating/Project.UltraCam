@@ -4,6 +4,7 @@
 
     <!-- 通用 -->
     <string name="action_dismiss">点此关闭</string>
+    <string name="action_retry">重试</string>
     <string name="busy_working">处理中</string>
     <string name="swap_back">主画面：后置</string>
     <string name="swap_front">主画面：前置</string>
@@ -14,6 +15,7 @@
     <string name="capture_mode_single">单摄 · 仅后置</string>
     <string name="capture_mode_video">录制 · 合成输出</string>
     <string name="capture_saved">已保存</string>
+    <string name="capture_silent">无声录制</string>
     <string name="recording_channel_name">录像状态</string>
     <string name="recording_notification_title">UltraCam 正在录像</string>
     <string name="recording_notification_text">返回取景继续，或点按结束并保存</string>
@@ -31,13 +33,17 @@
     <string name="layout_blend">叠化</string>
     <string name="mode_photo">照片</string>
     <string name="mode_video">视频</string>
+    <string name="capture_primary_back">后置</string>
+    <string name="capture_primary_front">前置</string>
     <string name="raw_mode_single">RAW · 单后置</string>
     <string name="raw_mode_dual">RAW · 顺序双</string>
     <string name="style_intensity">强度</string>
 
     <!-- 权限 -->
+    <string name="permission_kicker">相机 · 权限</string>
     <string name="permission_title">需要相机权限</string>
     <string name="permission_body">取景、快门、前后同拍都依赖相机权限。录音权限只用于录制视频的声音，不授予也能拍照。</string>
+    <string name="permission_denied_body">相机权限被拒绝。取景和快门都需要它；点「重试」会再次请求系统弹窗。麦克风可以拒绝，只影响录像声音。</string>
     <string name="permission_action">授予权限</string>
     <string name="permission_open_settings">去系统设置开启</string>
     <string name="permission_settings_hint">权限已被拒绝。系统不再弹窗，只能到设置里手动打开。</string>

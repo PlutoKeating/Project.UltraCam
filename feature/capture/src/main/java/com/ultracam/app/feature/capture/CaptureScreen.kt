@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
@@ -195,6 +196,7 @@ fun CaptureContent(
     onManualFocus: (Float) -> Unit,
 ) {
     val enabled = state.actionEnabled
+    val chinese = LocalConfiguration.current.locales[0].language == "zh"
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -252,7 +254,7 @@ fun CaptureContent(
         StyleStrip(
             presets = state.styleEntries,
             selectedId = state.selectedEntryId,
-            chinese = true,
+            chinese = chinese,
             onSelect = { preset -> if (enabled) onPreset(preset) },
             thumbnails = state.thumbnails,
             modifier = Modifier
@@ -382,7 +384,7 @@ private fun StatusLine(
             Spacer(Modifier.width(Qz.Space.sm))
             if (state.recordingActive && !state.recordingWithAudio) {
                 Mono(
-                    text = "无声录制",
+                    text = stringResource(R.string.capture_silent),
                     color = Qz.Amber,
                     size = Qz.TypeScale.mono,
                     modifier = Modifier.testTag("capture_silent"),
@@ -412,7 +414,7 @@ private fun StatusLine(
                 )
                 if (state.error != null) {
                     Mono(
-                        text = "重试",
+                        text = stringResource(R.string.action_retry),
                         color = Qz.Ice,
                         modifier = Modifier
                             .padding(horizontal = Qz.Space.xs)
@@ -563,7 +565,9 @@ private fun LayoutRow(
             modifier = Modifier.gated(enabled, "capture_layout_row"),
         )
         Mono(
-            text = if (layout.primaryIsBack) "后置" else "前置",
+            text = stringResource(
+                if (layout.primaryIsBack) R.string.capture_primary_back else R.string.capture_primary_front,
+            ),
             color = Qz.InkSecondary,
             modifier = Modifier
                 .clip(RoundedCornerShape(Qz.Radius.xs))
