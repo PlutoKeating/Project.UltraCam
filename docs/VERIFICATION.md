@@ -370,7 +370,7 @@ tests="7" failures="6"
   permissionScreenActionsAreLabelledAndTouchable  Actual height 14.48dp < 48dp
 ```
 
-> 初次提交的遍历用例只比较了几何 bounds，已在修复轮替换为真实语义树顺序断言，见 11.4。
+> 初次提交的遍历用例只比较了几何 bounds，已在修复轮替换为真实语义树顺序断言，见第 12 节。
 
 GREEN（最终门控，`JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64`）：
 
@@ -384,11 +384,11 @@ ANDROID_SERIAL=emulator-5556 ./gradlew \
 
 | 项 | 结果 |
 |---|---|
-| `:app:connectedDebugAndroidTest` | 22/22（初次提交；修复轮为 24/24，见 11.4） |
-| `:feature:capture:connectedDebugAndroidTest` | 2/2（初次提交；修复轮为 6/6，见 11.4） |
-| `ContrastTokenTest` | 4/4（初次提交；修复轮改为 2/2，全部正常文本 token ≥4.5:1，见 11.4） |
+| `:app:connectedDebugAndroidTest` | 22/22（初次提交；修复轮为 24/24，见第 12 节） |
+| `:feature:capture:connectedDebugAndroidTest` | 2/2（初次提交；修复轮为 6/6，见第 12 节） |
+| `ContrastTokenTest` | 4/4（初次提交；修复轮改为 2/2，全部正常文本 token ≥4.5:1，见第 12 节） |
 | `PermissionStateTest` | **5/5**：8 种 `permissionStateAfterResult` 组合 |
-| `./gradlew testDebugUnitTest` | **213 项全通过**，0 failure / 0 error / 0 skipped |
+| `./gradlew testDebugUnitTest` | **213 项全通过**（初次提交；修复轮为 211，见 12.3），0 failure / 0 error / 0 skipped |
 | `lintDebug` | **0 error**；`ModifierParameter` 新增 0 条；既有 `ObsoleteSdkInt`/`UseKtx` 等 warning 不变 |
 | `assembleDebug` | 通过 |
 | `python3 tools/typecheck.py` | exit 0，编译 91 个 Kotlin 文件 |
@@ -412,11 +412,11 @@ ANDROID_SERIAL=emulator-5556 ./gradlew \
 已知且不在本任务范围：
 
 1. 拍摄页顶栏仍被系统状态栏覆盖（点击 y≈95px 被系统拦截）——目标 SDK 36 的 edge-to-edge inset
-   归 Task 3「Insets, Narrow Screens and Font Scaling」。
+   已在 Task 3 修复，见第 13 节。
 2. 320dp 窄屏下的顶栏已在修复轮改为两行布局；360/412dp 由 `CaptureTopBarLayoutTest` 断言
-   信息不裁剪、五枚控件均 ≥48dp。320dp 的系统 inset 与截图门控仍归 Task 3。
+   信息不裁剪、五枚控件均 ≥48dp。320dp + fontScale 1.3 的截图与布局断言已在 Task 3 补齐，见第 13 节。
 3. `feature:capabilities` 的「重新探测」文字按钮不在本任务文件清单内，仍是裸 `clickable`；
-   若 Task 3 触碰该页，应同时补 48dp 与 role。
+   已在 Task 3 补 48dp 命中区、Button role 与本地化描述，见第 13 节。
 
 ---
 
@@ -479,7 +479,92 @@ git diff --check
 
 ### 12.4 仍保留的风险
 
-- 拍摄页顶栏仍位于系统状态栏之下（点击会被系统拦截），inset 归 Task 3。
+- 拍摄页顶栏在 Task 3 已移入 `safeDrawing`，不再被状态栏覆盖（见第 13 节）。
 - `InkQuiet` 的提亮会略微改变分组标签/元信息的视觉层级；这是满足 4.5:1 的必要代价。
-- `feature:capabilities` 的“重新探测”文字按钮仍不在本任务文件清单内。
+- `feature:capabilities` 的“重新探测”文字按钮已在 Task 3 补齐 48dp 与 role（见第 13 节）。
 - TalkBack 真实朗读仍需要装了 TalkBack 的真机；模拟器只验证语义树、角色/状态与命中尺寸。
+
+---
+
+## 13. 安全区域、窄屏与字体缩放（UI Task 3，2026-12-01）
+
+### 13.1 环境与截图测试配置
+
+- API 34 模拟器 `emulator-5556`（AVD `PixoTapTest`，1080×2400，128px 状态栏、63px 手势导航栏，2.625×）。
+- JDK 17（`JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64`），AGP 9.5.3，Gradle 9.9.3。
+- Compose 截图测试采用 **AGP 9.5 test suites**，引擎 `com.android.tools.screenshot` **0.0.1-alpha16**；
+  `gradle.properties` 同时打开：
+
+  ```properties
+  android.experimental.enableScreenshotTest=true
+  android.experimental.testSuiteSupport=true
+  ```
+
+- 三个 feature 模块各自声明 `testOptions.screenshotTests.create("screenshotTest")`，
+  `targetVariants.add("debug")`。任务名由 `./gradlew tasks --all` 发现，未在文档或脚本中硬编码：
+  - `:feature:capture:updateDebugScreenshotTestDefaultTestSuite` / `:feature:capture:testDebugScreenshotTestDefaultTestSuite`
+  - `:feature:gallery:updateDebugScreenshotTestDefaultTestSuite` / `:feature:gallery:testDebugScreenshotTestDefaultTestSuite`
+  - `:feature:settings:updateDebugScreenshotTestDefaultTestSuite` / `:feature:settings:testDebugScreenshotTestDefaultTestSuite`
+- 参考图目录：`feature/*/src/screenshotTestDefaultDebug/reference/<包名>/<测试类>/`。
+- **已知工具缺陷与规避**：AGP 9.5.3 的 screenshot suite 不把截图变体的 linked `R.jar` 放进
+  layoutlib 运行时，`ComposeViewAdapter` 会因 `androidx.customview.poolingcontainer.R$id` /
+  `androidx.lifecycle.runtime.R$id` 缺失而无法初始化。三个模块的 suite 因此以 `runtimeOnly`
+  加入 `intermediates/compile_and_runtime_r_class_jar/debugScreenshotTest/processDebugScreenshotTestResources/R.jar`，
+  并让 screenshot test task `dependsOn("processDebugScreenshotTestResources")`，保证干净构建时先生成该文件。
+  这是构建期规避，不进入 APK；AGP 修复后可删除。
+
+### 13.2 RED
+
+| 用例 | 回退方式 | 结果 |
+|---|---|---|
+| `WindowInsetsTest` | 在加入 `enableEdgeToEdge` + `safeDrawing` 前运行 | 失败：`capture top bar starts at 115.0px, status bar is 128px` |
+| `CaptureTopBarLayoutTest` | 把状态提示恢复为 `maxLines=1`、`SegmentedRow` 恢复为单行 `Row` | `tests=9 failures=6`：`capture_hint` 在 320/360dp（1.0 与 1.3）均 `overflowHeight=true`；`Blend` 不可见；版式标签实际宽度 24dp < 48dp |
+| 三个 screenshot suite | 先生成参考图前运行 validate 任务 | `ScreenshotImageNotFoundException: Reference image file does not exist (.../reference/...png)` |
+
+### 13.3 GREEN
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./gradlew \
+  :feature:capture:testDebugScreenshotTestDefaultTestSuite \
+  :feature:gallery:testDebugScreenshotTestDefaultTestSuite \
+  :feature:settings:testDebugScreenshotTestDefaultTestSuite \
+  :app:connectedDebugAndroidTest \
+  :feature:capture:connectedDebugAndroidTest \
+  :feature:gallery:connectedDebugAndroidTest \
+  :feature:settings:connectedDebugAndroidTest \
+  testDebugUnitTest lintDebug assembleDebug
+```
+
+| 项 | 结果 |
+|---|---|
+| screenshot suite（capture/gallery/settings） | 各 **6/6**：320/360/412dp × fontScale 1.0/1.3 × zh/en |
+| `:app:connectedDebugAndroidTest` | **25/25**（新增 `WindowInsetsTest`） |
+| `:feature:capture:connectedDebugAndroidTest` | **11/11**（`CaptureTopBarLayoutTest` 9、`LocalePresetNameTest` 2） |
+| `:feature:gallery:connectedDebugAndroidTest` | **3/3**（新增 `GalleryGridLayoutTest`） |
+| `:feature:settings:connectedDebugAndroidTest` | **1/1**（新增 `SettingsNarrowLayoutTest`） |
+| 根 `testDebugUnitTest` / `lintDebug` / `assembleDebug` | 211/211 / 0 error / 通过 |
+| `python3 tools/typecheck.py` / `bash tools/jvm_tests.sh` | exit 0 / `OK (192 tests)` |
+
+### 13.4 截图结论（本机 layoutlib，非真机）
+
+- 拍摄页：320dp + fontScale 1.3（en）顶栏模式与分辨率完整显示；四个版式选项自动换到第二行，
+  `Side by side` 不再被裁掉；底栏、风格条、快门仍在 320dp 宽度内。
+- 相册：320dp + fontScale 1.3 仍为 **3 列**，前三格同行，第四格换行（`GalleryGridLayoutTest` 同时断言）。
+- 设置页：320dp + fontScale 1.3 内容纵向滚动，开关行 ≥48dp；`SettingsNarrowLayoutTest` 滚动到底部
+  的 `settings_about` 并断言其文本无裁剪。
+- 参考图以黑色画布、中文/英文字符串与真实 `Qz` 令牌渲染；它们是本机视觉证据，不替代真机字体与
+  TalkBack 走查。
+
+### 13.5 模拟器实际界面核对
+
+把 Debug APK 安装到 `emulator-5556`，授予相机/麦克风后启动拍摄页，`uiautomator dump` 与
+`dumpsys window` 实测（屏幕 1080×2400；状态栏 0–128px；导航栏 2337–2400px）：
+
+| 元素 | 实测 bounds |
+|---|---|
+| 模式文字 | `[72,146][579,187]`，在状态栏 128px 之下 |
+| Manual / Flash / 能力 / 设置 / 相册 | `[45,243][171,369]` 等，均为 126×126px（48dp） |
+| 快门 | `[451,2100][630,2279]`，底边在导航栏 2337px 之上 |
+| 版式选项 | `Corner [45,1767][171,1893]`、`Side by side [430,1767][674,1893]`，均 ≥48dp |
+
+系统栏为透明样式，页面背景仍是纯黑 `Qz.Void`；预览内容、状态提示与底栏全部落在安全区域内。

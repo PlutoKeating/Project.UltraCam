@@ -94,6 +94,23 @@ python3 tools/typecheck.py
 bash tools/jvm_tests.sh
 ```
 
+Compose 截图测试使用 AGP 9.5 test suites（引擎 `0.0.1-alpha16`）。任务名由 AGP 生成，可用
+`./gradlew tasks --all | grep -i screenshot` 查看；当前三个 feature 模块为：
+
+```bash
+# 生成/更新参考图（人工 eyeball 后再提交 src/screenshotTestDefaultDebug/reference）
+./gradlew :feature:capture:updateDebugScreenshotTestDefaultTestSuite \
+          :feature:gallery:updateDebugScreenshotTestDefaultTestSuite \
+          :feature:settings:updateDebugScreenshotTestDefaultTestSuite
+
+# 校验
+./gradlew :feature:capture:testDebugScreenshotTestDefaultTestSuite \
+          :feature:gallery:testDebugScreenshotTestDefaultTestSuite \
+          :feature:settings:testDebugScreenshotTestDefaultTestSuite
+```
+
+截图覆盖 320/360/412dp、fontScale 1.0/1.3、中文/英文，只作为本机视觉证据，不替代真机验收。
+
 `typecheck.py` 动态扫描 `app`、`core/*`、`feature/*` 并生成 `core:ui` R / app BuildConfig 桩；`jvm_tests.sh` 动态扫描全部模块的纯 JVM 源文件与测试。
 
 详见 [VERIFICATION.md](VERIFICATION.md)。

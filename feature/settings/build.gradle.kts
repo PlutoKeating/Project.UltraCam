@@ -24,6 +24,34 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        screenshotTests.create("screenshotTest") {
+            engineVersion = libs.versions.screenshot.get()
+            targetVariants.add("debug")
+            // AGP 9.5.3 不把 screenshot variant 的 linked R.jar 放进 layoutlib 运行时；
+            // 缺少依赖库的 R$id 会让 ComposeViewAdapter 在渲染前初始化失败。
+            val linkedRClassJar = layout.buildDirectory.file(
+                "intermediates/compile_and_runtime_r_class_jar/debugScreenshotTest/" +
+                    "processDebugScreenshotTestResources/R.jar",
+            )
+            dependencies {
+                runtimeOnly(files(linkedRClassJar))
+                implementation(libs.compose.ui.tooling)
+                implementation(libs.screenshot.validation.api)
+            }
+        }
+    }
+
+    // R.jar 由资源处理任务生成；测试运行时才读取它，因此显式排序，避免干净构建时文件尚未生成。
+    tasks.configureEach {
+        if (
+            (name.startsWith("test") || name.startsWith("update")) &&
+            name.endsWith("ScreenshotTestDefaultTestSuite")
+        ) {
+            dependsOn("processDebugScreenshotTestResources")
+        }
+    }
 }
 
 dependencies {
