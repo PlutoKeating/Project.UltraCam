@@ -121,6 +121,8 @@ feature/capabilities/      设备能力报告
 
 录像落盘走消费方定义的 `RecordingPersistence` 端口（`core:camera`），由 `core:storage` 的 `CapturePersistenceService` 实现：CameraX 写私有 `.partial`，Finalize 后同目录原子 rename 为 `.ready`，再以 `UltraCam_<captureId>.mp4` 确定性发布到 `DCIM/UltraCam`。发布账本先写 captureId/capturedAt/hasAudio，成功后再补尺寸与 URI；账本用临时文件原子替换。失败保留 `.ready` 并允许重试，不可播放的 partial 隔离到 `.corrupt` 而不删除；任何路径都不留下永久 `IS_PENDING`，重复发布不会新增 MediaStore 行。进程重启时按账本幂等恢复为 PUBLISHED / READY / CORRUPT。
 
+录像会话属于进程级前台 Service，不属于页面：`RecordingSessionCoordinator` 用 Mutex 串行 start/stop，Finalize 只消费一次；`CameraRecordingService` 先 `startForeground` 再绑定相机，`START_NOT_STICKY`，null intent 不恢复录制，按实际音频权限声明 camera 或 camera|microphone 前台类型。页面 attach/detach 只替换 SurfaceProvider，不 unbind、不停录制；页面 stop 与通知 stop 共用 `stop()` 终态出口。终态先释放 wake lock/通知/相机，再由页面观察 `RecordingState` 用自己的 owner 重开预览，避免把预览挂在正在 `stopSelf()` 的 Service 上。`RecordingStateReducer` 是录像状态的唯一裁决点：自发 Finalize 暂存、`Stop` 时重放；20 秒等待超时进入 `FAILED` 且保留 `.partial` 供恢复扫描接手。界面只读这一份 `RecordingState`，不另起计时器，忙碌或录制中统一禁用会重绑会话的入口。
+
 ## 6. 风格系统
 
 ```kotlin
@@ -164,6 +166,7 @@ data class StyleParams(
 - `AppGraph` 持有进程级 `CameraSession`，后者独占 `ProcessCameraProvider`，**不放进 ViewModel**；feature ViewModel 只编排会话、设置与页面状态。
 - `unbindAll()` 是进程级操作，全局唯一 owner 是 `CameraSession` / `CameraController`。
 - 页面切换必须显式 `unbind()`；相机资源在离开页面时释放。
+- 录制期间是例外：相机归前台 Service 的 coordinator 所有，页面离开只摘 Surface；终态后才由仍附着的页面重开预览。页面上的计时器不存在，elapsed 只来自 coordinator 的 `RecordingState.elapsedNanos`。
 
 ## 9. 错误处理
 
@@ -177,7 +180,7 @@ data class StyleParams(
 - 构建：JDK 17、AGP 9.5.3、Gradle 9.9.3、Kotlin 2.4.21、Compose BOM 2026.11.01、CameraX 1.7.0、compileSdk 37.1 / minSdk 33 / targetSdk 36。见 [QUICK_START.md](QUICK_START.md)。
 - 根任务门控：先将 `JAVA_HOME` 指向 JDK 17，再执行 `./gradlew testDebugUnitTest lintDebug assembleDebug`；离线补充检查为 `python3 tools/typecheck.py` 与 `bash tools/jvm_tests.sh`。
 - 可选 CI 模板：`docs/ci/android.yml`，启用后使用同样的三个根任务并上传 APK、测试与 lint 报告。
-- 验证分层：Gradle 单元测试与 lint → 离线类型检查 / 纯 JVM 测试 → 真机手动验收（能力探针输出 + 拍摄样张）→ 仪器测试（仅在有设备时）。当前环境与结果见 [VERIFICATION.md](VERIFICATION.md)。
+- 验证分层：Gradle 单元测试与 lint → 离线类型检查 / 纯 JVM 测试 → 仪器测试（Compose 界面契约 + 录像状态机，API 34 模拟器为 smoke）→ 真机手动验收（HAL、格式、锁屏、通知栏、来电、低存储）。当前环境与结果见 [VERIFICATION.md](VERIFICATION.md)。模拟器只证明界面与状态投影，不替代真机 HAL / 格式 / 稳定性结论。
 
 ## 11. 路线图
 

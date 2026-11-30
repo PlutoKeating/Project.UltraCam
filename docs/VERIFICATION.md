@@ -1,6 +1,6 @@
 # 验证记录
 
-> 记录时间：2026-11-30。对应 Task 8 多模块收口提交；所有命令都可复现。
+> 记录时间：2026-11-30。对应 Task 8 多模块收口提交，并补记录像可靠性 Task 6 的仪器测试与真机门控（第 9 节）；所有命令都可复现。
 
 ## 1. 环境与方法
 
@@ -147,4 +147,63 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 8. 对应提交
 
-见 `git log --oneline`。本次提交信息：`refactor: 完成多模块迁移并更新开发工具链`。
+见 `git log --oneline`。本次提交信息：`refactor: 完成多模块迁移并更新开发工具链`。录像可靠性的前置提交见 `git log --oneline -- core/camera core/storage`；Task 6 提交信息见下一节。
+
+---
+
+## 9. 录像交互与仪器测试（Task 6）
+
+### 9.1 环境、证据分级与结果
+
+- API 34 模拟器：`emulator-5556`（AVD `PixoTapTest`，`sdk_gphone64_x86_64`，Android 14）在本机可用。
+- 命令：`JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./gradlew :app:connectedDebugAndroidTest`
+- 结果：`com.ultracam.app.RecordingLifecycleTest` **9 项全部通过**，0 failure / 0 skipped，最终一次 9.178s。运行器 `androidx.test.runner.AndroidJUnitRunner`；`app` 增加 `androidx.test:{runner,core,ext:junit}`、`ui-test-junit4` 与 debug `ui-test-manifest`（版本经 `libs.versions.toml` 别名管理）。
+- 这些结果是**模拟器 smoke**：只证明界面契约、统一状态投影与状态机终态收敛。**不证明**相机 HAL、双摄并发、MP4 格式/音轨、真实锁屏、通知栏点击、来电或长时间稳定性；这些留给第 9.3 节的真机门控。
+- 物理机 `e3832d36`（Android 36，型号 `2201123G`）在线，但本任务没有在它上面执行验收，也没有把它的结果写进任何通过结论。
+
+### 9.2 仪器测试覆盖矩阵
+
+| 用例 | 模拟器实际验证 | 不在模拟器范围内 |
+|---|---|---|
+| `timerFollowsUnifiedRecordingStateAcrossBackgroundAndLockScreen` | 计时文本只跟随 `RecordingState.elapsedNanos`（00:05 → 00:09），阶段不变；页面没有独立计时器 | 真实锁屏断电、真实后台进程优先级 |
+| `conflictingActionsDisabledWhileRecording` | 模式/RAW/版式/主次/风格/手动入口被标记 disabled；内层 RAW 按钮即使被点击，回调计数仍为 0 | 真机触摸冲突与相机重绑后的 HAL 行为 |
+| `conflictingActionsEnabledWhenIdleAndDisabledWhenBusy` | 空闲可用、忙碌禁用；RAW 回调从 0 变 1 后再被忙碌挡住 | — |
+| `errorShowsExplicitRecoveryAction` | 错误文案可见，`capture_error_action` 可点击并触发恢复回调 | 真实 Finalize 失败后的文件恢复扫描结果 |
+| `silentRecordingIsLabelledWhenAudioDisabled` | `recordingWithAudio=false` 时显示「无声录制」，true 时不显示 | 系统拒绝 `RECORD_AUDIO` 后实际 MP4 是否无音轨 |
+| `finalizeTimeoutFeedsErrorPromptAndRecoveryAction` | 用真实 reducer 注入 `FinalizeTimedOut`，得到 `FAILED` + `.partial` 保留 + 精确错误文案，界面显示并提供恢复动作 | 真实 CameraX 20 秒停止超时（非注入） |
+| `terminalStatesStopPresentationForBothStopEntries` | `SAVED` 与 `FAILED` 都收敛为「不在录制」的界面，快门重新可用 | 通知栏按钮的真实点击路径 |
+| `pageDetachAndAttachKeepRecordingPhase` | `PageDetached` / `PageAttached` 不改变阶段与 elapsed | 真实 Activity 生命周期与前台 Service 绑定 |
+| `pageStopAndNotificationStopShareOneTerminalState` | 两次 `Stop` 幂等，终态与页面停止一致 | 真实通知 PendingIntent 投递 |
+
+TDD 记录：先写测试并运行，`:app:compileDebugAndroidTestKotlin` 因 `CaptureContent` 为 private、`CaptureUiState.recording` 仍是 `Boolean`、缺少 `onRetry` / `recordingWithAudio` 而报 `INVISIBLE_REFERENCE` / 类型不匹配 / `UNRESOLVED_REFERENCE`（RED）；实现统一 `RecordingState`、门控与恢复动作后，同一命令 GREEN，9/9 通过。
+
+### 9.3 真机门控（未执行，不能由模拟器结果替代）
+
+按第 5 节清单完成后，额外确认以下录像与可靠性场景：
+
+1. **双摄录像前后画面 identity**：录制前记录取景页主画面与小窗内容/位置/主次；录制中拖动或互换主次，确认只更新 `CompositionSettings` 不重建会话；录制后在播放器里播放 MP4，逐项比对小窗内容、角位置、主次与录制前一致。分屏版式退化为小窗是 CameraX 合成模式限制，不算缺陷。
+2. **后台 / 锁屏**：开始录制后按 Home 键、再按电源键锁屏，等待 30 秒以上，确认 elapsed 继续增长且录制不中断；点亮回到页面后仍在录制，停止后相册出现一条可播放 MP4。
+3. **来电 / 音频焦点**：录制中接听来电，确认录制按预期停止或保留 `.partial`，错误提示与恢复动作符合第 5 节，且不出现「显示成功但相册没有文件」。
+4. **低存储**：将设备存储填满后开始并停止录制，确认自发 Finalize 保留 `.partial`、进入 `FAILED`、提示明确，重启后恢复扫描不误删有效片段。
+5. **通知栏停止**：下拉前台通知点击停止，确认终态与页面快门停止一致（只产生一次 Finalize、不重复发布 MediaStore 行）。
+6. **无音频权限**：系统设置里拒绝 `RECORD_AUDIO` 后录制，确认视频可播放且无音轨；授予时音轨存在。
+7. **通知权限拒绝**：拒绝 `POST_NOTIFICATIONS` 后仍能开始录制并在前台服务存活。
+8. **格式与稳定性**：MP4 分辨率、时长、音轨与双摄 PiP 均正确；连续多次录制、反复前后台切换、HAL 报错降级后不崩溃、不留永久 `IS_PENDING`。
+
+### 9.4 复现命令
+
+```bash
+# 完整 Gradle 门控（先将 JAVA_HOME 指向 JDK 17）
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest lintDebug assembleDebug
+
+# 录像 UI / 状态机仪器测试（API 34 模拟器）
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 \
+  ./gradlew :app:connectedDebugAndroidTest
+
+# 离线检查
+python3 tools/typecheck.py
+bash tools/jvm_tests.sh
+git diff --check
+```
+
+Task 6 的根门控、离线检查与提交证据在 `.superpowers/sdd/2026-11-30-camera-recording-reliability/task-6-report.md`。本任务没有提交 APK、缓存、凭据或个人机器路径。

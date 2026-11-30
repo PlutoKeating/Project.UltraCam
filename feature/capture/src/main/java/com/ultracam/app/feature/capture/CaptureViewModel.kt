@@ -31,6 +31,7 @@ import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.Negotiation
 import com.ultracam.app.core.model.RawCapturePair
 import com.ultracam.app.core.model.RecordingPhase
+import com.ultracam.app.core.model.RecordingState
 import com.ultracam.app.core.model.SettingsSnapshot
 import com.ultracam.app.core.model.Shot
 import com.ultracam.app.core.model.StyleParams
@@ -72,9 +73,10 @@ data class CaptureUiState(
     val layout: CompositeLayout = CompositeLayout.DEFAULT,
     val flash: FlashSetting = FlashSetting.OFF,
     val videoMode: Boolean = false,
-    val recording: Boolean = false,
-    val recordingPhase: RecordingPhase = RecordingPhase.IDLE,
-    val recordingSeconds: Int = 0,
+    /** 页面只读这一份 coordinator 状态，不另起计时器、不另存阶段。 */
+    val recording: RecordingState = RecordingState(RecordingPhase.IDLE, 0L, null, null),
+    /** 本次录制是否带音轨，由启动时的 RECORD_AUDIO 权限决定，仅用于界面提示。 */
+    val recordingWithAudio: Boolean = false,
     val notificationPermissionRequest: Int = 0,
     val busy: Boolean = false,
     val busyMessage: String? = null,
@@ -92,10 +94,14 @@ data class CaptureUiState(
     val manual: com.ultracam.app.core.camera.ManualSettings = com.ultracam.app.core.camera.ManualSettings.AUTO,
 ) {
     val dualActive: Boolean get() = mode == CaptureMode.CONCURRENT
-    val canShoot: Boolean get() = !busy && hint != CaptureHint.NO_CAMERA
-    val recordingActive: Boolean get() = recordingPhase == RecordingPhase.STARTING ||
-        recordingPhase == RecordingPhase.RECORDING ||
-        recordingPhase == RecordingPhase.FINALIZING
+    val canShoot: Boolean get() = actionEnabled && hint != CaptureHint.NO_CAMERA
+    /** 忙碌或录制中禁止所有会重绑相机会话的入口。 */
+    val actionEnabled: Boolean get() = !busy && !recordingActive
+    val recordingActive: Boolean get() = recording.phase == RecordingPhase.STARTING ||
+        recording.phase == RecordingPhase.RECORDING ||
+        recording.phase == RecordingPhase.FINALIZING
+    val recordingPhase: RecordingPhase get() = recording.phase
+    val recordingSeconds: Int get() = (recording.elapsedNanos / 1_000_000_000L).toInt()
 
     /** 模式、提示与视频门控只能从同一个会话状态投影，避免各处独立写入而漂移。 */
     fun applySessionState(session: CaptureSessionState): CaptureUiState = copy(
@@ -192,27 +198,23 @@ class CaptureViewModel(
             }
         }
         viewModelScope.launch {
-            coordinator.state.collect { recording ->
-                val previous = mutableState.value.recordingPhase
+            coordinator.state.collect { recordingState ->
+                val previous = mutableState.value.recording.phase
                 val activeStates = setOf(
                     RecordingPhase.STARTING,
                     RecordingPhase.RECORDING,
                     RecordingPhase.FINALIZING,
                 )
                 val wasActive = previous in activeStates
-                val active = recording.phase in activeStates
-                mutableState.value = mutableState.value.copy(
-                    recordingPhase = recording.phase,
-                    recording = active,
-                    recordingSeconds = (recording.elapsedNanos / 1_000_000_000L).toInt(),
-                )
+                val active = recordingState.phase in activeStates
+                mutableState.value = mutableState.value.copy(recording = recordingState)
                 when {
-                    recording.phase == RecordingPhase.SAVED && previous != RecordingPhase.SAVED ->
+                    recordingState.phase == RecordingPhase.SAVED && previous != RecordingPhase.SAVED ->
                         mutableState.value = mutableState.value.copy(lastSaved = "已保存到相册")
 
-                    recording.phase == RecordingPhase.FAILED && previous != RecordingPhase.FAILED ->
+                    recordingState.phase == RecordingPhase.FAILED && previous != RecordingPhase.FAILED ->
                         mutableState.value = mutableState.value.copy(
-                            error = recording.error ?: "录像失败，原始片段已保留",
+                            error = recordingState.error ?: "录像失败，原始片段已保留",
                         )
                 }
                 if (wasActive && !active) {
@@ -416,6 +418,12 @@ class CaptureViewModel(
 
     fun clearError() {
         mutableState.value = mutableState.value.copy(error = null)
+    }
+
+    /** 错误的明确恢复动作：清掉提示并用页面 owner 重新打开预览会话。 */
+    fun retryAfterError() {
+        mutableState.value = mutableState.value.copy(error = null, degradeNote = null)
+        if (!mutableState.value.recordingActive) openSession()
     }
 
     fun clearDegradeNote() {
@@ -713,6 +721,7 @@ class CaptureViewModel(
             appContext,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
+        mutableState.value = mutableState.value.copy(recordingWithAudio = withAudio)
         coordinator.launch(appContext, pair, state.layout, withAudio)
     }
 

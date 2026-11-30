@@ -225,6 +225,60 @@ interface RecordingPersistence {
 
 **录像事务**：状态链为 `.partial → .ready → MediaStore`。失败只保留 `READY` 文件与账本记录，不产生永久 `IS_PENDING`；`publishReady` 与 `recover` 都必须幂等。
 
+**录像生命周期端口**（`RecordingPhase` / `RecordingState` 定义在 `core:model`，其余在 `core:camera`）：
+
+```kotlin
+enum class RecordingPhase { IDLE, STARTING, RECORDING, FINALIZING, SAVED, FAILED }
+data class RecordingState(val phase: RecordingPhase, val elapsedNanos: Long,
+                          val outputFile: File?, val error: String?)
+sealed interface RecordingSignal {
+    data object Started
+    data class Status(val elapsedNanos: Long)
+    data class Finalized(val file: File, val errorCode: Int)
+}
+sealed interface RecordingEvent {
+    data object Start; data class PartialReady(val file: File); data class Signal(val signal: RecordingSignal)
+    data object Stop; data class Persisted(val file: File); data class PersistenceFailed(val error: String)
+    data object FinalizeTimedOut; data object PageDetached; data object PageAttached
+}
+data class RecordingMachine(val state: RecordingState, val partial: File?, val finalizeSeen: Boolean,
+                            val pageAttached: Boolean, val bufferedFinalize: RecordingSignal.Finalized?)
+object RecordingStateReducer {
+    fun initial(): RecordingMachine
+    fun isTerminal(phase: RecordingPhase): Boolean
+    fun reduce(machine: RecordingMachine, event: RecordingEvent): RecordingMachine
+}
+class RecordingWakeLock(context: Context) { fun acquire(); fun release() }
+interface RecordingNotificationFactory {
+    val notificationId: Int
+    fun create(state: RecordingState): Notification
+    fun update(state: RecordingState); fun hide()
+}
+interface RecordingServiceLocator {
+    val coordinator: RecordingSessionCoordinator
+    val notifications: RecordingNotificationFactory
+}
+object RecordingServiceRegistry { val instance: RecordingServiceLocator?; fun install(locator); fun clear() }
+class CameraRecordingService : LifecycleService   // startForeground 先于绑定；START_NOT_STICKY；null intent 不恢复录制
+class RecordingSessionCoordinator(
+    controller: CameraController, persistence: RecordingPersistence,
+    notifications: RecordingNotificationFactory, wakeLock: RecordingWakeLock,
+    inspector: VideoPlaybackInspector? = null,
+) {
+    val state: StateFlow<RecordingState>
+    fun launch(context: Context, pair: ConcurrentPair?, layout: CompositeLayout, withAudio: Boolean)
+    suspend fun start(owner: LifecycleOwner)
+    suspend fun stop()
+    suspend fun onPageAttached(); suspend fun onPageDetached()
+}
+```
+
+**语义**：`RecordingState` 是进程内唯一的可观测录像状态；页面只读它，不另起计时器、不另存阶段。
+`elapsedNanos` 来自 CameraX 统计，`PageAttached` / `PageDetached` 只改页面附着标记，不改阶段。
+`start` / `stop` 由 coordinator 的 Mutex 串行化，Finalize 只消费一次；页面停止与通知停止共用 `stop()`。
+自发 Finalize 先于停止请求时暂存并在 `Stop` 时重放；20 秒等待超时进入 `FAILED` 且保留 `.partial`，
+通知与 wake lock 只在终态释放。`outputFile` 在 `FAILED` 时绝不为空，便于重启后的恢复扫描接手。
+
 ---
 
 ## core/style —— 风格模型与像素运算（无 Android 依赖）
@@ -358,7 +412,7 @@ object Qz                        // 颜色、间距、字体、圆角令牌
 
 ## app
 
-`AppGraph` 创建 `AppSettings`、`CameraSession`、`CameraXCapabilityProbe`、`FileStyleRepository`、`CaptureStorage`、`MediaStoreGallery`、`ImagePipeline`、`HeifExporter`、`CameraController`、`SessionWatchdog`、`RawCapturer`。导航留在 `app`，负责把这些进程级对象装配进 feature ViewModel。
+`AppGraph` 创建 `AppSettings`、`CameraSession`、`CameraXCapabilityProbe`、`FileStyleRepository`、`CaptureStorage`、`MediaStoreGallery`、`ImagePipeline`、`HeifExporter`、`CameraController`、`SessionWatchdog`、`RawCapturer`，以及录像链路的 `CaptureFileStore` / `CapturePersistenceService` / `VideoRecoveryInspector` / `AppRecordingNotificationFactory` / `RecordingSessionCoordinator` / `RecordingServiceLocatorImpl`。`Application.onCreate` 安装 locator 并在 IO scope 执行启动恢复，结果放入 `recordingRecoveries: StateFlow<List<RecordingRecovery>>`。导航留在 `app`，负责把这些进程级对象装配进 feature ViewModel。
 
 ---
 
@@ -366,9 +420,23 @@ object Qz                        // 颜色、间距、字体、圆角令牌
 
 | 模块 | 职责 | 关键状态 |
 |---|---|---|
-| `feature/capture` | 取景、快门、版式、风格条、翻转引导、录制、RAW | `CaptureUiState`（不可变快照）+ `SequentialStage` |
+| `feature/capture` | 取景、快门、版式、风格条、翻转引导、录制、RAW | `CaptureUiState`（不可变快照）+ `SequentialStage`；录制状态只有一份 `recording: RecordingState`，`recordingActive` / `recordingPhase` / `recordingSeconds` 均为其投影 |
 | `feature/gallery` | 相册栅格、详情、再编辑、分享、删除 | `GalleryUiState` / `DetailUiState` |
 | `feature/capabilities` | 设备能力报告 | `CapabilityUiState` |
 | `feature/settings` | 设置开关与 `.cube` 导入 | `SettingsSnapshot` / `LutUiState` |
 
 界面 Composable 不直接调用 `CameraController`；`feature:capture` 的 `PreviewHost` 实现 `CameraPreviewHost` 并持有 `PreviewView`，ViewModel 通过 `CameraPreviewHost` 与 `CameraController` 交互。
+
+`CaptureUiState` 的录制投影与动作门控：
+
+```kotlin
+val recording: RecordingState                  // 唯一来源，由 coordinator.state 直接赋值
+val recordingActive: Boolean                   // phase ∈ {STARTING, RECORDING, FINALIZING}
+val recordingPhase: RecordingPhase get() = recording.phase
+val recordingSeconds: Int get() = (recording.elapsedNanos / 1e9).toInt()
+val actionEnabled: Boolean get() = !busy && !recordingActive
+val canShoot: Boolean get() = actionEnabled && hint != CaptureHint.NO_CAMERA
+fun retryAfterError()                          // 错误恢复动作：清提示并用页面 owner 重开预览
+```
+
+`CaptureContent` 是无状态外壳（公开供 Compose 仪器测试用可控状态驱动）；模式切换、RAW、版式、主次互换、风格条、手动参数、闪光灯等会重绑或改动会话的入口统一由 `actionEnabled` 门控，录制中快门仍可停止。页面 detach 只摘 Surface，不 unbind、不停止 Service。`app` 的 `androidTest` 依赖 Compose `ui-test-junit4` / `ui-test-manifest` 与 AndroidX test runner/core/ext，运行器为 `androidx.test.runner.AndroidJUnitRunner`。

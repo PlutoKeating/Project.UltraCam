@@ -38,6 +38,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,19 +133,20 @@ fun CaptureRoute(
         host = host,
         look = look,
         onShutter = viewModel::shutter,
-        onFlip = { if (!state.recordingActive) viewModel.requestFlip() },
-        onPreset = { preset -> if (!state.recordingActive) viewModel.setPreset(preset.id) },
-        onLayoutPreset = { preset -> if (!state.recordingActive) viewModel.setLayoutPreset(preset) },
-        onLayoutChange = { layout -> if (!state.recordingActive) viewModel.setLayout(layout) },
+        onFlip = viewModel::requestFlip,
+        onPreset = { preset -> viewModel.setPreset(preset.id) },
+        onLayoutPreset = viewModel::setLayoutPreset,
+        onLayoutChange = viewModel::setLayout,
         onFlash = viewModel::cycleFlash,
-        onSwap = { if (!state.recordingActive) viewModel.swapPrimary() },
-        onVideoMode = { video -> if (!state.recordingActive) viewModel.setVideoMode(video) },
-        onRaw = { if (!state.recordingActive) viewModel.captureRaw() },
+        onSwap = viewModel::swapPrimary,
+        onVideoMode = viewModel::setVideoMode,
+        onRaw = viewModel::captureRaw,
         onOpenGallery = onOpenGallery,
         onOpenSettings = onOpenSettings,
         onOpenCapabilities = onOpenCapabilities,
         onDismissError = viewModel::clearError,
         onDismissNote = viewModel::clearDegradeNote,
+        onRetry = viewModel::retryAfterError,
         onToggleManual = viewModel::toggleManual,
         onManualEnabled = viewModel::setManualEnabled,
         onManualIso = viewModel::setIsoPosition,
@@ -151,8 +155,17 @@ fun CaptureRoute(
     )
 }
 
+/** 忙碌或录制中把冲突入口标记为 disabled，并在回调入口再挡一层，避免误触重绑会话。 */
+private fun Modifier.gated(enabled: Boolean, tag: String): Modifier = this
+    .testTag(tag)
+    .then(if (enabled) Modifier else Modifier.semantics { disabled() })
+
+/**
+ * 无状态的拍摄页外壳：公开给仪器测试用可控 [CaptureUiState] 验证界面契约。
+ * 所有会重绑相机的入口都由 `CaptureUiState.actionEnabled` 统一门控。
+ */
 @Composable
-private fun CaptureContent(
+fun CaptureContent(
     state: CaptureUiState,
     host: PreviewHost,
     look: StyleLook,
@@ -170,12 +183,14 @@ private fun CaptureContent(
     onOpenCapabilities: () -> Unit,
     onDismissError: () -> Unit,
     onDismissNote: () -> Unit,
+    onRetry: () -> Unit,
     onToggleManual: () -> Unit,
     onManualEnabled: (Boolean) -> Unit,
     onManualIso: (Float) -> Unit,
     onManualShutter: (Float) -> Unit,
     onManualFocus: (Float) -> Unit,
 ) {
+    val enabled = state.actionEnabled
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -183,6 +198,7 @@ private fun CaptureContent(
     ) {
         CaptureTopBar(
             state = state,
+            enabled = enabled,
             onFlash = onFlash,
             onOpenGallery = onOpenGallery,
             onOpenSettings = onOpenSettings,
@@ -196,7 +212,7 @@ private fun CaptureContent(
             } else {
                 PreviewSlotView(host, PreviewSlot.MAIN, Modifier.fillMaxSize(), look)
                 if (state.mode == CaptureMode.CONCURRENT) {
-                    PipOverlay(state.layout, onLayoutChange) {
+                    PipOverlay(state.layout, { layout -> if (enabled) onLayoutChange(layout) }) {
                         PreviewSlotView(host, PreviewSlot.PIP, Modifier.fillMaxSize(), look)
                     }
                 }
@@ -205,14 +221,19 @@ private fun CaptureContent(
                 GridOverlay()
             }
             if (state.sequentialStage == SequentialStage.AWAITING_FLIP) {
-                FlipPrompt(onFlip = onFlip)
+                FlipPrompt(enabled = enabled, onFlip = onFlip)
             }
             if (state.busy) {
                 BusyOverlay(state.busyMessage.orEmpty())
             }
         }
 
-        StatusLine(state = state, onDismissError = onDismissError, onDismissNote = onDismissNote)
+        StatusLine(
+            state = state,
+            onDismissError = onDismissError,
+            onDismissNote = onDismissNote,
+            onRetry = onRetry,
+        )
         if (state.manualOpen) {
             ManualPanel(
                 state = state,
@@ -227,13 +248,21 @@ private fun CaptureContent(
             presets = state.styleEntries,
             selectedId = state.selectedEntryId,
             chinese = true,
-            onSelect = onPreset,
+            onSelect = { preset -> if (enabled) onPreset(preset) },
             thumbnails = state.thumbnails,
-            modifier = Modifier.padding(vertical = Qz.Space.sm),
+            modifier = Modifier
+                .padding(vertical = Qz.Space.sm)
+                .gated(enabled, "capture_style_strip"),
         )
-        LayoutRow(state.layout, onLayoutPreset, onSwap)
+        LayoutRow(
+            layout = state.layout,
+            onPreset = { preset -> if (enabled) onLayoutPreset(preset) },
+            onSwap = { if (enabled) onSwap() },
+            enabled = enabled,
+        )
         BottomControls(
             state = state,
+            enabled = enabled,
             onShutter = onShutter,
             onRaw = onRaw,
             onVideoMode = onVideoMode,
@@ -245,6 +274,7 @@ private fun CaptureContent(
 @Composable
 private fun CaptureTopBar(
     state: CaptureUiState,
+    enabled: Boolean,
     onFlash: () -> Unit,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -292,10 +322,15 @@ private fun CaptureTopBar(
             size = Qz.TypeScale.monoLarge,
             modifier = Modifier
                 .size(38.dp)
-                .pointerInput(Unit) { detectTapGestures { onToggleManual() } },
+                .gated(enabled, "capture_manual")
+                .pointerInput(enabled) {
+                    if (enabled) detectTapGestures { onToggleManual() }
+                },
         )
-        CircleButton(onClick = onFlash, size = 38) {
-            GlyphIcon(Glyph.FLASH, color = if (state.flash == FlashSetting.OFF) Qz.InkSupport else Qz.Ice)
+        Box(Modifier.gated(enabled, "capture_flash")) {
+            CircleButton(onClick = { if (enabled) onFlash() }, size = 38) {
+                GlyphIcon(Glyph.FLASH, color = if (state.flash == FlashSetting.OFF) Qz.InkSupport else Qz.Ice)
+            }
         }
         CircleButton(onClick = onOpenCapabilities, size = 38) {
             GlyphIcon(Glyph.GRID, color = Qz.InkSupport)
@@ -325,6 +360,7 @@ private fun StatusLine(
     state: CaptureUiState,
     onDismissError: () -> Unit,
     onDismissNote: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     val message = state.error ?: state.degradeNote
     Column(
@@ -339,6 +375,14 @@ private fun StatusLine(
                 size = Qz.TypeScale.mono,
             )
             Spacer(Modifier.width(Qz.Space.sm))
+            if (state.recordingActive && !state.recordingWithAudio) {
+                Mono(
+                    text = "无声录制",
+                    color = Qz.Amber,
+                    size = Qz.TypeScale.mono,
+                    modifier = Modifier.testTag("capture_silent"),
+                )
+            }
             if (state.lastSaved != null) {
                 Mono(
                     text = stringResource(R.string.capture_saved) + " · " + state.lastSaved,
@@ -351,20 +395,33 @@ private fun StatusLine(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = Qz.Space.xxs)
-                    .pointerInput(message) {
-                        detectTapGestures {
-                            if (state.error != null) onDismissError() else onDismissNote()
-                        }
-                    },
+                    .padding(top = Qz.Space.xxs),
             ) {
                 Text(
                     text = message,
                     color = Qz.Amber,
                     style = UltraCamTypography.bodyMedium,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("capture_error_message"),
                 )
-                Mono(text = stringResource(R.string.action_dismiss), color = Qz.InkQuiet)
+                if (state.error != null) {
+                    Mono(
+                        text = "重试",
+                        color = Qz.Ice,
+                        modifier = Modifier
+                            .padding(horizontal = Qz.Space.xs)
+                            .clickable { onRetry() }
+                            .testTag("capture_error_action"),
+                    )
+                }
+                Mono(
+                    text = stringResource(R.string.action_dismiss),
+                    color = Qz.InkQuiet,
+                    modifier = Modifier.clickable {
+                        if (state.error != null) onDismissError() else onDismissNote()
+                    },
+                )
             }
         }
     }
@@ -471,6 +528,7 @@ private fun LayoutRow(
     layout: CompositeLayout,
     onPreset: (LayoutPreset) -> Unit,
     onSwap: () -> Unit,
+    enabled: Boolean,
 ) {
     val labels = listOf(
         stringResource(R.string.layout_pip),
@@ -489,6 +547,7 @@ private fun LayoutRow(
             options = labels,
             selectedIndex = CompositeLayout.PRESET_ORDER.indexOf(layout.preset),
             onSelect = { index -> onPreset(CompositeLayout.PRESET_ORDER[index]) },
+            modifier = Modifier.gated(enabled, "capture_layout_row"),
         )
         Mono(
             text = if (layout.primaryIsBack) "后置" else "前置",
@@ -496,9 +555,10 @@ private fun LayoutRow(
             modifier = Modifier
                 .clip(RoundedCornerShape(Qz.Radius.xs))
                 .padding(horizontal = Qz.Space.xs, vertical = Qz.Space.xxs)
-                .pointerInput(Unit) {
-                    detectTapGestures { onSwap() }
-                },
+                .pointerInput(enabled) {
+                    if (enabled) detectTapGestures { onSwap() }
+                }
+                .gated(enabled, "capture_swap"),
         )
     }
 }
@@ -506,6 +566,7 @@ private fun LayoutRow(
 @Composable
 private fun BottomControls(
     state: CaptureUiState,
+    enabled: Boolean,
     onShutter: () -> Unit,
     onRaw: () -> Unit,
     onVideoMode: (Boolean) -> Unit,
@@ -520,7 +581,8 @@ private fun BottomControls(
         SegmentedRow(
             options = listOf(stringResource(R.string.mode_photo), stringResource(R.string.mode_video)),
             selectedIndex = if (state.videoMode) 1 else 0,
-            onSelect = { index -> onVideoMode(index == 1) },
+            onSelect = { index -> if (enabled) onVideoMode(index == 1) },
+            modifier = Modifier.gated(enabled, "capture_mode_row"),
         )
         Spacer(Modifier.height(Qz.Space.md))
         Row(
@@ -531,28 +593,35 @@ private fun BottomControls(
             CircleButton(onClick = onOpenGallery, size = 46) {
                 GlyphIcon(Glyph.GALLERY, color = Qz.InkSupport)
             }
-            if (state.videoMode) {
-                ShutterButton(
-                    onClick = onShutter,
-                    enabled = state.canShoot || state.recording,
-                    recording = state.recording,
-                )
-            } else {
-                ShutterButton(
-                    onClick = onShutter,
-                    enabled = state.canShoot && state.sequentialStage != SequentialStage.AWAITING_FLIP,
-                )
-            }
-            CircleButton(onClick = onRaw, size = 46, borderColor = Qz.LineControl) {
-                GlyphIcon(Glyph.RAW, color = Qz.InkSupport)
+            ShutterButton(
+                onClick = onShutter,
+                enabled = if (state.videoMode) {
+                    state.canShoot || state.recordingActive
+                } else {
+                    state.canShoot && state.sequentialStage != SequentialStage.AWAITING_FLIP
+                },
+                recording = state.recordingActive,
+                modifier = Modifier.testTag("capture_shutter"),
+            )
+            Box(Modifier.gated(enabled, "capture_raw")) {
+                CircleButton(
+                    onClick = { if (enabled) onRaw() },
+                    size = 46,
+                    borderColor = Qz.LineControl,
+                    modifier = Modifier.testTag("capture_raw_button"),
+                ) {
+                    GlyphIcon(Glyph.RAW, color = Qz.InkSupport)
+                }
             }
         }
-        if (state.recording) {
+        if (state.recordingActive) {
             Mono(
                 text = formatDuration(state.recordingSeconds),
                 color = Qz.Amber,
                 size = Qz.TypeScale.monoLarge,
-                modifier = Modifier.padding(top = Qz.Space.xs),
+                modifier = Modifier
+                    .padding(top = Qz.Space.xs)
+                    .testTag("capture_timer"),
             )
         }
     }
@@ -695,7 +764,7 @@ private fun GridOverlay() {
 }
 
 @Composable
-private fun FlipPrompt(onFlip: () -> Unit) {
+private fun FlipPrompt(enabled: Boolean, onFlip: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -721,7 +790,7 @@ private fun FlipPrompt(onFlip: () -> Unit) {
                 .fillMaxWidth()
                 .height(Qz.controlHeight)
                 .background(Qz.Ink.copy(alpha = 0.06f), RoundedCornerShape(Qz.Radius.sm))
-                .clickable(onClick = onFlip),
+                .clickable(enabled = enabled, onClick = onFlip),
             contentAlignment = Alignment.Center,
         ) {
             Text(
