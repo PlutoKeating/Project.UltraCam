@@ -14,7 +14,9 @@ import com.ultracam.app.core.model.VideoPlaybackInspector
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -30,15 +33,17 @@ import kotlinx.coroutines.withTimeout
  *
  * - start/stop 由同一把 Mutex 串行化，Finalize 只消费一次；
  * - 停止请求先进入 FINALIZING，只有 CameraX Finalize 与持久化都结束才进入终态并释放资源；
+ * - 终态流程在协调者自己的 [scope] 中运行，调用方 job 被取消也不会打断收尾；
  * - 自发 Finalize（存储满/相机错误）无需等待用户点停止，也会走到终态并释放 Service；
  * - pending request 留在进程内，不塞进 Intent；null intent 不会恢复录制。
  */
 class RecordingSessionCoordinator(
-    private val controller: CameraController,
+    private val controller: RecordingCameraPort,
     private val persistence: RecordingPersistence,
     private val notifications: RecordingNotificationFactory,
-    private val wakeLock: RecordingWakeLock,
+    private val wakeLock: RecordingWakeLockPort,
     private val inspector: VideoPlaybackInspector? = null,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
 
     private data class PendingRequest(
@@ -55,8 +60,12 @@ class RecordingSessionCoordinator(
         val finalize: CompletableDeferred<RecordingSignal.Finalized>,
     )
 
+    private data class StartResult(
+        val session: ActiveSession,
+        val completionPending: Boolean,
+    )
+
     private val mutex = Mutex()
-    private val scope = CoroutineScope(SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private var machine = RecordingStateReducer.initial()
     private val mutableState = MutableStateFlow(machine.state)
     val state: StateFlow<RecordingState> = mutableState.asStateFlow()
@@ -70,13 +79,19 @@ class RecordingSessionCoordinator(
 
     /** 从可见页面调用：保存进程内请求并启动前台 Service。 */
     fun launch(context: Context, pair: ConcurrentPair?, layout: CompositeLayout, withAudio: Boolean) {
-        val phase = mutableState.value.phase
-        if (phase != RecordingPhase.IDLE && !RecordingStateReducer.isTerminal(phase)) return
-        pending = PendingRequest(pair, layout, withAudio)
+        if (!enqueue(pair, layout, withAudio)) return
         ContextCompat.startForegroundService(
             context.applicationContext,
             Intent(context.applicationContext, CameraRecordingService::class.java),
         )
+    }
+
+    /** 只保存请求、不启动 Service；Service 重启后的 start 与 JVM 单测共用这段入口。 */
+    internal fun enqueue(pair: ConcurrentPair?, layout: CompositeLayout, withAudio: Boolean): Boolean {
+        val phase = mutableState.value.phase
+        if (phase != RecordingPhase.IDLE && !RecordingStateReducer.isTerminal(phase)) return false
+        pending = PendingRequest(pair, layout, withAudio)
+        return true
     }
 
     suspend fun onPageAttached() = mutex.withLock {
@@ -93,7 +108,9 @@ class RecordingSessionCoordinator(
         pending = null
         val finalize = CompletableDeferred<RecordingSignal.Finalized>()
         val capturedAtMillis = System.currentTimeMillis()
-        val partial = try {
+        // active、采集 job 与 Stop 补发判断必须在同一把锁里完成：
+        // 否则 stop() 可能落在「setup 已解锁、active 尚未赋值」的窗口里而丢失。
+        val started = try {
             mutex.withLock {
                 val phase = machine.state.phase
                 if (phase != RecordingPhase.IDLE && !RecordingStateReducer.isTerminal(phase)) {
@@ -110,7 +127,12 @@ class RecordingSessionCoordinator(
                 publish()
                 // Service 是 LifecycleOwner；页面仍附着时 Controller 自动复用它的 SurfaceProvider。
                 controller.openVideo(owner, request.pair, request.layout)
-                created
+                val session = ActiveSession(created, capturedAtMillis, request, owner, finalize)
+                active = session
+                collectJob = scope.launch { collectSignals(session) }
+                val pendingCompletion = stopRequested && !completionLaunched
+                if (pendingCompletion) completionLaunched = true
+                StartResult(session, pendingCompletion)
             }
         } catch (error: CancellationException) {
             throw error
@@ -119,30 +141,31 @@ class RecordingSessionCoordinator(
             return
         } ?: return
 
-        val session = ActiveSession(partial, capturedAtMillis, request, owner, finalize)
-        mutex.withLock { active = session }
-        collectJob = scope.launch {
-            try {
-                controller.startRecording(partial.file, request.withAudio).collect { signal ->
-                    mutex.withLock {
-                        machine = RecordingStateReducer.reduce(machine, RecordingEvent.Signal(signal))
-                        publish()
-                    }
-                    if (signal is RecordingSignal.Finalized) onFinalizedFromCollector(session, signal)
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
+        if (started.completionPending) scope.launch { runCompletion(started.session) }
+    }
+
+    private suspend fun collectSignals(session: ActiveSession) {
+        val request = session.request
+        try {
+            controller.startRecording(session.partial.file, request.withAudio).collect { signal ->
                 mutex.withLock {
-                    machine = RecordingStateReducer.reduce(machine, RecordingEvent.Stop)
-                    machine = RecordingStateReducer.reduce(
-                        machine,
-                        RecordingEvent.PersistenceFailed(error.message ?: "开始录制失败"),
-                    )
-                    publish()
+                    machine = RecordingStateReducer.reduce(machine, RecordingEvent.Signal(signal))
+                    // 终态不在这里发布：统一由 finishAndPublish 在释放资源之后发布。
+                    if (!RecordingStateReducer.isTerminal(machine.state.phase)) publish()
                 }
-                onFinalizedFromCollector(session, RecordingSignal.Finalized(partial.file, errorCode = 1))
+                if (signal is RecordingSignal.Finalized) onFinalizedFromCollector(session, signal)
             }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            mutex.withLock {
+                machine = RecordingStateReducer.reduce(machine, RecordingEvent.Stop)
+                machine = RecordingStateReducer.reduce(
+                    machine,
+                    RecordingEvent.PersistenceFailed(error.message ?: "开始录制失败"),
+                )
+            }
+            onFinalizedFromCollector(session, RecordingSignal.Finalized(session.partial.file, errorCode = 1))
         }
     }
 
@@ -175,16 +198,24 @@ class RecordingSessionCoordinator(
             }
             stopRequested = true
             machine = RecordingStateReducer.reduce(machine, RecordingEvent.Stop)
-            publish()
-            notifications.update(machine.state)
+            // 早到的自发 Finalize 可能已把这次 Stop 直接裁决成 FAILED；
+            // 终态必须等 finish() 释放资源之后才发布。
+            if (!RecordingStateReducer.isTerminal(machine.state.phase)) {
+                publish()
+                notifications.update(machine.state)
+            }
             active
         } ?: return
 
+        launchCompletion(session)
+    }
+
+    /** 在协调者自己的作用域启动终态流程；重复 stop 不会重复 Finalize。 */
+    private suspend fun launchCompletion(session: ActiveSession) {
         val mine = mutex.withLock {
             if (completionLaunched) false else { completionLaunched = true; true }
         }
-        if (!mine) return // 自发 Finalize 已启动终态流程，不重复 Finalize。
-        runCompletion(session)
+        if (mine) scope.launch { runCompletion(session) }
     }
 
     /** 发出停止请求并等待 Finalize；等待超时按 FAILED 保留 partial。 */
@@ -192,7 +223,7 @@ class RecordingSessionCoordinator(
         try {
             controller.stopRecording()
         } catch (error: CancellationException) {
-            throw error
+            // 调用方取消不能中断终态；收尾在 finish() 的 NonCancellable 中完成。
         } catch (error: Throwable) {
             // 自发 Finalize 已把 recording 置空；停止请求失败也继续走终态，保住 partial。
         }
@@ -200,14 +231,13 @@ class RecordingSessionCoordinator(
         val finalized = try {
             withTimeout(FINALIZE_TIMEOUT_MS) { session.finalize.await() }
         } catch (error: TimeoutCancellationException) {
-            mutex.withLock {
-                machine = RecordingStateReducer.reduce(machine, RecordingEvent.FinalizeTimedOut)
-                publish()
-            }
-            finish()
+            finishAndPublish(RecordingEvent.FinalizeTimedOut)
             return
         } catch (error: CancellationException) {
-            throw error
+            finishAndPublish(
+                RecordingEvent.PersistenceFailed("录像结束被中断，原始片段已保留"),
+            )
+            return
         }
         completeAfterFinalize(session, finalized)
     }
@@ -221,23 +251,31 @@ class RecordingSessionCoordinator(
             val phase = machine.state.phase
             if (phase == RecordingPhase.STARTING || phase == RecordingPhase.RECORDING) {
                 // 自发 Finalize 早于 Stop：Stop 会重放暂存的信号（错误→FAILED，成功→FINALIZING）。
+                // 只改记忆，不在此发布终态。
                 machine = RecordingStateReducer.reduce(machine, RecordingEvent.Stop)
-                publish()
+            }
+            if (
+                !RecordingStateReducer.isTerminal(machine.state.phase) &&
+                finalized.errorCode != 0 &&
+                machine.state.phase == RecordingPhase.FINALIZING
+            ) {
+                machine = RecordingStateReducer.reduce(machine, RecordingEvent.Signal(finalized))
             }
         }
 
         if (finalized.errorCode != 0) {
             // reducer 已据 errorCode 进入 FAILED，outputFile 仍指向可恢复的 partial。
-            finish()
+            finishAndPublish()
             return
         }
 
         val ready = try {
             persistence.finalizeReady(finalized.file)
         } catch (error: CancellationException) {
-            throw error
+            finishAndPublish(RecordingEvent.PersistenceFailed("录像发布被中断，原始片段已保留"))
+            return
         } catch (error: Throwable) {
-            failPersistence(error)
+            finishAndPublish(RecordingEvent.PersistenceFailed(error.message ?: "录像发布失败"))
             return
         }
 
@@ -252,29 +290,26 @@ class RecordingSessionCoordinator(
             )
             persistence.publishReady(ready, metadata)
         } catch (error: CancellationException) {
-            throw error
+            finishAndPublish(RecordingEvent.PersistenceFailed("录像发布被中断，原始片段已保留"))
+            return
         } catch (error: Throwable) {
-            failPersistence(error)
+            finishAndPublish(RecordingEvent.PersistenceFailed(error.message ?: "录像发布失败"))
             return
         }
 
-        // 先释放相机，再发布终态；页面观察终态后用自己的 owner 重开预览。
-        finish()
-        mutex.withLock {
-            machine = RecordingStateReducer.reduce(machine, RecordingEvent.Persisted(ready))
-            publish()
-        }
+        finishAndPublish(RecordingEvent.Persisted(ready))
     }
 
-    private suspend fun failPersistence(error: Throwable) {
-        mutex.withLock {
-            machine = RecordingStateReducer.reduce(
-                machine,
-                RecordingEvent.PersistenceFailed(error.message ?: "录像发布失败"),
-            )
-            publish()
+    /**
+     * 终态统一出口：先落定状态机、再释放 wake lock/通知/相机，最后才发布 SAVED/FAILED。
+     * 页面只有看到终态才会用自己的 owner 重开预览，因此发布顺序就是资源所有权交接点。
+     */
+    private suspend fun finishAndPublish(event: RecordingEvent? = null) = withContext(NonCancellable) {
+        if (event != null) {
+            mutex.withLock { machine = RecordingStateReducer.reduce(machine, event) }
         }
         finish()
+        mutex.withLock { publish() }
     }
 
     /** 绑定或创建 partial 失败：同样进入终态并释放资源，不留悬挂的 wake lock。 */
@@ -289,15 +324,12 @@ class RecordingSessionCoordinator(
                     RecordingEvent.PersistenceFailed(error.message ?: "无法开始录制"),
                 )
             }
-            publish()
-            wakeLock.release()
-            notifications.hide()
         }
-        controller.release()
+        finishAndPublish()
     }
 
     /** 只在终态释放 wake lock/通知/Service 并解绑相机。 */
-    private suspend fun finish() {
+    private suspend fun finish() = withContext(NonCancellable) {
         mutex.withLock {
             active = null
             pending = null

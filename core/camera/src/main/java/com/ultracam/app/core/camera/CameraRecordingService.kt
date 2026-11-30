@@ -45,7 +45,12 @@ class CameraRecordingService : LifecycleService() {
             observeState(locator)
         }
         if (intent?.action == ACTION_STOP) {
-            lifecycleScope.launch { locator.coordinator.stop() }
+            // 已经终态时 stop() 是空操作；不主动 stopSelf 会把 FGS 一直挂在通知栏。
+            if (RecordingStateReducer.isTerminal(locator.coordinator.state.value.phase)) {
+                stopSelf()
+            } else {
+                lifecycleScope.launch { locator.coordinator.stop() }
+            }
             return START_NOT_STICKY
         }
         if (intent != null) {

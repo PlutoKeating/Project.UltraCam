@@ -260,10 +260,19 @@ interface RecordingServiceLocator {
 }
 object RecordingServiceRegistry { val instance: RecordingServiceLocator?; fun install(locator); fun clear() }
 class CameraRecordingService : LifecycleService   // startForeground 先于绑定；START_NOT_STICKY；null intent 不恢复录制
+interface RecordingCameraPort {                          // core:camera，CameraController 实现
+    suspend fun openVideo(owner: LifecycleOwner, pair: ConcurrentPair?, layout: CompositeLayout): Boolean
+    fun startRecording(file: File, withAudio: Boolean): Flow<RecordingSignal>
+    suspend fun stopRecording()
+    suspend fun release()
+}
+interface RecordingWakeLockPort { fun acquire(); fun release() }
+
 class RecordingSessionCoordinator(
-    controller: CameraController, persistence: RecordingPersistence,
-    notifications: RecordingNotificationFactory, wakeLock: RecordingWakeLock,
+    controller: RecordingCameraPort, persistence: RecordingPersistence,
+    notifications: RecordingNotificationFactory, wakeLock: RecordingWakeLockPort,
     inspector: VideoPlaybackInspector? = null,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     val state: StateFlow<RecordingState>
     fun launch(context: Context, pair: ConcurrentPair?, layout: CompositeLayout, withAudio: Boolean)
@@ -276,8 +285,11 @@ class RecordingSessionCoordinator(
 **语义**：`RecordingState` 是进程内唯一的可观测录像状态；页面只读它，不另起计时器、不另存阶段。
 `elapsedNanos` 来自 CameraX 统计，`PageAttached` / `PageDetached` 只改页面附着标记，不改阶段。
 `start` / `stop` 由 coordinator 的 Mutex 串行化，Finalize 只消费一次；页面停止与通知停止共用 `stop()`。
-自发 Finalize 先于停止请求时暂存并在 `Stop` 时重放；20 秒等待超时进入 `FAILED` 且保留 `.partial`，
-通知与 wake lock 只在终态释放。`outputFile` 在 `FAILED` 时绝不为空，便于重启后的恢复扫描接手。
+`active` 与采集 job 在同一次加锁内赋值，STARTING 期间的 `stop()` 只置 request，不直接调 `stopRecording()`；
+completion 在 coordinator 自己的 `scope` 中启动，调用方 job 被取消不打断收尾，清理走 `NonCancellable`。
+自发 Finalize 先于停止请求时暂存并在 `Stop` 时重放；20 秒等待超时进入 `FAILED` 且保留 `.partial`。
+所有终态（含 `SAVED`）先由 `finish()` 释放 wake lock / 通知 / 相机，再发布状态供页面用自己的 owner 重开预览。
+ACTION_STOP 到达时若已是终态则 `stopSelf()`，不让 FGS 空转。`outputFile` 在 `FAILED` 时绝不为空。
 
 ---
 

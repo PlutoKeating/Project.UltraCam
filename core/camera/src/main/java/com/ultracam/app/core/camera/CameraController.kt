@@ -86,7 +86,7 @@ class CaptureFailure(
 class CameraController(
     private val context: Context,
     private val session: CameraSession,
-) {
+) : RecordingCameraPort {
 
     private val mainExecutor: Executor = ContextCompat.getMainExecutor(context)
     private val manualController = ManualController(context)
@@ -383,7 +383,7 @@ class CameraController(
      * 只有角落小窗与叠化两种版式能映射到 [CompositionSettings]；
      * 分屏版式在录制时按小窗处理，界面会给出说明。
      */
-    suspend fun openVideo(
+    override suspend fun openVideo(
         owner: androidx.lifecycle.LifecycleOwner,
         pair: ConcurrentPair?,
         layout: CompositeLayout,
@@ -460,7 +460,7 @@ class CameraController(
      * 把 CameraX 事件映射成信号流。输出直接写调用方给的 `.partial`：
      * MediaStore 发布与事务全部交给 RecordingPersistence，页面/Service 退出都不影响写入。
      */
-    fun startRecording(file: File, withAudio: Boolean): Flow<RecordingSignal> = callbackFlow {
+    override fun startRecording(file: File, withAudio: Boolean): Flow<RecordingSignal> = callbackFlow {
         val video = videoCapture ?: throw CaptureFailure("录制尚未就绪", recoverable = true)
         val options = FileOutputOptions.Builder(file).build()
         var prepared = video.output.prepareRecording(context, options)
@@ -497,7 +497,7 @@ class CameraController(
     }
 
     /** 只发出停止请求；Finalize 与持久化仍由 coordinator 在 Service 生命周期内等待。 */
-    suspend fun stopRecording() {
+    override suspend fun stopRecording() {
         val active = recording ?: throw CaptureFailure("当前没有在录制", recoverable = true)
         active.stop()
     }
@@ -604,7 +604,7 @@ class CameraController(
 
     // ---------------------------------------------------------------- 生命周期
 
-    suspend fun release() = session.withLease { releaseLocked() }
+    override suspend fun release() = session.withLease { releaseLocked() }
 
     /** 只能由已经持租约的入口调用，禁止嵌套 [CameraSession.withLease]。 */
     private fun releaseLocked() {

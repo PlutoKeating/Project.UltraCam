@@ -121,7 +121,7 @@ feature/capabilities/      设备能力报告
 
 录像落盘走消费方定义的 `RecordingPersistence` 端口（`core:camera`），由 `core:storage` 的 `CapturePersistenceService` 实现：CameraX 写私有 `.partial`，Finalize 后同目录原子 rename 为 `.ready`，再以 `UltraCam_<captureId>.mp4` 确定性发布到 `DCIM/UltraCam`。发布账本先写 captureId/capturedAt/hasAudio，成功后再补尺寸与 URI；账本用临时文件原子替换。失败保留 `.ready` 并允许重试，不可播放的 partial 隔离到 `.corrupt` 而不删除；任何路径都不留下永久 `IS_PENDING`，重复发布不会新增 MediaStore 行。进程重启时按账本幂等恢复为 PUBLISHED / READY / CORRUPT。
 
-录像会话属于进程级前台 Service，不属于页面：`RecordingSessionCoordinator` 用 Mutex 串行 start/stop，Finalize 只消费一次；`CameraRecordingService` 先 `startForeground` 再绑定相机，`START_NOT_STICKY`，null intent 不恢复录制，按实际音频权限声明 camera 或 camera|microphone 前台类型。页面 attach/detach 只替换 SurfaceProvider，不 unbind、不停录制；页面 stop 与通知 stop 共用 `stop()` 终态出口。终态先释放 wake lock/通知/相机，再由页面观察 `RecordingState` 用自己的 owner 重开预览，避免把预览挂在正在 `stopSelf()` 的 Service 上。`RecordingStateReducer` 是录像状态的唯一裁决点：自发 Finalize 暂存、`Stop` 时重放；20 秒等待超时进入 `FAILED` 且保留 `.partial` 供恢复扫描接手。界面只读这一份 `RecordingState`，不另起计时器，忙碌或录制中统一禁用会重绑会话的入口。
+录像会话属于进程级前台 Service，不属于页面：`RecordingSessionCoordinator` 用 Mutex 串行 start/stop，Finalize 只消费一次；终态编排在协调者自己的作用域中执行，清理走 `NonCancellable`，STARTING 期间的停止只排队、不在 active 前调用 `stopRecording()`；`CameraRecordingService` 先 `startForeground` 再绑定相机，`START_NOT_STICKY`，null intent 不恢复录制，按实际音频权限声明 camera 或 camera|microphone 前台类型。页面 attach/detach 只替换 SurfaceProvider，不 unbind、不停录制；页面 stop 与通知 stop 共用 `stop()` 终态出口。终态先释放 wake lock/通知/相机，再由页面观察 `RecordingState` 用自己的 owner 重开预览，避免把预览挂在正在 `stopSelf()` 的 Service 上。`RecordingStateReducer` 是录像状态的唯一裁决点：自发 Finalize 暂存、`Stop` 时重放；20 秒等待超时进入 `FAILED` 且保留 `.partial` 供恢复扫描接手。界面只读这一份 `RecordingState`，不另起计时器，忙碌或录制中统一禁用会重绑会话的入口。
 
 ## 6. 风格系统
 

@@ -141,7 +141,6 @@ class CaptureViewModel(
     private var host: CameraPreviewHost? = null
     private var owner: androidx.lifecycle.LifecycleOwner? = null
     private var sequentialPrimary: Shot? = null
-    private var recordingJob: Job? = null
     private var pendingRecordingStart = false
     private var notificationPrompted = false
     private var thumbnailJob: Job? = null
@@ -220,7 +219,6 @@ class CaptureViewModel(
                 if (wasActive && !active) {
                     // 终态后 Service 解绑相机；页面仍附着时用页面 owner 重开普通预览会话。
                     watchdog.stop()
-                    recordingJob?.cancel()
                     openSession()
                 }
             }
@@ -690,9 +688,9 @@ class CaptureViewModel(
 
     private fun toggleRecording() {
         if (mutableState.value.recordingActive) {
-            // 通知与页面共用同一个停止入口。
-            recordingJob?.cancel()
-            recordingJob = viewModelScope.launch { coordinator.stop() }
+            // 通知与页面共用同一个停止入口。终态流程由 coordinator 自己的作用域执行，
+            // 这里只发一次请求；取消页面 job 不会打断 Finalize 与资源释放。
+            viewModelScope.launch { coordinator.stop() }
             return
         }
         // 首次录像前问一次通知权限；拒绝也照样启动前台录像。

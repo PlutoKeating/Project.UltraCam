@@ -33,10 +33,15 @@ TEST_ROOTS=(
     "$ROOT"/core/*/src/test/java
     "$ROOT"/feature/*/src/test/java
 )
+# 依赖 Android stub / coroutines-test 的测试由 Gradle testDebugUnitTest 在 JVM 上运行；
+# 这里只收纯 JVM 测试，避免引入 Android SDK 与额外测试运行器。
 TESTS=$(
     for root in "${TEST_ROOTS[@]}"; do
         if [[ -d "$root" ]]; then
-            find "$root" -name '*.kt'
+            find "$root" -name '*.kt' | while IFS= read -r file; do
+                grep -qE '^import (android|androidx)(\.|$)|RecordingSessionCoordinator|kotlinx\.coroutines\.test' "$file" ||
+                    printf '%s\n' "$file"
+            done
         fi
     done | tr '\n' ' '
 )
