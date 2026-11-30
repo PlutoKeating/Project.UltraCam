@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.RecordingMetadata
 import com.ultracam.app.core.model.RecoveryState
 import com.ultracam.app.core.model.VideoPlaybackInfo
@@ -168,13 +169,13 @@ class MediaStorePublishTest {
     fun saveHdrOriginalPublishesExactBytesWithoutEditableCaptureId() {
         val bytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 7, 8, 9)
         runBlocking {
-            val uri = gallery.saveHdrOriginal(bytes, 6_000L)
+            val uri = gallery.saveHdrOriginal(bytes, 6_000L, LensRole.BACK)
             try {
                 val name = queryImage(uri, MediaStore.MediaColumns.DISPLAY_NAME)
                 assertTrue(
                     "HDR 原片必须用独立文件名后缀，实际：$name",
                     name?.startsWith("UltraCam_") == true &&
-                        name.endsWith("${MediaStoreGallery.HDR_SUFFIX}.jpg"),
+                        name.endsWith("_BACK${MediaStoreGallery.HDR_SUFFIX}.jpg"),
                 )
                 assertEquals("image/jpeg", queryImage(uri, MediaStore.MediaColumns.MIME_TYPE))
                 assertTrue(
@@ -195,10 +196,51 @@ class MediaStorePublishTest {
         }
     }
 
+    @Test
+    fun saveHdrOriginalRetryReturnsSameUriWithoutDuplicateRow() {
+        val bytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 4, 5, 6)
+        val capturedAt = 7_000L
+        val name = MediaStoreGallery.hdrDisplayName(capturedAt, LensRole.BACK)
+        runBlocking {
+            val first = gallery.saveHdrOriginal(bytes, capturedAt, LensRole.BACK)
+            try {
+                val second = gallery.saveHdrOriginal(bytes, capturedAt, LensRole.BACK)
+                assertEquals("同一路原片重试必须复用同一个 URI", first, second)
+                assertEquals(
+                    "顺序拍摄第二路失败后的重试不得重复发布主画面原片",
+                    1,
+                    countImageRows(name),
+                )
+            } finally {
+                gallery.delete(first)
+            }
+        }
+    }
+
     private fun queryImage(uri: Uri, column: String): String? =
         context.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0) else null
         }
+
+    private fun countImageRows(name: String): Int {
+        val queryArgs = android.os.Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            putString(
+                android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,
+                "${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+            )
+            putStringArray(
+                android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                arrayOf(name),
+            )
+        }
+        return context.contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Images.Media._ID),
+            queryArgs,
+            null,
+        )?.use { it.count } ?: 0
+    }
 
     @Test
     fun recoverReconcilesStalePartialAndPublishes() {

@@ -22,9 +22,6 @@ enum class HdrGateReason {
     /** 当前主画面镜头没有声明 JPEG_R。 */
     PRIMARY_ROLE_UNSUPPORTED,
 
-    /** 顺序拍摄要求前后两路都声明 JPEG_R，缺一路就整体回退 SDR。 */
-    SEQUENTIAL_ROLES_UNSUPPORTED,
-
     /** 平台或 HAL 没有声明 JPEG_R 输出。 */
     FORMAT_UNSUPPORTED,
 }
@@ -47,6 +44,8 @@ data class HdrSessionPlan(
     val primaryRole: LensRole,
     /** 顺序拍摄的第二路角色；单摄与并发为 null。 */
     val secondaryRole: LensRole?,
+    /** 顺序拍摄第二路是否也按 JPEG_R 绑定；副画面缺失时只降级这一路。 */
+    val secondaryHdr: Boolean,
 ) {
     val hdrActive: Boolean get() = gate == HdrGate.Allowed
 }
@@ -102,7 +101,8 @@ object HdrOutputPolicy {
     /**
      * 会话级 HDR 准入：
      * - 单摄固定后置，只要求后置自己的相机声明 JPEG_R；
-     * - 顺序拍摄按版式决定主次，要求前后两路都声明 JPEG_R；
+     * - 顺序拍摄只要求主画面角色声明 JPEG_R；副画面未声明时单独降为 SDR，
+     *   不影响主画面已经拿到的 HDR；
      * - 并发 JPEG_R 尚未接线，任何矩阵等级都不开放；
      * - RAW 与 HDR 是两次独立快门，视图层不会同时发起，故这里没有组合分支。
      */
@@ -128,11 +128,15 @@ object HdrOutputPolicy {
             capability == CapabilityLevel.UNSUPPORTED -> HdrGate.Blocked(HdrGateReason.FORMAT_UNSUPPORTED)
             mode == CaptureMode.CONCURRENT -> HdrGate.Blocked(HdrGateReason.CONCURRENT_NOT_WIRED)
             primaryRole !in declaredRoles -> HdrGate.Blocked(HdrGateReason.PRIMARY_ROLE_UNSUPPORTED)
-            secondaryRole != null && secondaryRole !in declaredRoles ->
-                HdrGate.Blocked(HdrGateReason.SEQUENTIAL_ROLES_UNSUPPORTED)
-
             else -> HdrGate.Allowed
         }
-        return HdrSessionPlan(gate = gate, primaryRole = primaryRole, secondaryRole = secondaryRole)
+        return HdrSessionPlan(
+            gate = gate,
+            primaryRole = primaryRole,
+            secondaryRole = secondaryRole,
+            secondaryHdr = gate == HdrGate.Allowed &&
+                secondaryRole != null &&
+                secondaryRole in declaredRoles,
+        )
     }
 }

@@ -69,31 +69,78 @@ class MediaStoreGallery(private val context: Context) {
      * 增益图藏在 JPEG 的 MPF / XMP 段里，任何 EXIF 重写都可能把它丢掉，
      * 所以这里只写原始字节，不调用 [writeExif]，也不挂 captureId：
      * 可再编辑的 sidecar 只关联 SDR 处理版。
+     *
+     * 文件名由拍摄时间与角色确定，重复发布同一路时返回原 URI，不新增行；
+     * 这样顺序拍摄第二路失败后的重试不会把第一路原片再发一遍。
      */
-    suspend fun saveHdrOriginal(jpeg: ByteArray, capturedAtMillis: Long): Uri =
-        withContext(Dispatchers.IO) {
-            val name = "UltraCam_${timestamp()}${HDR_SUFFIX}.jpg"
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH, RELATIVE_PATH)
-                put(MediaStore.Images.Media.DATE_TAKEN, capturedAtMillis)
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("无法在相册中创建 HDR 原片条目")
-            try {
-                resolver.openOutputStream(uri)?.use { stream -> stream.write(jpeg) }
-                    ?: throw IllegalStateException("无法写入 HDR 原片条目")
-                val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-                val updated = resolver.update(uri, publish, null, null)
-                check(updated > 0) { "无法发布 HDR 原片条目: $uri" }
-                uri
-            } catch (error: Throwable) {
-                runCatching { resolver.delete(uri, null, null) }
-                throw error
+    suspend fun saveHdrOriginal(
+        jpeg: ByteArray,
+        capturedAtMillis: Long,
+        role: LensRole,
+    ): Uri = withContext(Dispatchers.IO) {
+        val name = hdrDisplayName(capturedAtMillis, role)
+        val existing = queryImage(name)
+        if (existing != null) {
+            if (!existing.second) return@withContext existing.first
+            resolver.delete(existing.first, null, null)
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, RELATIVE_PATH)
+            put(MediaStore.Images.Media.DATE_TAKEN, capturedAtMillis)
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("无法在相册中创建 HDR 原片条目")
+        try {
+            resolver.openOutputStream(uri)?.use { stream -> stream.write(jpeg) }
+                ?: throw IllegalStateException("无法写入 HDR 原片条目")
+            val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+            val updated = resolver.update(uri, publish, null, null)
+            check(updated > 0) { "无法发布 HDR 原片条目: $uri" }
+            uri
+        } catch (error: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw error
+        }
+    }
+
+    /** 按显示名查图片行（含 pending），用于 HDR 原片的幂等发布。 */
+    private fun queryImage(name: String): Pair<Uri, Boolean>? {
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.IS_PENDING,
+        )
+        val selection = "${MediaStore.Images.Media.DISPLAY_NAME} = ? AND " +
+            "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?"
+        val queryArgs = android.os.Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+            putStringArray(
+                android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                arrayOf(name, "$RELATIVE_PATH/%"),
+            )
+        }
+        resolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            queryArgs,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID))
+                val pending = cursor.getInt(
+                    cursor.getColumnIndexOrThrow(MediaStore.Images.Media.IS_PENDING),
+                ) != 0
+                return Uri.withAppendedPath(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    id.toString(),
+                ) to pending
             }
         }
+        return null
+    }
 
     suspend fun items(limit: Int = 400): List<GalleryItem> = withContext(Dispatchers.IO) {
         val projection = arrayOf(
@@ -343,5 +390,12 @@ class MediaStoreGallery(private val context: Context) {
         /** RAW 文件名必须能直接分辨角色与该帧的传感器时间戳。 */
         fun rawDisplayName(role: LensRole, timestampNanos: Long): String =
             "UltraCam_${role.name}_${timestampNanos}.dng"
+
+        /** HDR 原片的确定性文件名：同一路、同一拍摄时间重复发布不会新增行。 */
+        fun hdrDisplayName(capturedAtMillis: Long, role: LensRole): String {
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US)
+                .format(Date(capturedAtMillis))
+            return "UltraCam_${stamp}_${role.name}$HDR_SUFFIX.jpg"
+        }
     }
 }

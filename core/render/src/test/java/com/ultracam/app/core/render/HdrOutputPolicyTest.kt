@@ -127,13 +127,16 @@ class HdrOutputPolicyTest {
     }
 
     @Test
-    fun `顺序 HDR 需要前后两路都声明 JPEG_R`() {
-        assertTrue("前后都声明时顺序双 HDR 可用", session(CaptureMode.SEQUENTIAL).hdrActive)
-        assertEquals(
-            "只有后置声明时顺序双 HDR 必须整体回退 SDR",
-            HdrGate.Blocked(HdrGateReason.SEQUENTIAL_ROLES_UNSUPPORTED),
-            session(CaptureMode.SEQUENTIAL, declaredRoles = backOnly).gate,
-        )
+    fun `顺序 HDR 只要求主画面声明，副画面缺失时单独降级`() {
+        val backPrimary = session(CaptureMode.SEQUENTIAL, declaredRoles = backOnly)
+        assertTrue("后置主画面声明 JPEG_R 时顺序首张仍可 HDR", backPrimary.hdrActive)
+        assertFalse("前置未声明 JPEG_R 时副画面单独使用 SDR", backPrimary.secondaryHdr)
+        assertEquals(LensRole.BACK, backPrimary.primaryRole)
+        assertEquals(LensRole.FRONT, backPrimary.secondaryRole)
+
+        val both = session(CaptureMode.SEQUENTIAL)
+        assertTrue("前后都声明时保持双 HDR", both.hdrActive)
+        assertTrue("前后都声明时副画面也绑定 HDR", both.secondaryHdr)
     }
 
     @Test
@@ -147,19 +150,21 @@ class HdrOutputPolicyTest {
         assertEquals(LensRole.BACK, plan.secondaryRole)
         assertEquals(HdrGate.Blocked(HdrGateReason.PRIMARY_ROLE_UNSUPPORTED), plan.gate)
         assertFalse("前置主画面没有 JPEG_R 时不得启用 HDR", plan.hdrActive)
+        assertFalse("主画面被拒绝时副画面也不应单独开 HDR", plan.secondaryHdr)
     }
 
     @Test
     fun `镜头翻转恢复后仍按同一角色保持 HDR`() {
         // restoreSequentialLens 回到初始主画面角色，决策必须与首次绑定完全一致。
-        val initial = session(CaptureMode.SEQUENTIAL, primaryIsBack = true)
-        val restored = session(CaptureMode.SEQUENTIAL, primaryIsBack = true)
+        val initial = session(CaptureMode.SEQUENTIAL, declaredRoles = backOnly)
+        val restored = session(CaptureMode.SEQUENTIAL, declaredRoles = backOnly)
         assertEquals("恢复取景后的角色决策不能漂移", initial, restored)
-        assertTrue("恢复后必须继续使用 HDR", restored.hdrActive)
+        assertTrue("恢复后主画面必须继续使用 HDR", restored.hdrActive)
+        assertFalse("副画面仍应保持单独降级", restored.secondaryHdr)
         assertEquals(LensRole.BACK, restored.primaryRole)
         assertEquals(LensRole.FRONT, restored.secondaryRole)
 
-        // 前置主画面同样在恢复后保持 HDR，前提是前置声明 JPEG_R。
+        // 前置主画面在前后都声明时，恢复后同样保持 HDR。
         val frontInitial = session(CaptureMode.SEQUENTIAL, primaryIsBack = false)
         val frontRestored = session(CaptureMode.SEQUENTIAL, primaryIsBack = false)
         assertEquals(frontInitial, frontRestored)

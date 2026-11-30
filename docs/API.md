@@ -386,11 +386,11 @@ data class HdrRenderOutput(original: ByteArray, sdr: RenderOutput, inspection: H
 
 enum class HdrOutputNote { GAIN_MAP_PRESERVED, NO_GAIN_MAP }
 enum class HdrGateReason {
-    CONCURRENT_NOT_WIRED, PRIMARY_ROLE_UNSUPPORTED,
-    SEQUENTIAL_ROLES_UNSUPPORTED, FORMAT_UNSUPPORTED,
+    CONCURRENT_NOT_WIRED, PRIMARY_ROLE_UNSUPPORTED, FORMAT_UNSUPPORTED,
 }
 sealed interface HdrGate { data object NotRequested; data object Allowed; data class Blocked(reason) }
-data class HdrSessionPlan(gate: HdrGate, primaryRole: LensRole, secondaryRole: LensRole?)
+data class HdrSessionPlan(gate: HdrGate, primaryRole: LensRole,
+                          secondaryRole: LensRole?, secondaryHdr: Boolean)
 data class HdrOutputPlan(keepHdrOriginal: Boolean, produceSdr: Boolean, sdrMirrorFront: Boolean,
                          sdrStyle: StyleParams, sdrWatermark: String?, note: HdrOutputNote)
 object HdrOutputPolicy {
@@ -415,13 +415,15 @@ API 34+ 使用 `Bitmap.hasGainmap()` / `getGainmap()`；API 33 直接返回无�
 以 `HdrOutputNote.NO_GAIN_MAP` 提示。
 
 **HDR 会话准入**：`CameraCapabilities.ultraHdrRoles` 暴露默认后置/前置各自是否声明 JPEG_R，
-`HdrOutputPolicy.session` 据此按实际镜头角色裁决。单摄固定后置，只要求后置声明；顺序拍摄按版式
-决定主次，要求前后两路都声明，否则整体回退 SDR（`PRIMARY_ROLE_UNSUPPORTED` /
-`SEQUENTIAL_ROLES_UNSUPPORTED`），并通过 `CaptureUiState.hdrNote` 说明原因。翻转与恢复取景
-必须把同一 `hdrActive` 传给 `CameraController.bindLens`，否则第二路会退回普通 JPEG。并发 JPEG_R
-尚未接线，`CONCURRENT_NOT_WIRED` 对任何矩阵等级都关闭；`CameraController` 只对单摄/顺序绑定
-JPEG_R。相机实际拒绝格式时，会话边界捕获 `IllegalArgumentException` /
-`UnsupportedOperationException`，降回 SDR 重绑一次并提示，不崩溃。首版不承诺 gain-map HDR HEIF。
+`HdrOutputPolicy.session` 据此按实际镜头角色裁决。单摄固定后置，只要求后置声明；顺序拍摄只要求
+主画面角色声明，副画面未声明时 `secondaryHdr=false`，仅该路使用 SDR，主画面仍保留 HDR
+（`PRIMARY_ROLE_UNSUPPORTED` 只在主画面自身不支持时回退整段会话），并通过
+`CaptureUiState.hdrNote` 说明原因。翻转与恢复取景必须按 `SequentialHdrBindings.hdrFor(role)`
+把每一路自己的格式传给 `CameraController.bindLens`；主/副任一路被相机拒绝时只降级该路，另一路
+不受影响，恢复取景也不能重新打开已降级的路。并发 JPEG_R 尚未接线，`CONCURRENT_NOT_WIRED` 对任何
+矩阵等级都关闭；`CameraController` 只对单摄/顺序绑定 JPEG_R。相机实际拒绝格式时，会话边界捕获
+`IllegalArgumentException` / `UnsupportedOperationException`，降回 SDR 重绑一次并提示，不崩溃。
+首版不承诺 gain-map HDR HEIF。
 
 ---
 
@@ -442,8 +444,9 @@ class CaptureStorage(context) {
 
 class MediaStoreGallery(context) {
     suspend fun savePhoto(jpeg, captureId, sidecar): Uri          // Pictures/UltraCam，IS_PENDING
-    suspend fun saveHdrOriginal(jpeg: ByteArray, capturedAtMillis: Long): Uri
-                                                                 // Pictures/UltraCam，UltraCam_*_HDR.jpg
+    suspend fun saveHdrOriginal(jpeg: ByteArray, capturedAtMillis: Long,
+                                role: LensRole): Uri
+                                                                 // Pictures/UltraCam，UltraCam_*_<ROLE>_HDR.jpg，幂等
     suspend fun saveRaw(dng: ByteArray, captureId: String, role: LensRole,
                         timestampNanos: Long): Uri               // DCIM/UltraCam，image/x-adobe-dng
     suspend fun saveVideo(file: File, metadata: RecordingMetadata): Uri  // DCIM/UltraCam，确定性文件名
@@ -475,7 +478,7 @@ object StyleStripEntries {                                   // core:style；10 
 class HeifExporter(context) { suspend fun export(bitmap: Bitmap): Uri }   // HEVC + MediaMuxer(HEIF)
 ```
 
-**MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。RAW 走 `MediaStore.Images` 集合（API 36 的 `Files` 集合拒绝直接写 DCIM），文件名固定为 `UltraCam_<ROLE>_<SENSOR_TIMESTAMP>.dng`；captureId 由 `DngCreator` 写进 EXIF `ImageDescription`（DNG 不支持 `ExifInterface.saveAttributes`），并同时写入 MediaStore `DESCRIPTION` 列供 `captureIdOf` 读取。Ultra HDR 原片用 `saveHdrOriginal` 原样写 `UltraCam_<timestamp>_HDR.jpg`，**不调用 EXIF 重写**（会丢增益图）也**不挂 captureId**；可再编辑的 captureId 与 sidecar 只属于独立的 SDR 处理版。
+**MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。RAW 走 `MediaStore.Images` 集合（API 36 的 `Files` 集合拒绝直接写 DCIM），文件名固定为 `UltraCam_<ROLE>_<SENSOR_TIMESTAMP>.dng`；captureId 由 `DngCreator` 写进 EXIF `ImageDescription`（DNG 不支持 `ExifInterface.saveAttributes`），并同时写入 MediaStore `DESCRIPTION` 列供 `captureIdOf` 读取。Ultra HDR 原片用 `saveHdrOriginal` 原样写 `UltraCam_<timestamp>_<ROLE>_HDR.jpg`，**不调用 EXIF 重写**（会丢增益图）也**不挂 captureId**；文件名由拍摄时间与角色确定，重复发布同一路会复用原 URI、不新增行。可再编辑的 captureId 与 sidecar 只属于独立的 SDR 处理版。
 
 **录像文件事务**：`CaptureFileStore` 在私有 root 下用 `partial/`、`ready/`、`corrupt/` 与 `ledger.json`（临时文件原子替换）记录 `captureId/file/capturedAt/hasAudio/publishedUri/publishState`，发布时补全尺寸与 URI。目录内 rename 是原子的；`saveVideo` 按 `UltraCam_<captureId>.mp4` 与 `DCIM/UltraCam` 查询既有行（含 pending），已发布复用原 URI、残留 pending 删除后重试，因此重复发布不产生重复行。`recover()` 对每条账本记录做 inspector 检查：可播放的 partial 提升为 ready 并重试发布，不可播放的移入 `.corrupt`，发布失败保留 `READY`。若账本路径因「rename 已落盘、账本未更新」的崩溃窗口而失效，先按规范的 `ready/<captureId>.mp4` / `corrupt/<captureId>.mp4` 目标补齐账本再继续，不把有效录像误报为 CORRUPT；发布时 `IS_PENDING=0` 更新影响 0 行按失败处理并删除条目。
 

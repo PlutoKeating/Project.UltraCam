@@ -49,6 +49,8 @@ import com.ultracam.app.core.render.HdrGate
 import com.ultracam.app.core.render.HdrGateReason
 import com.ultracam.app.core.render.HdrOutputNote
 import com.ultracam.app.core.render.HdrOutputPolicy
+import com.ultracam.app.core.render.HdrSessionPlan
+import com.ultracam.app.core.render.SequentialHdrBindings
 import com.ultracam.app.core.render.ImagePipeline
 import com.ultracam.app.core.render.JpegIo
 import com.ultracam.app.core.render.RenderOutput
@@ -165,6 +167,8 @@ class CaptureViewModel(
     private var sequentialPrimary: Shot? = null
     /** 本组顺序拍摄的第一张是否按 JPEG_R 拍下；翻转降级后仍需保留它的原片。 */
     private var sequentialPrimaryHdr = false
+    /** 顺序拍摄主/副两路各自的 HDR 绑定状态；非顺序会话为 null。 */
+    private var sequentialHdr: SequentialHdrBindings? = null
     private var pendingRecordingStart = false
     private var notificationPrompted = false
     private var thumbnailJob: Job? = null
@@ -316,8 +320,8 @@ class CaptureViewModel(
         watchdog.stop()
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在打开相机")
-            // HDR 按实际镜头角色准入：单摄只要求后置，顺序要求前后都声明 JPEG_R；
-            // 并发 JPEG_R 尚未接线，任何矩阵等级都不开放。角色信息来自能力探测。
+            // HDR 按实际镜头角色准入：单摄只要求后置；顺序只要求主画面，
+            // 副画面缺失时单独降级；并发 JPEG_R 尚未接线，任何矩阵等级都不开放。
             val hdrSession = HdrOutputPolicy.session(
                 mode = state.mode,
                 hdrRequested = mutableState.value.settings.ultraHdrPreferred,
@@ -326,8 +330,24 @@ class CaptureViewModel(
                 declaredRoles = capabilities.ultraHdrRoles,
             )
             ultraHdrActive = !state.videoMode && hdrSession.hdrActive
+            sequentialHdr = if (
+                !state.videoMode && state.mode == CaptureMode.SEQUENTIAL && hdrSession.hdrActive
+            ) {
+                SequentialHdrBindings(
+                    primaryRole = hdrSession.primaryRole,
+                    secondaryRole = hdrSession.secondaryRole,
+                    primaryHdr = true,
+                    secondaryHdr = hdrSession.secondaryHdr,
+                )
+            } else {
+                null
+            }
             mutableState.value = mutableState.value.copy(
-                hdrNote = if (state.videoMode) null else hdrFallbackNote(hdrSession.gate),
+                hdrNote = if (state.videoMode) {
+                    null
+                } else {
+                    hdrFallbackNote(hdrSession.gate) ?: secondaryHdrNote(hdrSession)
+                },
             )
             // 双摄录像被关掉或本会话已经降级时，只绑定单后置；录像本身仍然可用。
             val pair = if (state.dualVideoAllowed) capabilities.concurrentPair else null
@@ -389,6 +409,7 @@ class CaptureViewModel(
             return false
         }
         ultraHdrActive = false
+        sequentialHdr?.disableAll()
         mutableState.value = mutableState.value.copy(
             hdrNote = "相机拒绝了 Ultra HDR 格式，已改用普通 JPEG",
         )
@@ -421,10 +442,16 @@ class CaptureViewModel(
             HdrGateReason.FORMAT_UNSUPPORTED -> "本机没有声明 Ultra HDR 输出，已使用普通 JPEG"
             HdrGateReason.CONCURRENT_NOT_WIRED -> "并发 Ultra HDR 尚未开放，已使用普通 JPEG"
             HdrGateReason.PRIMARY_ROLE_UNSUPPORTED -> "当前主镜头不支持 Ultra HDR，已使用普通 JPEG"
-            HdrGateReason.SEQUENTIAL_ROLES_UNSUPPORTED ->
-                "前后镜头未同时支持 Ultra HDR，本次顺序拍摄使用普通 JPEG"
         }
     }
+
+    /** 主画面仍用 HDR、副画面单独降级时给出说明，而不是悄悄换成普通 JPEG。 */
+    private fun secondaryHdrNote(plan: HdrSessionPlan): String? =
+        if (plan.hdrActive && plan.secondaryRole != null && !plan.secondaryHdr) {
+            "副画面镜头不支持 Ultra HDR，本次第二张使用普通 JPEG"
+        } else {
+            null
+        }
 
     private fun onSessionFailure(error: CaptureFailure, capabilities: CameraCapabilities) {
         // 只有并发会话有下一级可退；降级状态在本会话内持久，fallback 再失败就直接报错。
@@ -634,9 +661,13 @@ class CaptureViewModel(
         saveSingle(shot, note)
     }
 
-    private suspend fun saveSingle(shot: Shot, note: String?) {
+    private suspend fun saveSingle(
+        shot: Shot,
+        note: String?,
+        capturedAtMillis: Long = System.currentTimeMillis(),
+    ) {
         if (isHdrShot(shot)) {
-            saveHdrSingle(shot, note)
+            saveHdrSingle(shot, note, capturedAtMillis)
             return
         }
         val output = pipeline.renderSingle(
@@ -644,7 +675,7 @@ class CaptureViewModel(
             role = shot.role,
             layout = mutableState.value.layout,
             style = mutableState.value.style,
-            capturedAtMillis = System.currentTimeMillis(),
+            capturedAtMillis = capturedAtMillis,
             mirrorFront = mutableState.value.settings.mirrorFront,
             watermarkText = watermarkText(),
         )
@@ -657,8 +688,10 @@ class CaptureViewModel(
      * 当前会话是 HDR，或者这张是顺序拍摄中已经按 JPEG_R 拍下的第一张——
      * 即使翻转时相机降级为 SDR，也不能把已经到手的增益图丢掉。
      */
-    private fun isHdrShot(shot: Shot): Boolean =
-        ultraHdrActive || (sequentialPrimaryHdr && shot === sequentialPrimary)
+    private fun isHdrShot(shot: Shot): Boolean {
+        val primaryCapturedHdr = sequentialPrimaryHdr || sequentialHdr?.primaryHdr == true
+        return ultraHdrActive || (shot === sequentialPrimary && primaryCapturedHdr)
+    }
 
     /**
      * Ultra HDR 单张落库：
@@ -666,8 +699,11 @@ class CaptureViewModel(
      * - 相机最终只给普通 JPEG 时按普通照片处理，并在提示里明确说明；
      * - 风格/水印/镜像只进 SDR 处理版，sidecar 也只关联 SDR 处理版。
      */
-    private suspend fun saveHdrSingle(shot: Shot, note: String?) {
-        val capturedAt = System.currentTimeMillis()
+    private suspend fun saveHdrSingle(
+        shot: Shot,
+        note: String?,
+        capturedAtMillis: Long,
+    ) {
         val mirror = mutableState.value.settings.mirrorFront
         val watermark = watermarkText()
         val rendered = pipeline.renderHdr(
@@ -677,7 +713,7 @@ class CaptureViewModel(
             mirrorFront = mirror,
             watermarkText = watermark,
             primaryIsBack = shot.role == LensRole.BACK,
-            capturedAtMillis = capturedAt,
+            capturedAtMillis = capturedAtMillis,
         )
         val plan = HdrOutputPolicy.plan(
             inspection = rendered.inspection,
@@ -696,7 +732,13 @@ class CaptureViewModel(
             // 先写私有原图，再写独立的 HDR 原片记录，最后才发布 SDR 处理版：
             // 任意一步失败都至少保留上一层产物。
             beforeProcessed = if (plan.keepHdrOriginal) {
-                { gallery.saveHdrOriginal(rendered.original, capturedAt) }
+                {
+                    gallery.saveHdrOriginal(
+                        rendered.original,
+                        capturedAtMillis,
+                        shot.role,
+                    )
+                }
             } else {
                 null
             },
@@ -727,7 +769,12 @@ class CaptureViewModel(
             val target = if (mutableState.value.layout.primaryIsBack) LensRole.FRONT else LensRole.BACK
             watchdog.stop()
             try {
-                bindLensWithHdrFallback(owner, host, target)
+                bindLensWithHdrFallback(
+                    owner,
+                    host,
+                    target,
+                    ultraHdr = sequentialHdr?.hdrFor(target) ?: false,
+                )
                 // 翻转后绑定的是新物理相机，看门狗必须重新观察。
                 watchdog.watch(controller.activeCameraInfos, ::onDegrade)
                 mutableState.value = mutableState.value.copy(
@@ -752,11 +799,12 @@ class CaptureViewModel(
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在拍摄副画面")
             var keepForRetry = false
+            // 本次顺序拍摄的时间戳在重试保存主画面时复用，保证 HDR 原片文件名稳定。
+            val capturedAt = System.currentTimeMillis()
             try {
                 val secondary = controller.captureOne(mutableState.value.flash)
                 mutableState.value = mutableState.value.copy(busyMessage = "正在合成")
                 // 顺序拍摄里先拍的那张就是主画面（布局决定先拍后置还是前置）。
-                val capturedAt = System.currentTimeMillis()
                 val pair = RawCapturePair(primary, secondary, capturedAt)
                 val output = pipeline.render(
                     pair,
@@ -768,7 +816,8 @@ class CaptureViewModel(
                 // 顺序双 HDR 时前后两路都可能各自带增益图；逐路保留原片，
                 // SDR 合成版仍是唯一可再编辑的成片。以真实字节为准：
                 // 即使翻转时降级为 SDR，第一张已经拍下的 HDR 原片也不能丢。
-                val hdrAttempted = sequentialPrimaryHdr || ultraHdrActive
+                val hdrAttempted = sequentialPrimaryHdr || ultraHdrActive ||
+                    sequentialHdr?.secondaryHdr == true
                 val hdrLegs = if (hdrAttempted) {
                     listOf(primary, secondary).filter { pipeline.inspect(it.jpeg).hasGainMap }
                 } else {
@@ -785,7 +834,11 @@ class CaptureViewModel(
                     roleOriginalsOf(primary, secondary),
                     savedNote = hdrNote,
                     beforeProcessed = if (hdrLegs.isNotEmpty()) {
-                        { hdrLegs.forEach { gallery.saveHdrOriginal(it.jpeg, capturedAt) } }
+                        {
+                            hdrLegs.forEach { leg ->
+                                gallery.saveHdrOriginal(leg.jpeg, capturedAt, leg.role)
+                            }
+                        }
                     } else {
                         null
                     },
@@ -800,7 +853,7 @@ class CaptureViewModel(
                     busyMessage = "副画面失败，正在保存主画面",
                 )
                 try {
-                    saveSingle(primary, "副画面失败，已保存主画面")
+                    saveSingle(primary, "副画面失败，已保存主画面", capturedAt)
                     keepForRetry = false
                 } catch (saveError: CancellationException) {
                     throw saveError
@@ -832,7 +885,12 @@ class CaptureViewModel(
         watchdog.stop()
         try {
             val role = if (mutableState.value.layout.primaryIsBack) LensRole.BACK else LensRole.FRONT
-            bindLensWithHdrFallback(owner, host, role)
+            bindLensWithHdrFallback(
+                owner,
+                host,
+                role,
+                ultraHdr = sequentialHdr?.hdrFor(role) ?: false,
+            )
             watchdog.watch(controller.activeCameraInfos, ::onDegrade)
         } catch (error: CancellationException) {
             throw error
@@ -844,31 +902,37 @@ class CaptureViewModel(
     }
 
     /**
-     * 顺序拍摄翻转/恢复取景时必须沿用会话的 HDR 决策，否则第二路会退回普通 JPEG。
-     * 相机实际拒绝 JPEG_R 时降回 SDR 重绑一次并说明原因。
+     * 顺序拍摄翻转/恢复取景时必须沿用每一路自己的 HDR 决策，否则副画面会退回普通
+     * JPEG 或主画面恢复后丢失 HDR。相机实际拒绝 JPEG_R 时只降级该角色并重绑 SDR。
      */
     private suspend fun bindLensWithHdrFallback(
         owner: androidx.lifecycle.LifecycleOwner,
         host: CameraPreviewHost,
         role: LensRole,
+        ultraHdr: Boolean,
     ) {
-        if (!ultraHdrActive) {
+        if (!ultraHdr) {
             controller.bindLens(owner, host, role, ultraHdr = false)
             return
         }
         try {
             controller.bindLens(owner, host, role, ultraHdr = true)
         } catch (error: IllegalArgumentException) {
-            fallbackToSdr()
+            onLensFormatRejected(role)
             controller.bindLens(owner, host, role, ultraHdr = false)
         } catch (error: UnsupportedOperationException) {
-            fallbackToSdr()
+            onLensFormatRejected(role)
             controller.bindLens(owner, host, role, ultraHdr = false)
         }
     }
 
-    private fun fallbackToSdr() {
-        ultraHdrActive = false
+    /** 只关闭被相机拒绝的那一路；主画面失败时同步关闭全局 HDR 标志。 */
+    private fun onLensFormatRejected(role: LensRole) {
+        val bindings = sequentialHdr
+        bindings?.onFormatRejected(role)
+        if (bindings == null || role == bindings.primaryRole) {
+            ultraHdrActive = false
+        }
         mutableState.value = mutableState.value.copy(
             hdrNote = "相机拒绝了 Ultra HDR 格式，已改用普通 JPEG",
         )
