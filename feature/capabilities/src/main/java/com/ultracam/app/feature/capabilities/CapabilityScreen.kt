@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -36,6 +40,7 @@ import com.ultracam.app.ui.components.Index
 import com.ultracam.app.ui.components.ScreenHeader
 import com.ultracam.app.ui.components.Led
 import com.ultracam.app.ui.components.Mono
+import com.ultracam.app.ui.components.minimumTouchTarget
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,12 +94,18 @@ fun CapabilityScreen(viewModel: CapabilityViewModel, onBack: () -> Unit) {
             color = Qz.InkQuiet,
             size = Qz.TypeScale.monoLarge,
         )
+        val refreshLabel = stringResource(R.string.capability_refresh)
         Mono(
-            text = stringResource(R.string.capability_refresh),
+            text = refreshLabel,
             color = Qz.Ice,
             modifier = Modifier
                 .padding(top = Qz.Space.xs)
-                .clickable { viewModel.refresh() }
+                .minimumTouchTarget()
+                .clickable(role = Role.Button) { viewModel.refresh() }
+                .semantics {
+                    contentDescription = refreshLabel
+                }
+                .padding(horizontal = Qz.Space.xs)
                 .testTag("capability_refresh"),
         )
         Spacer(Modifier.height(Qz.Space.lg))
@@ -193,12 +204,12 @@ private fun FactRow(
     accent: Boolean = false,
     highlighted: Boolean = false,
 ) {
-    Row(
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = Qz.Space.md),
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(Qz.Space.xxs),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (highlighted) {
@@ -215,6 +226,7 @@ private fun FactRow(
                 else -> Qz.InkSupport
             },
             size = Qz.TypeScale.mono,
+            maxLines = Int.MAX_VALUE,
         )
     }
 }
@@ -309,28 +321,32 @@ private fun formatLabel(format: CaptureFormat): String = stringResource(
 
 @Composable
 private fun CameraRow(index: Int, camera: CameraSummary) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = Qz.Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Index(text = (index + 1).toString().padStart(2, '0'))
-        Spacer(Modifier.width(Qz.Space.sm))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = camera.lensFacing + " · " + camera.cameraId,
-                color = Qz.InkSoft,
-                style = UltraCamTypography.bodyMedium,
-            )
-            Mono(
-                text = "${camera.maxJpegSize.width}×${camera.maxJpegSize.height} · ${camera.hardwareLevel}",
-                color = Qz.InkQuiet,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Index(text = (index + 1).toString().padStart(2, '0'))
+            Spacer(Modifier.width(Qz.Space.sm))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = camera.lensFacing + " · " + camera.cameraId,
+                    color = Qz.InkSoft,
+                    style = UltraCamTypography.bodyMedium,
+                )
+                Mono(
+                    text = "${camera.maxJpegSize.width}×${camera.maxJpegSize.height} · ${camera.hardwareLevel}",
+                    color = Qz.InkQuiet,
+                    maxLines = Int.MAX_VALUE,
+                )
+            }
         }
         Mono(
             text = camera.focalLengthsMm.joinToString(" / ") { "%.1f".format(it) } + "mm",
             color = Qz.InkSecondary,
+            maxLines = Int.MAX_VALUE,
+            modifier = Modifier.padding(start = Qz.Space.xxl, top = Qz.Space.xxs),
         )
     }
 }

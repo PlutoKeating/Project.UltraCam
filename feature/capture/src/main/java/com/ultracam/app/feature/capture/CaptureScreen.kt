@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,10 +45,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -179,7 +178,7 @@ private fun Modifier.gated(enabled: Boolean, tag: String): Modifier = this
 @Composable
 fun CaptureContent(
     state: CaptureUiState,
-    host: PreviewHost,
+    host: PreviewHost?,
     look: StyleLook,
     onShutter: () -> Unit,
     onFlip: () -> Unit,
@@ -220,7 +219,15 @@ fun CaptureContent(
         )
 
         Box(modifier = Modifier.weight(1f)) {
-            if (state.videoMode) {
+            if (host == null) {
+                // 截图预览没有真实 CameraX 视图：用同色占位保持取景区分层。
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Qz.Well)
+                        .testTag("capture_preview_placeholder"),
+                )
+            } else if (state.videoMode) {
                 PreviewSlotView(host, PreviewSlot.COMPOSITE, Modifier.fillMaxSize(), look)
             } else {
                 PreviewSlotView(host, PreviewSlot.MAIN, Modifier.fillMaxSize(), look)
@@ -323,13 +330,13 @@ private fun CaptureTopBar(
                     },
                     color = Qz.InkSoft,
                     size = Qz.TypeScale.monoLarge,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = Int.MAX_VALUE,
                     modifier = Modifier.testTag("capture_mode_label"),
                 )
                 Mono(
                     text = resolutionLabel(state),
                     color = Qz.InkQuiet,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = Int.MAX_VALUE,
                     modifier = Modifier.testTag("capture_resolution_label"),
                 )
             }
@@ -429,27 +436,30 @@ private fun StatusLine(
             .fillMaxWidth()
             .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Mono(
+            text = hintText(state.hint),
+            color = if (state.hint == CaptureHint.DUAL_READY) Qz.Ice else Qz.Amber,
+            size = Qz.TypeScale.mono,
+            maxLines = Int.MAX_VALUE,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("capture_hint"),
+        )
+        if (state.recordingActive && !state.recordingWithAudio) {
             Mono(
-                text = hintText(state.hint),
-                color = if (state.hint == CaptureHint.DUAL_READY) Qz.Ice else Qz.Amber,
+                text = stringResource(R.string.capture_silent),
+                color = Qz.Amber,
                 size = Qz.TypeScale.mono,
+                maxLines = Int.MAX_VALUE,
+                modifier = Modifier.testTag("capture_silent"),
             )
-            Spacer(Modifier.width(Qz.Space.sm))
-            if (state.recordingActive && !state.recordingWithAudio) {
-                Mono(
-                    text = stringResource(R.string.capture_silent),
-                    color = Qz.Amber,
-                    size = Qz.TypeScale.mono,
-                    modifier = Modifier.testTag("capture_silent"),
-                )
-            }
-            if (state.lastSaved != null) {
-                Mono(
-                    text = stringResource(R.string.capture_saved) + " · " + state.lastSaved,
-                    color = Qz.Ice,
-                )
-            }
+        }
+        if (state.lastSaved != null) {
+            Mono(
+                text = stringResource(R.string.capture_saved) + " · " + state.lastSaved,
+                color = Qz.Ice,
+                maxLines = Int.MAX_VALUE,
+            )
         }
         if (message != null) {
             Row(
@@ -612,12 +622,12 @@ private fun LayoutRow(
         stringResource(R.string.layout_left_right),
         stringResource(R.string.layout_blend),
     )
-    Row(
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(Qz.Space.xs),
     ) {
         SegmentedRow(
             options = labels,

@@ -21,8 +21,6 @@
     <!-- Accessibility state -->
     <string name="a11y_state_on">On</string>
     <string name="a11y_state_off">Off</string>
-    <string name="a11y_state_selected">Selected</string>
-    <string name="a11y_state_not_selected">Not selected</string>
 
     <!-- Capture -->
     <string name="capture_mode_dual">Dual stream</string>

@@ -642,8 +642,10 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 状态/错误文本使用 `liveRegion`。装饰性 `GlyphIcon` 与风格缩略图不再自行提供 `contentDescription`，
 由外层控件统一朗读。
 
-相机顶栏分两行：第一行是模式/分辨率信息（占满可用宽度，不截断），第二行是 Manual、闪光灯、
-设备能力、设置、相册五枚 48dp 控件；360dp 窄屏也能完整显示，不压缩图标命中区。
+相机顶栏分两行：第一行是模式/分辨率信息（占满可用宽度；320dp + fontScale 1.3 下按需换行，不省略、
+不截断），第二行是 Manual、闪光灯、设备能力、设置、相册五枚 48dp 控件；360dp 窄屏也能完整显示，
+不压缩图标命中区。状态/错误提示同样允许换行，`maxLines` 只在确有语义边界时限制。
+`SegmentedRow` 的选项在可用宽度不足时换行到下一行，保持每个选项至少 48dp，不压缩字形或裁剪标签。
 
 `StyleStrip` 的风格名通过 `StylePreset.name(chinese)` 选择语言。语言裁决统一走
 `usesChineseResources(language)`：资源默认值（`values/`）是中文，只有 `values-en/` 是英文，
@@ -656,6 +658,8 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 ## app
 
 `AppGraph` 创建 `AppSettings`、`CameraSession`、`CameraXCapabilityProbe`、`FileStyleRepository`、`CaptureStorage`、`MediaStoreGallery`、`ImagePipeline`、`HeifExporter`、`CameraController`、`SessionWatchdog`、`RawCapturer`，以及录像链路的 `CaptureFileStore` / `CapturePersistenceService` / `VideoRecoveryInspector` / `AppRecordingNotificationFactory` / `RecordingSessionCoordinator` / `RecordingServiceLocatorImpl`。`CapturePersistenceService` 与 `CaptureStorage` 共用同一个 `CaptureReferenceLedger` 与同一个 `photoMutex`，发布、另存为、删除引用与启动恢复因此串行。`Application.onCreate` 安装 locator，并在两个独立的 IO scope 中执行录像恢复与照片恢复：结果分别放入 `recordingRecoveries: StateFlow<List<RecordingRecovery>>` 与 `captureRecovery: StateFlow<CaptureRecoveryReport>`；恢复失败只记录日志，不阻塞启动，`CancellationException` 继续向上抛出。导航留在 `app`，负责把这些进程级对象装配进 feature ViewModel。
+
+`MainActivity` 是 edge-to-edge 与安全区域的唯一所有者：`enableEdgeToEdge` 使用透明系统栏与固定浅色图标，根 `Box` 只应用一次 `WindowInsets.safeDrawing`，feature 页面不得再自行加系统栏 padding。权限页与所有导航目标共享这同一份内缩，避免双重 padding。
 
 ---
 

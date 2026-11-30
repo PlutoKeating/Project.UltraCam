@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -200,7 +201,7 @@ fun ToggleRow(
     }
 }
 
-/** 分段选择：选中项下方一条冰蓝短线。 */
+/** 分段选择：选中项下方一条冰蓝短线。窄屏或大字号时选项换行，不裁剪。 */
 @Composable
 fun SegmentedRow(
     options: List<String>,
@@ -209,10 +210,10 @@ fun SegmentedRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    Row(
+    FlowRow(
         modifier = modifier.semantics { if (!enabled) disabled() },
         horizontalArrangement = Arrangement.spacedBy(Qz.Space.lg),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(Qz.Space.xxs),
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
@@ -235,6 +236,7 @@ fun SegmentedRow(
                         text = label,
                         color = if (selected) Qz.Ink else Qz.InkQuiet,
                         size = Qz.TypeScale.monoLarge,
+                        maxLines = Int.MAX_VALUE,
                     )
                     Box(
                         Modifier

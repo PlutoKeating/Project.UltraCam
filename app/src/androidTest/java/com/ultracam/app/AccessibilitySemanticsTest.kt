@@ -59,7 +59,7 @@ import org.junit.runner.RunWith
  *
  * 覆盖三类可发布门控：
  * 1. 图标按钮必须有本地化 contentDescription、Button role 与至少 48dp 命中区域；
- * 2. 开关/分段/风格项必须有 role 与可朗读的 stateDescription，选中状态可被测试观察；
+ * 2. 开关/分段/风格项必须有 role，选中/开关状态来自原生 toggleable/selectable 语义；
  * 3. 组合后的界面通过 Compose accessibility checks（无标签、触摸目标过小等错误）。
  *
  * TalkBack 的真实朗读顺序仍需真机走查，这些断言只证明语义树与布局尺寸。
@@ -273,7 +273,10 @@ class AccessibilitySemanticsTest {
                     ?: node.config[SemanticsProperties.Text].joinToString("") { it.text }
             }
 
-        assertEquals(listOf("Back", "Grid", "Photo", "Video"), order)
+        assertEquals(
+            listOf(context.getString(R.string.action_back), "Grid", "Photo", "Video"),
+            order,
+        )
     }
 
     @Test

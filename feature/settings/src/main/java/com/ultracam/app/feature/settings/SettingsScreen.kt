@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -64,11 +65,45 @@ fun SettingsScreen(
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) onImportLut(uri) }
+    SettingsContent(
+        settings = settings,
+        lutState = lutState,
+        probeError = probeError,
+        heifSupported = heifSupported,
+        ultraHdrSupported = ultraHdrSupported,
+        versionName = versionName,
+        onChange = onChange,
+        onImportLutClick = { picker.launch(arrayOf("*/*")) },
+        onDeleteLut = onDeleteLut,
+        onBack = onBack,
+        onOpenCapabilities = onOpenCapabilities,
+    )
+}
+
+/**
+ * 无状态设置页：所有平台查询（版本号、能力探测、文件选择器）都在 [SettingsScreen] 完成，
+ * 这里只投影状态，便于截图预览与窄屏/字体缩放测试。
+ */
+@Composable
+internal fun SettingsContent(
+    settings: SettingsSnapshot,
+    lutState: LutUiState,
+    probeError: String?,
+    heifSupported: Boolean,
+    ultraHdrSupported: Boolean,
+    versionName: String,
+    onChange: ((SettingsSnapshot) -> SettingsSnapshot) -> Unit,
+    onImportLutClick: () -> Unit,
+    onDeleteLut: (String) -> Unit,
+    onBack: () -> Unit,
+    onOpenCapabilities: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Qz.Void)
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .testTag("settings_scroll"),
     ) {
         ScreenHeader(title = stringResource(R.string.settings_title), onBack = onBack)
         Column(modifier = Modifier.padding(horizontal = Qz.Space.lg)) {
@@ -80,6 +115,7 @@ fun SettingsScreen(
                 description = stringResource(R.string.settings_dual_desc),
                 checked = settings.dualCaptureEnabled,
                 onCheckedChange = { enabled -> onChange { it.copy(dualCaptureEnabled = enabled) } },
+                modifier = Modifier.testTag("settings_dual"),
             )
             Hairline()
             ToggleRow(
@@ -106,10 +142,9 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(Qz.Space.xl))
             SectionTitle(stringResource(R.string.settings_section_export))
-            val currentProbeError = probeError
-            if (currentProbeError != null) {
+            if (probeError != null) {
                 Text(
-                    text = stringResource(R.string.settings_probe_error) + " · " + currentProbeError,
+                    text = stringResource(R.string.settings_probe_error) + " · " + probeError,
                     color = Qz.Amber,
                     style = UltraCamTypography.bodyMedium,
                     modifier = Modifier.padding(vertical = Qz.Space.xs),
@@ -156,11 +191,12 @@ fun SettingsScreen(
                     .clickable(
                         enabled = !lutState.importing,
                         role = Role.Button,
-                    ) { picker.launch(arrayOf("*/*")) }
+                    ) { onImportLutClick() }
                     .semantics {
                         contentDescription = lutImportLabel
                     }
-                    .padding(vertical = Qz.Space.md),
+                    .padding(vertical = Qz.Space.md)
+                    .testTag("settings_lut_import"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -247,7 +283,9 @@ fun SettingsScreen(
                 text = stringResource(R.string.settings_about_body),
                 color = Qz.InkQuiet,
                 style = UltraCamTypography.bodyMedium,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_about"),
             )
             Spacer(Modifier.height(Qz.Space.sm))
             Mono(

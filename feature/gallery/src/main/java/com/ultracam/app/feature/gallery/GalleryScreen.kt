@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -21,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -131,6 +131,16 @@ fun GalleryScreen(
     onOpen: (GalleryItem) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    GalleryContent(state = state, onBack = onBack, onOpen = onOpen)
+}
+
+/** 无状态相册内容：截图预览与仪器测试直接驱动 [GalleryUiState]。 */
+@Composable
+internal fun GalleryContent(
+    state: GalleryUiState,
+    onBack: () -> Unit,
+    onOpen: (GalleryItem) -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -174,7 +184,8 @@ fun GalleryScreen(
                             .clickable(role = Role.Button) { onOpen(item) }
                             .semantics {
                                 contentDescription = item.displayName
-                            },
+                            }
+                            .testTag("gallery_item_${item.uri}"),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (thumbnail != null) {
@@ -196,11 +207,14 @@ fun GalleryScreen(
             androidx.compose.foundation.layout.Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(28.dp)
-                    .padding(horizontal = Qz.Space.md),
+                    .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Mono(text = error, color = Qz.Amber)
+                Mono(
+                    text = error,
+                    color = Qz.Amber,
+                    maxLines = Int.MAX_VALUE,
+                )
             }
         }
     }

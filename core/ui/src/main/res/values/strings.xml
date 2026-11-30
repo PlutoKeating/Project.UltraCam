@@ -23,8 +23,6 @@
     <!-- 无障碍状态 -->
     <string name="a11y_state_on">已开启</string>
     <string name="a11y_state_off">已关闭</string>
-    <string name="a11y_state_selected">已选中</string>
-    <string name="a11y_state_not_selected">未选中</string>
 
     <!-- 拍摄页 -->
     <string name="capture_mode_dual">前后同拍 · 双流</string>
