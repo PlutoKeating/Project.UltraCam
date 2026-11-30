@@ -86,7 +86,7 @@ data class SettingsSnapshot(
 )
 ```
 
-相机 DTO 同样归属 `core:model`：`CameraCapabilities`、`CameraSummary`、`ConcurrentPair`、`Negotiation`、`CaptureMode`、`CaptureHint`、`LensRole`、`DegradeReason`、`Shot`、`RawCapturePair`。这样 `core:render` 无需反向依赖 `core:camera`。
+相机 DTO 同样归属 `core:model`：`CameraCapabilities`、`CameraSummary`、`ConcurrentPair`、`CameraIds`、`Negotiation`、`CaptureMode`、`CaptureHint`、`LensRole`、`DegradeReason`、`Shot`、`RawCapturePair`。这样 `core:render` 无需反向依赖 `core:camera`。
 
 ---
 
@@ -97,6 +97,10 @@ interface CameraCapabilityProbe { suspend fun probe(): CameraCapabilities }   //
 
 enum class FlashSetting { AUTO, ON, OFF }
 enum class PreviewSlot { MAIN, PIP, COMPOSITE }
+data class CameraIds(val backId: String, val frontId: String)          // core:model
+enum class VideoLayerRole { FULLSCREEN, OVERLAY }
+fun cameraIdsFor(pair: ConcurrentPair): CameraIds                     // 拒绝空、unknown、相同 ID
+fun videoLayerRoles(layout: CompositeLayout): Pair<VideoLayerRole, VideoLayerRole> // [BACK, FRONT]
 
 object CaptureModeNegotiator {
     fun negotiate(capabilities: CameraCapabilities, dualEnabled: Boolean): Negotiation
@@ -128,7 +132,8 @@ class CameraController(context: Context, session: CameraSession) {
 - 绑定/解绑只在主线程；`unbindAll()` 是进程级操作，只有 `CameraController` 与 `CameraSession` 调用。
 - 并发绑定失败抛 `CaptureFailure(recoverable = true)`，调用方必须走降级，**不允许静默降级**。
 - `captureBoth` 两路 `takePicture` 并行发起，单路超时 15 秒。
-- `openVideo` 走 CameraX 合成模式：两个 `SingleCameraConfig` 共享同一个 `Preview` + `VideoCapture`，`CompositionSettings` 控制位置/缩放/圆角/描边。
+- `openVideo` 走 CameraX 合成模式：并发时两个 `SingleCameraConfig` 固定按 `[BACK, FRONT]` 使用真实探测 ID 并共享同一个 `Preview` + `VideoCapture`，主次只交换对应的 `CompositionSettings`；单后置模式只绑定一个 config。`updateComposition` 始终按同一 config 顺序更新。
+- 用户关闭双摄时 `CaptureModeNegotiator` 返回 `SINGLE_BACK`；并发视频会话开启后，`setLayout` 在录制前与录制中都更新 composition。
 - `startRecording` 只在显式检查 `RECORD_AUDIO == PERMISSION_GRANTED` 后启用音轨；拒绝麦克风权限仍可录制无声视频。
 - Camera2Interop 调用点使用 `androidx.annotation.OptIn(ExperimentalCamera2Interop::class)`；`core:camera` 清单重复声明 `RECORD_AUDIO`。app 声明权限与依赖合并后的 APK 完整权限集是不同概念，后者见 [VERIFICATION.md §2](VERIFICATION.md#2-结果)。
 

@@ -355,32 +355,39 @@ class CameraController(
         videoCapture = video
 
         if (pair == null) {
+            val singleGroup = UseCaseGroup.Builder()
+                .addUseCase(preview)
+                .addUseCase(video)
+                .build()
             activeCamera = cameraProvider.bindToLifecycle(
                 owner,
                 selectorFor(LensRole.BACK),
-                UseCaseGroup.Builder().addUseCase(preview).addUseCase(video).build(),
+                singleGroup,
             )
             boundMode = CaptureMode.SINGLE_BACK
             mainRole = LensRole.BACK
             return@withContext false
         }
 
-        val primaryId = if (layout.primaryIsBack) pair.backId else pair.frontId
-        val secondaryId = if (layout.primaryIsBack) pair.backId else pair.frontId
+        val ids = cameraIdsFor(pair)
         val group = UseCaseGroup.Builder()
             .addUseCase(preview)
             .addUseCase(video)
             .build()
-        val primarySettings = CompositionSettings.Builder()
-            .setAlpha(1f)
-            .setOffset(0f, 0f)
-            .setScale(1f, 1f)
-            .setZOrder(0)
-            .build()
-        val secondarySettings = compositionFor(layout)
+        val (backRole, frontRole) = videoLayerRoles(layout)
         val configs = listOf(
-            SingleCameraConfig(selectorForId(primaryId), group, primarySettings, owner),
-            SingleCameraConfig(selectorForId(secondaryId), group, secondarySettings, owner),
+            SingleCameraConfig(
+                selectorForId(ids.backId),
+                group,
+                compositionFor(backRole, layout),
+                owner,
+            ),
+            SingleCameraConfig(
+                selectorForId(ids.frontId),
+                group,
+                compositionFor(frontRole, layout),
+                owner,
+            ),
         )
         concurrentCamera = try {
             cameraProvider.bindToLifecycle(configs)
@@ -389,7 +396,7 @@ class CameraController(
         }
         activeCamera = concurrentCamera?.cameras?.firstOrNull()
         boundMode = CaptureMode.CONCURRENT
-        mainRole = if (layout.primaryIsBack) LensRole.BACK else LensRole.FRONT
+        mainRole = primaryRoleOf(layout)
         true
     }
 
@@ -453,16 +460,24 @@ class CameraController(
 
     suspend fun updateComposition(layout: CompositeLayout) = withContext(Dispatchers.Main) {
         val camera = concurrentCamera ?: return@withContext
-        val primary = CompositionSettings.Builder()
-            .setAlpha(1f)
-            .setOffset(0f, 0f)
-            .setScale(1f, 1f)
-            .setZOrder(0)
-            .build()
-        camera.setCompositionSettings(listOf(primary, compositionFor(layout)))
+        val (backRole, frontRole) = videoLayerRoles(layout)
+        camera.setCompositionSettings(
+            listOf(
+                compositionFor(backRole, layout),
+                compositionFor(frontRole, layout),
+            ),
+        )
     }
 
-    private fun compositionFor(layout: CompositeLayout): CompositionSettings {
+    private fun compositionFor(role: VideoLayerRole, layout: CompositeLayout): CompositionSettings {
+        if (role == VideoLayerRole.FULLSCREEN) {
+            return CompositionSettings.Builder()
+                .setAlpha(1f)
+                .setOffset(0f, 0f)
+                .setScale(1f, 1f)
+                .setZOrder(0)
+                .build()
+        }
         val safe = layout.sanitized()
         val scale = safe.secondaryScale
         val margin = safe.marginRatio

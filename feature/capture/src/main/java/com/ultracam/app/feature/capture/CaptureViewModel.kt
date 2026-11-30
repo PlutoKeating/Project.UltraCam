@@ -235,7 +235,7 @@ class CaptureViewModel(
 
     fun setLayout(layout: CompositeLayout) {
         mutableState.value = mutableState.value.copy(layout = layout)
-        if (mutableState.value.recording) {
+        if (mutableState.value.mode == CaptureMode.CONCURRENT) {
             viewModelScope.launch { controller.updateComposition(layout) }
         }
         refreshThumbnails()

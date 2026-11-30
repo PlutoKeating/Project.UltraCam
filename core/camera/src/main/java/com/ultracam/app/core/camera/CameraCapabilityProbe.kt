@@ -97,9 +97,21 @@ class CameraXCapabilityProbe(
             val front = combination.firstOrNull { it.lensFacingOrNull() == CameraSelector.LENS_FACING_FRONT }
                 ?: continue
             if (!infos.contains(back) || !infos.contains(front)) continue
+            val backId = try {
+                Camera2CameraInfo.from(back).cameraId
+            } catch (throwable: Throwable) {
+                continue
+            }
+            val frontId = try {
+                Camera2CameraInfo.from(front).cameraId
+            } catch (throwable: Throwable) {
+                continue
+            }
+            if (backId.isBlank() || frontId.isBlank() || backId == "unknown" || frontId == "unknown") continue
+            if (backId == frontId) continue
             return ConcurrentPair(
-                backId = cameraIdOf(back),
-                frontId = cameraIdOf(front),
+                backId = backId,
+                frontId = frontId,
                 backMaxJpeg = maxJpegSize(characteristicsOf(back)),
                 frontMaxJpeg = maxJpegSize(characteristicsOf(front)),
             )

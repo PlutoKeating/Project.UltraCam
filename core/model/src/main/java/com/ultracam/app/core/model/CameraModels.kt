@@ -34,6 +34,9 @@ data class ConcurrentPair(
     val frontMaxJpeg: ImageSize,
 )
 
+/** 设备探测得到的真实相机 ID；并发配置顺序固定为后置、前置。 */
+data class CameraIds(val backId: String, val frontId: String)
+
 data class CameraCapabilities(
     val hasBack: Boolean,
     val hasFront: Boolean,

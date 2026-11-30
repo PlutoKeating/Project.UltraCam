@@ -51,9 +51,10 @@ class CaptureModeNegotiatorTest {
     }
 
     @Test
-    fun `用户关闭双摄时不再走并发`() {
+    fun `用户关闭双摄时使用单后置`() {
         val result = CaptureModeNegotiator.negotiate(capabilities(pair = pair), dualEnabled = false)
-        assertEquals(CaptureMode.SEQUENTIAL, result.mode)
+        assertEquals(CaptureMode.SINGLE_BACK, result.mode)
+        assertEquals(CaptureHint.SINGLE_ONLY, result.hint)
         assertFalse(result.degradedFromConcurrent)
     }
 

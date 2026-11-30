@@ -115,7 +115,7 @@ feature/capabilities/      设备能力报告
 
 ## 5. 双摄视频管线
 
-单会话合成模式：两个 `SingleCameraConfig` 共享 `Preview` + `VideoCapture`，`CompositionSettings` 控制 PiP。拖动/缩放只调 `setCompositionSettings()`，不重建会话；主次互换 = 交换 scale/offset/zOrder。音频单轨 AAC。
+单会话合成模式：两个 `SingleCameraConfig` 按固定 `[BACK, FRONT]` 顺序绑定设备探测出的真实相机 ID，共享 `Preview` + `VideoCapture`；`videoLayerRoles()` 决定该顺序对应的全屏/叠加层，`CompositionSettings` 控制 PiP。拖动、缩放与主次互换只调 `setCompositionSettings()`，不重建会话；音频单轨 AAC。
 
 ## 6. 风格系统
 
@@ -142,7 +142,7 @@ data class StyleParams(
 
 ## 7. 能力探测与降级阶梯
 
-探测：`FEATURE_CAMERA_CONCURRENT` **且** `availableConcurrentCameraInfos` 含 FRONT+BACK 对，**且** `bindToLifecycle` 成功。
+探测：`FEATURE_CAMERA_CONCURRENT` **且** `availableConcurrentCameraInfos` 含 FRONT+BACK 对，**且** 两个真实相机 ID 均可转换、非空、非 `unknown` 且不相同，**且** `bindToLifecycle` 成功。用户关闭双摄时直接选择 `SINGLE_BACK`。
 
 降级阶梯（逐级回退，任一级可用即停）：
 
