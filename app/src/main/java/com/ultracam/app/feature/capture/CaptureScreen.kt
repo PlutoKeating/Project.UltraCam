@@ -41,7 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.ultracam.app.R
+import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.camera.CameraPreviewHost
 import com.ultracam.app.core.camera.FlashSetting
 import com.ultracam.app.core.camera.PreviewSlot

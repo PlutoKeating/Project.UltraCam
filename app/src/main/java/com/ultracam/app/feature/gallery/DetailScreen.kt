@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.ultracam.app.R
+import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.gallery.CaptureSidecar
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.LayoutPreset

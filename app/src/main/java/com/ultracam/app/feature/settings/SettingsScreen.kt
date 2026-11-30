@@ -17,7 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.ultracam.app.BuildConfig
-import com.ultracam.app.R
+import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.model.SettingsSnapshot
 import com.ultracam.app.core.storage.AppSettings
 import com.ultracam.app.ui.components.Hairline

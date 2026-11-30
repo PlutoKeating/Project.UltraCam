@@ -13,8 +13,10 @@ import sys
 from xml.etree import ElementTree
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-RES = os.path.join(ROOT, "app/src/main/res")
-OUT = "/tmp/kt/gen/R.kt"
+RES = os.path.join(ROOT, "core/ui/src/main/res")
+OUT_DIR = "/tmp/kt/gen"
+R_OUT = os.path.join(OUT_DIR, "R.kt")
+BUILD_CONFIG_OUT = os.path.join(OUT_DIR, "BuildConfig.kt")
 
 TAGS = {
     "string": "string",
@@ -65,23 +67,30 @@ def collect() -> dict[str, set[str]]:
 
 def main() -> int:
     values = collect()
-    lines = ["package com.ultracam.app", "", "object R {"]
+    lines = ["package com.ultracam.app.core.ui", "", "object R {"]
     for kind in sorted(values):
         lines.append(f"    object {kind} {{")
         for name in sorted(values[kind]):
             lines.append(f"        const val {name}: Int = 0")
         lines.append("    }")
     lines.append("}")
-    lines.append("")
-    lines.append("object BuildConfig {")
-    lines.append("    const val APPLICATION_ID: String = \"com.ultracam.app\"")
-    lines.append("    const val VERSION_NAME: String = \"1.0.0\"")
-    lines.append("    const val VERSION_CODE: Int = 1")
-    lines.append("    const val DEBUG: Boolean = true")
-    lines.append("}")
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w", encoding="utf-8") as handle:
+
+    build_config_lines = [
+        "package com.ultracam.app",
+        "",
+        "object BuildConfig {",
+        "    const val APPLICATION_ID: String = \"com.ultracam.app\"",
+        "    const val VERSION_NAME: String = \"1.0.0\"",
+        "    const val VERSION_CODE: Int = 1",
+        "    const val DEBUG: Boolean = true",
+        "}",
+    ]
+
+    os.makedirs(OUT_DIR, exist_ok=True)
+    with open(R_OUT, "w", encoding="utf-8") as handle:
         handle.write("\n".join(lines) + "\n")
+    with open(BUILD_CONFIG_OUT, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(build_config_lines) + "\n")
     total = sum(len(names) for names in values.values())
     print(f"R 桩已生成：{total} 个资源（{', '.join(f'{k}={len(v)}' for k, v in sorted(values.items()))}）")
     return 0

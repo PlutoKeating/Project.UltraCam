@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.ultracam.app.R
+import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.storage.GalleryItem
 import com.ultracam.app.core.storage.MediaStoreGallery
 import com.ultracam.app.ui.components.Mono

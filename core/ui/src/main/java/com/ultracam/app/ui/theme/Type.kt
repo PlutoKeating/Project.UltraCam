@@ -8,7 +8,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.ultracam.app.R
+import com.ultracam.app.core.ui.R
 
 /**
  * 字体：Sora 负责拉丁字形，中文回落到系统字体（PingFang / Noto Sans SC）；

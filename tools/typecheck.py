@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import glob
 import os
 import re
 import shutil
@@ -268,6 +269,7 @@ def main() -> int:
         os.path.join(root, "core/camera/src/main/java"),
         os.path.join(root, "core/render/src/main/java"),
         os.path.join(root, "core/storage/src/main/java"),
+        os.path.join(root, "core/ui/src/main/java"),
     ]
     for source_root in source_roots:
         for base, _, files in os.walk(source_root):
@@ -285,7 +287,7 @@ def main() -> int:
     if r_stub.returncode != 0:
         log((r_stub.stderr or "").strip())
         return 3
-    sources.append("/tmp/kt/gen/R.kt")
+    sources.extend(sorted(glob.glob("/tmp/kt/gen/*.kt")))
 
     out = "/tmp/kt/typecheck-out"
     shutil.rmtree(out, ignore_errors=True)
