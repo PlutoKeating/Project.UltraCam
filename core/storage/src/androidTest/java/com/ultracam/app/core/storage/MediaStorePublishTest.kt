@@ -12,9 +12,11 @@ import com.ultracam.app.core.model.VideoPlaybackInfo
 import com.ultracam.app.core.model.VideoPlaybackInspector
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -161,6 +163,42 @@ class MediaStorePublishTest {
         }
         file.delete()
     }
+
+    @Test
+    fun saveHdrOriginalPublishesExactBytesWithoutEditableCaptureId() {
+        val bytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 7, 8, 9)
+        runBlocking {
+            val uri = gallery.saveHdrOriginal(bytes, 6_000L)
+            try {
+                val name = queryImage(uri, MediaStore.MediaColumns.DISPLAY_NAME)
+                assertTrue(
+                    "HDR 原片必须用独立文件名后缀，实际：$name",
+                    name?.startsWith("UltraCam_") == true &&
+                        name.endsWith("${MediaStoreGallery.HDR_SUFFIX}.jpg"),
+                )
+                assertEquals("image/jpeg", queryImage(uri, MediaStore.MediaColumns.MIME_TYPE))
+                assertTrue(
+                    "HDR 原片必须落在 Pictures/UltraCam",
+                    queryImage(uri, MediaStore.MediaColumns.RELATIVE_PATH)
+                        ?.startsWith(MediaStoreGallery.RELATIVE_PATH) == true,
+                )
+                assertEquals("0", queryImage(uri, MediaStore.MediaColumns.IS_PENDING))
+                val stored = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                assertArrayEquals("HDR 原片字节必须原样写入，不能被 EXIF 重写", bytes, stored)
+                assertNull(
+                    "HDR 原片不得挂可再编辑的 captureId，sidecar 只关联 SDR 处理版",
+                    gallery.captureIdOf(uri),
+                )
+            } finally {
+                gallery.delete(uri)
+            }
+        }
+    }
+
+    private fun queryImage(uri: Uri, column: String): String? =
+        context.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
 
     @Test
     fun recoverReconcilesStalePartialAndPublishes() {

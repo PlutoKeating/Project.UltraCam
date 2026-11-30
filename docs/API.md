@@ -361,16 +361,40 @@ object PixelCompositor {
                backgroundColor: Int = 0xFF000000.toInt()): IntArray
 }
 
-class ImagePipeline(styleRepository: StyleRepository) {
+class ImagePipeline(styleRepository: StyleRepository,
+                    gainmapInspector: GainmapInspector = NoGainmapInspector) {
     suspend fun render(primaryJpeg: ByteArray, secondaryJpeg: ByteArray?,
                        primaryIsBack: Boolean, layout: CompositeLayout, style: StyleParams,
                        capturedAtMillis: Long, mirrorFront: Boolean = true,
                        watermarkText: String? = null, maxLongSide: Int = MAX_LONG_SIDE): RenderOutput
     suspend fun render(pair: RawCapturePair, layout, style, mirrorFront, watermarkText): RenderOutput
     suspend fun renderSingle(jpeg, role, layout, style, capturedAtMillis, ...): RenderOutput
+    suspend fun renderHdr(original: ByteArray, layout: CompositeLayout, style: StyleParams,
+                          mirrorFront: Boolean = true, watermarkText: String? = null,
+                          primaryIsBack: Boolean = true,
+                          capturedAtMillis: Long = System.currentTimeMillis()): HdrRenderOutput
+    suspend fun inspect(bytes: ByteArray): HdrInspection
     companion object { const val MAX_LONG_SIDE = 2560 }
 }
 data class RenderOutput(jpeg: ByteArray, width: Int, height: Int, sidecar: CaptureSidecar)
+
+data class HdrInspection(hasGainMap: Boolean, width: Int = 0, height: Int = 0,
+                         gainMapWidth: Int = 0, gainMapHeight: Int = 0)
+interface GainmapInspector { fun inspect(bytes: ByteArray): HdrInspection }  // 定义在 core:render
+object NoGainmapInspector : GainmapInspector                                 // API 33 / JVM 默认
+data class HdrRenderOutput(original: ByteArray, sdr: RenderOutput, inspection: HdrInspection)
+
+enum class HdrOutputNote { GAIN_MAP_PRESERVED, NO_GAIN_MAP }
+enum class HdrGateReason { RAW_HDR_EXCLUSIVE, CONCURRENT_UNVERIFIED, FORMAT_UNSUPPORTED }
+sealed interface HdrGate { data object NotRequested; data object Allowed; data class Blocked(reason) }
+data class HdrOutputPlan(keepHdrOriginal: Boolean, produceSdr: Boolean, sdrMirrorFront: Boolean,
+                         sdrStyle: StyleParams, sdrWatermark: String?, note: HdrOutputNote)
+object HdrOutputPolicy {
+    fun plan(inspection: HdrInspection, style: StyleParams,
+             mirrorFront: Boolean, watermarkText: String?): HdrOutputPlan
+    fun gate(mode: CaptureMode, hdrRequested: Boolean,
+             rawRequestedThisShutter: Boolean, capability: CapabilityLevel): HdrGate
+}
 
 object JpegIo           { fun decode(bytes, maxLongSide, mirrorHorizontally): Bitmap; fun encode(bitmap, quality): ByteArray }
 object PreviewGrade     { fun colorMatrix(look: StyleLook): ColorMatrix? }   // 取景近似
@@ -378,6 +402,14 @@ object WatermarkPainter { fun paint(bitmap: Bitmap, text: String) }
 ```
 
 **约束**：`ImagePipeline.render` 全部在 `Dispatchers.Default` 执行，不落中间文件；输出长边默认 2560（约 300 万像素），原图字节原样保留。
+
+**Ultra HDR 语义**：`GainmapInspector` 是 `core:render` 定义的只读端口，Android 实现
+`AndroidGainmapInspector` 留在 `app` 并由 `AppGraph` 注入，避免 `core:render -> core:camera`。
+API 34+ 使用 `Bitmap.hasGainmap()` / `getGainmap()`；API 33 直接返回无增益图。
+`renderHdr` 永不重写 `original`（含增益图），只用 SDR 基础图生成 `sdr`；镜像、风格、水印只
+烘焙进 SDR 处理版。没有增益图时 `HdrOutputPlan.keepHdrOriginal = false`，按普通 JPEG 处理并
+以 `HdrOutputNote.NO_GAIN_MAP` 提示。`HdrOutputPolicy.gate` 保证 RAW 与 HDR 同快门互斥，并发
+JPEG_R 只有 `VERIFIED` 才开放（单摄/顺序只需 `DECLARED`）。首版不承诺 gain-map HDR HEIF。
 
 ---
 
@@ -398,6 +430,8 @@ class CaptureStorage(context) {
 
 class MediaStoreGallery(context) {
     suspend fun savePhoto(jpeg, captureId, sidecar): Uri          // Pictures/UltraCam，IS_PENDING
+    suspend fun saveHdrOriginal(jpeg: ByteArray, capturedAtMillis: Long): Uri
+                                                                 // Pictures/UltraCam，UltraCam_*_HDR.jpg
     suspend fun saveRaw(dng: ByteArray, captureId: String, role: LensRole,
                         timestampNanos: Long): Uri               // DCIM/UltraCam，image/x-adobe-dng
     suspend fun saveVideo(file: File, metadata: RecordingMetadata): Uri  // DCIM/UltraCam，确定性文件名
@@ -429,7 +463,7 @@ object StyleStripEntries {                                   // core:style；10 
 class HeifExporter(context) { suspend fun export(bitmap: Bitmap): Uri }   // HEVC + MediaMuxer(HEIF)
 ```
 
-**MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。RAW 走 `MediaStore.Images` 集合（API 36 的 `Files` 集合拒绝直接写 DCIM），文件名固定为 `UltraCam_<ROLE>_<SENSOR_TIMESTAMP>.dng`；captureId 由 `DngCreator` 写进 EXIF `ImageDescription`（DNG 不支持 `ExifInterface.saveAttributes`），并同时写入 MediaStore `DESCRIPTION` 列供 `captureIdOf` 读取。
+**MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。RAW 走 `MediaStore.Images` 集合（API 36 的 `Files` 集合拒绝直接写 DCIM），文件名固定为 `UltraCam_<ROLE>_<SENSOR_TIMESTAMP>.dng`；captureId 由 `DngCreator` 写进 EXIF `ImageDescription`（DNG 不支持 `ExifInterface.saveAttributes`），并同时写入 MediaStore `DESCRIPTION` 列供 `captureIdOf` 读取。Ultra HDR 原片用 `saveHdrOriginal` 原样写 `UltraCam_<timestamp>_HDR.jpg`，**不调用 EXIF 重写**（会丢增益图）也**不挂 captureId**；可再编辑的 captureId 与 sidecar 只属于独立的 SDR 处理版。
 
 **录像文件事务**：`CaptureFileStore` 在私有 root 下用 `partial/`、`ready/`、`corrupt/` 与 `ledger.json`（临时文件原子替换）记录 `captureId/file/capturedAt/hasAudio/publishedUri/publishState`，发布时补全尺寸与 URI。目录内 rename 是原子的；`saveVideo` 按 `UltraCam_<captureId>.mp4` 与 `DCIM/UltraCam` 查询既有行（含 pending），已发布复用原 URI、残留 pending 删除后重试，因此重复发布不产生重复行。`recover()` 对每条账本记录做 inspector 检查：可播放的 partial 提升为 ready 并重试发布，不可播放的移入 `.corrupt`，发布失败保留 `READY`。若账本路径因「rename 已落盘、账本未更新」的崩溃窗口而失效，先按规范的 `ready/<captureId>.mp4` / `corrupt/<captureId>.mp4` 目标补齐账本再继续，不把有效录像误报为 CORRUPT；发布时 `IS_PENDING=0` 更新影响 0 行按失败处理并删除条目。
 

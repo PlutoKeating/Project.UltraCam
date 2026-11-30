@@ -45,6 +45,10 @@ import com.ultracam.app.core.model.Shot
 import com.ultracam.app.core.model.StyleParams
 import com.ultracam.app.core.model.StylePresets
 import com.ultracam.app.core.model.TextureChoice
+import com.ultracam.app.core.render.HdrGate
+import com.ultracam.app.core.render.HdrInspection
+import com.ultracam.app.core.render.HdrOutputNote
+import com.ultracam.app.core.render.HdrOutputPolicy
 import com.ultracam.app.core.render.ImagePipeline
 import com.ultracam.app.core.render.JpegIo
 import com.ultracam.app.core.render.RenderOutput
@@ -188,8 +192,8 @@ class CaptureViewModel(
                     }
 
                     snapshot.ultraHdrPreferred != previous.ultraHdrPreferred &&
-                        sessionState.mode == CaptureMode.SINGLE_BACK &&
-                        !sessionState.videoMode -> openSession()
+                        !sessionState.videoMode &&
+                        sessionState.mode != CaptureMode.CONCURRENT -> openSession()
                 }
             }
         }
@@ -308,10 +312,17 @@ class CaptureViewModel(
         watchdog.stop()
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在打开相机")
-            ultraHdrActive = mutableState.value.settings.ultraHdrPreferred &&
-                capabilities.supportsUltraHdr &&
-                state.mode == CaptureMode.SINGLE_BACK &&
-                !state.videoMode
+            // 并发 JPEG_R 的准入由 HdrOutputPolicy 裁决（只有 VERIFIED 才 Allowed），
+            // 但 CameraX 1.7 的并发 ImageCapture 仍只绑定普通 JPEG；本版只把
+            // 单摄与顺序拍摄标记为 HDR，不伪造并发 HDR 产物。
+            ultraHdrActive = !state.videoMode &&
+                state.mode != CaptureMode.CONCURRENT &&
+                HdrOutputPolicy.gate(
+                    mode = state.mode,
+                    hdrRequested = mutableState.value.settings.ultraHdrPreferred,
+                    rawRequestedThisShutter = false,
+                    capability = capabilities.formatCapability(CaptureFormat.ULTRA_HDR).level,
+                ) == HdrGate.Allowed
             // 双摄录像被关掉或本会话已经降级时，只绑定单后置；录像本身仍然可用。
             val pair = if (state.dualVideoAllowed) capabilities.concurrentPair else null
             try {
@@ -510,10 +521,6 @@ class CaptureViewModel(
 
                     CaptureMode.SINGLE_BACK -> {
                         val shot = controller.captureOne(mutableState.value.flash)
-                        if (ultraHdrActive) {
-                            persistDirect(shot)
-                            return@launch
-                        }
                         saveSingle(shot, null)
                     }
                 }
@@ -549,6 +556,10 @@ class CaptureViewModel(
     }
 
     private suspend fun saveSingle(shot: Shot, note: String?) {
+        if (ultraHdrActive) {
+            saveHdrSingle(shot, note)
+            return
+        }
         val output = pipeline.renderSingle(
             jpeg = shot.jpeg,
             role = shot.role,
@@ -559,6 +570,49 @@ class CaptureViewModel(
             watermarkText = watermarkText(),
         )
         persist(output, roleOriginalsOf(shot, null), savedNote = note)
+    }
+
+    /**
+     * Ultra HDR 单张落库：
+     * - 原片带增益图时，原始字节另存一条 MediaStore 记录，绝不重编码；
+     * - 相机最终只给普通 JPEG 时按普通照片处理，并在提示里明确说明；
+     * - 风格/水印/镜像只进 SDR 处理版，sidecar 也只关联 SDR 处理版。
+     */
+    private suspend fun saveHdrSingle(shot: Shot, note: String?) {
+        val capturedAt = System.currentTimeMillis()
+        val mirror = mutableState.value.settings.mirrorFront
+        val watermark = watermarkText()
+        val rendered = pipeline.renderHdr(
+            original = shot.jpeg,
+            layout = mutableState.value.layout,
+            style = mutableState.value.style,
+            mirrorFront = mirror,
+            watermarkText = watermark,
+            primaryIsBack = shot.role == LensRole.BACK,
+            capturedAtMillis = capturedAt,
+        )
+        val plan = HdrOutputPolicy.plan(
+            inspection = rendered.inspection,
+            style = mutableState.value.style,
+            mirrorFront = mirror,
+            watermarkText = watermark,
+        )
+        val hdrNote = when (plan.note) {
+            HdrOutputNote.GAIN_MAP_PRESERVED -> "HDR 原片已保留"
+            HdrOutputNote.NO_GAIN_MAP -> "未检测到增益图，按普通 JPEG 保存"
+        }
+        persist(
+            output = rendered.sdr,
+            originals = roleOriginalsOf(shot, null),
+            savedNote = listOfNotNull(note, hdrNote).joinToString(" · "),
+            // 先写私有原图，再写独立的 HDR 原片记录，最后才发布 SDR 处理版：
+            // 任意一步失败都至少保留上一层产物。
+            beforeProcessed = if (plan.keepHdrOriginal) {
+                { gallery.saveHdrOriginal(rendered.original, capturedAt) }
+            } else {
+                null
+            },
+        )
     }
 
     /** 原图按 Shot.role 落位；没有后置帧时不存在可再编辑的角色原图。 */
@@ -614,7 +668,8 @@ class CaptureViewModel(
                 val secondary = controller.captureOne(mutableState.value.flash)
                 mutableState.value = mutableState.value.copy(busyMessage = "正在合成")
                 // 顺序拍摄里先拍的那张就是主画面（布局决定先拍后置还是前置）。
-                val pair = RawCapturePair(primary, secondary, System.currentTimeMillis())
+                val capturedAt = System.currentTimeMillis()
+                val pair = RawCapturePair(primary, secondary, capturedAt)
                 val output = pipeline.render(
                     pair,
                     mutableState.value.layout,
@@ -622,7 +677,11 @@ class CaptureViewModel(
                     mutableState.value.settings.mirrorFront,
                     watermarkText(),
                 )
-                persist(output, roleOriginalsOf(primary, secondary))
+                persist(
+                    output,
+                    roleOriginalsOf(primary, secondary),
+                    savedNote = saveSequentialHdrOriginal(primary, capturedAt),
+                )
             } catch (error: CancellationException) {
                 keepForRetry = true
                 throw error
@@ -686,38 +745,27 @@ class CaptureViewModel(
         persist(output, roleOriginalsOf(pair.primary, pair.secondary))
     }
 
-    /** HDR 原片直存：不做调色，保留相机写入的增益图。 */
-    private suspend fun persistDirect(shot: Shot) {
-        val captureId = storage.newCaptureId()
-        val sidecar = com.ultracam.app.core.gallery.CaptureSidecar(
-            capturedAtMillis = System.currentTimeMillis(),
-            style = StyleParams.NEUTRAL,
-            layout = mutableState.value.layout,
-            width = shot.size.width,
-            height = shot.size.height,
-            hasSecondary = false,
-            lensLabel = if (shot.role == LensRole.BACK) "back" else "front",
-            // HDR 原片不烘焙水印；镜像沿用拍摄时的设置，供再编辑保持一致。
-            mirrorFront = mutableState.value.settings.mirrorFront,
-            watermarkText = null,
-        )
-        val originals = roleOriginalsOf(shot, null)
-        if (mutableState.value.settings.keepOriginals && originals != null) {
-            withContext(Dispatchers.IO) {
-                storage.saveOriginals(captureId, originals)
-                storage.saveSidecar(captureId, sidecar)
-            }
+    /**
+     * 顺序拍摄只有第一张按 JPEG_R 绑定；这里以真实字节的增益图为准，
+     * 带增益图时另存独立 HDR 原片，SDR 合成版仍走普通落库。
+     */
+    private suspend fun saveSequentialHdrOriginal(shot: Shot, capturedAtMillis: Long): String? {
+        if (!ultraHdrActive) return null
+        val inspection: HdrInspection = pipeline.inspect(shot.jpeg)
+        return if (inspection.hasGainMap) {
+            gallery.saveHdrOriginal(shot.jpeg, capturedAtMillis)
+            "HDR 原片已保留"
+        } else {
+            "未检测到增益图，按普通 JPEG 处理"
         }
-        gallery.savePhoto(shot.jpeg, captureId, sidecar)
-        mutableState.value = mutableState.value.copy(
-            lastSaved = "HDR · ${shot.size.width} × ${shot.size.height}",
-        )
     }
 
     private suspend fun persist(
         output: RenderOutput,
         originals: RoleOriginals?,
         savedNote: String? = null,
+        /** 在私有原图之后、SDR 处理版发布之前执行；顺序 JPEG_R 用来插 HDR 原片记录。 */
+        beforeProcessed: (suspend () -> Unit)? = null,
     ) {
         val captureId = storage.newCaptureId()
         val keepOriginals = mutableState.value.settings.keepOriginals
@@ -727,6 +775,7 @@ class CaptureViewModel(
                 storage.saveSidecar(captureId, output.sidecar)
             }
         }
+        beforeProcessed?.invoke()
         gallery.savePhoto(output.jpeg, captureId, output.sidecar)
         if (mutableState.value.settings.exportHeif && heifExportAllowed()) {
             viewModelScope.launch {
