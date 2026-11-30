@@ -1,5 +1,6 @@
 package com.ultracam.app.core.storage
 
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -30,8 +31,16 @@ data class GalleryItem(
  * 成片入库。写入 `Pictures/UltraCam/`，用 IS_PENDING 保证半成品不会被相册扫到。
  *
  * 只读自己写入的媒体，所以不需要 READ_MEDIA_IMAGES 权限。
+ *
+ * 单条图片行的底层操作通过 [PhotoRowStore] 注入，仪器测试可以分别制造
+ * insert / write / EXIF / publish 失败，验证 pending 行与私有暂存都会被回滚。
  */
-class MediaStoreGallery(private val context: Context) {
+class MediaStoreGallery internal constructor(
+    private val context: Context,
+    private val photoRows: PhotoRowStore,
+) : PhotoPublisher {
+
+    constructor(context: Context) : this(context, ContentResolverPhotoRowStore(context.contentResolver))
 
     private val resolver get() = context.contentResolver
 
@@ -39,6 +48,7 @@ class MediaStoreGallery(private val context: Context) {
         jpeg: ByteArray,
         captureId: String,
         sidecar: CaptureSidecar,
+        requireCaptureId: Boolean = true,
     ): Uri = withContext(Dispatchers.IO) {
         val name = "UltraCam_${timestamp()}.jpg"
         val values = ContentValues().apply {
@@ -48,20 +58,34 @@ class MediaStoreGallery(private val context: Context) {
             put(MediaStore.Images.Media.DATE_TAKEN, sidecar.capturedAtMillis)
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        val uri = photoRows.insert(values)
             ?: throw IllegalStateException("无法在相册中创建条目")
         try {
-            resolver.openOutputStream(uri)?.use { stream -> stream.write(jpeg) }
-                ?: throw IllegalStateException("无法写入相册条目")
-            writeExif(uri, captureId)
-            val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-            resolver.update(uri, publish, null, null)
+            photoRows.write(uri, jpeg)
+            if (requireCaptureId) {
+                photoRows.writeCaptureId(uri, captureId)
+            } else {
+                // 不需要再编辑时 captureId 只是可选的关联信息，写不进去不应丢掉成片。
+                try {
+                    photoRows.writeCaptureId(uri, captureId)
+                } catch (error: Exception) {
+                    // 仅吞掉可恢复的文件写入错误；取消与致命错误不在这里发生。
+                }
+            }
+            val updated = photoRows.publish(uri)
+            check(updated == 1) { "照片发布未生效：update 影响了 $updated 行" }
             uri
         } catch (error: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
+            runCatching { photoRows.delete(uri) }
             throw error
         }
     }
+
+    override suspend fun publish(
+        jpeg: ByteArray,
+        captureId: String,
+        sidecar: CaptureSidecar,
+    ): Uri = savePhoto(jpeg, captureId, sidecar, requireCaptureId = true)
 
     /**
      * 保留 Ultra HDR 原片（JPEG_R）为独立媒体记录。
@@ -345,23 +369,6 @@ class MediaStoreGallery(private val context: Context) {
         null
     }
 
-    private fun writeExif(uri: Uri, captureId: String) {
-        try {
-            resolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
-                val exif = ExifInterface(descriptor.fileDescriptor)
-                exif.setAttribute(ExifInterface.TAG_SOFTWARE, "UltraCam")
-                exif.setAttribute(ExifInterface.TAG_USER_COMMENT, "$CAPTURE_ID_PREFIX$captureId")
-                exif.setAttribute(
-                    ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL.toString(),
-                )
-                exif.saveAttributes()
-            }
-        } catch (error: Throwable) {
-            // EXIF 写失败不影响成片本身，captureId 缺失只会让「再编辑」退回为只读查看。
-        }
-    }
-
     private fun sampleSizeFor(width: Int, height: Int, maxSize: Int): Int {
         if (width <= 0 || height <= 0 || maxSize <= 0) return 1
         var sample = 1
@@ -382,7 +389,7 @@ class MediaStoreGallery(private val context: Context) {
         const val VIDEO_RELATIVE_PATH = "DCIM/UltraCam"
         const val MIME_DNG = "image/x-adobe-dng"
         private const val MIME_MP4 = "video/mp4"
-        private const val CAPTURE_ID_PREFIX = "ultracam:"
+        internal const val CAPTURE_ID_PREFIX = "ultracam:"
 
         /** HDR 原片文件名后缀，用来和可再编辑的 SDR 处理版区分。 */
         const val HDR_SUFFIX = "_HDR"
@@ -397,5 +404,56 @@ class MediaStoreGallery(private val context: Context) {
                 .format(Date(capturedAtMillis))
             return "UltraCam_${stamp}_${role.name}$HDR_SUFFIX.jpg"
         }
+    }
+}
+
+/** MediaStore 单条图片行的操作端口；只用于成片发布，便于仪器测试注入各阶段失败。 */
+internal interface PhotoRowStore {
+    fun insert(values: ContentValues): Uri?
+    fun write(uri: Uri, jpeg: ByteArray)
+    fun writeCaptureId(uri: Uri, captureId: String)
+    fun publish(uri: Uri): Int
+    fun delete(uri: Uri)
+}
+
+private class ContentResolverPhotoRowStore(
+    private val resolver: ContentResolver,
+) : PhotoRowStore {
+
+    override fun insert(values: ContentValues): Uri? =
+        resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+
+    override fun write(uri: Uri, jpeg: ByteArray) {
+        resolver.openOutputStream(uri)?.use { stream -> stream.write(jpeg) }
+            ?: throw IllegalStateException("无法写入相册条目")
+    }
+
+    override fun writeCaptureId(uri: Uri, captureId: String) {
+        val descriptor = resolver.openFileDescriptor(uri, "rw")
+            ?: throw IllegalStateException("无法打开相册条目写入 captureId")
+        descriptor.use {
+            val exif = ExifInterface(it.fileDescriptor)
+            exif.setAttribute(ExifInterface.TAG_SOFTWARE, "UltraCam")
+            exif.setAttribute(
+                ExifInterface.TAG_USER_COMMENT,
+                "${MediaStoreGallery.CAPTURE_ID_PREFIX}$captureId",
+            )
+            exif.setAttribute(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL.toString(),
+            )
+            exif.saveAttributes()
+        }
+    }
+
+    override fun publish(uri: Uri): Int = resolver.update(
+        uri,
+        ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) },
+        null,
+        null,
+    )
+
+    override fun delete(uri: Uri) {
+        resolver.delete(uri, null, null)
     }
 }

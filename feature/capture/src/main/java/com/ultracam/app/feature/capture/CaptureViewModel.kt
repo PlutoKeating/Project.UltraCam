@@ -58,6 +58,7 @@ import com.ultracam.app.core.storage.AppSettings
 import com.ultracam.app.core.storage.CaptureStorage
 import com.ultracam.app.core.storage.HeifExporter
 import com.ultracam.app.core.storage.MediaStoreGallery
+import com.ultracam.app.core.storage.PhotoPersistence
 import com.ultracam.app.core.style.StyleRepository
 import com.ultracam.app.core.style.StyleComposer
 import com.ultracam.app.core.style.StyleStripEntries
@@ -151,6 +152,7 @@ class CaptureViewModel(
     private val pipeline: ImagePipeline,
     private val styleRepository: StyleRepository,
     private val gallery: MediaStoreGallery,
+    private val persistence: PhotoPersistence,
     private val storage: CaptureStorage,
     private val settings: AppSettings,
     private val heifExporter: HeifExporter,
@@ -953,27 +955,33 @@ class CaptureViewModel(
         output: RenderOutput,
         originals: RoleOriginals?,
         savedNote: String? = null,
-        /** 在私有原图之后、SDR 处理版发布之前执行；顺序 JPEG_R 用来插 HDR 原片记录。 */
+        /** 在私有原图暂存之前执行；顺序 JPEG_R 用来插 HDR 原片记录。 */
         beforeProcessed: (suspend () -> Unit)? = null,
     ) {
         val captureId = storage.newCaptureId()
         val keepOriginals = mutableState.value.settings.keepOriginals
-        if (keepOriginals && originals != null) {
-            withContext(Dispatchers.IO) {
-                storage.saveOriginals(captureId, originals)
-                storage.saveSidecar(captureId, output.sidecar)
-            }
-        }
+        // HDR 原片是独立、可重试的媒体记录，不参与 SDR 处理版的私有原图事务。
         beforeProcessed?.invoke()
-        gallery.savePhoto(output.jpeg, captureId, output.sidecar)
+        persistence.savePhoto(
+            jpeg = output.jpeg,
+            captureId = captureId,
+            sidecar = output.sidecar,
+            originals = originals.takeIf { keepOriginals },
+        )
         if (mutableState.value.settings.exportHeif && heifExportAllowed()) {
             viewModelScope.launch {
+                var bitmap: Bitmap? = null
                 try {
-                    val bitmap = JpegIo.decode(output.jpeg)
-                    heifExporter.export(bitmap)
-                    bitmap.recycle()
+                    val decoded = JpegIo.decode(output.jpeg)
+                    bitmap = decoded
+                    heifExporter.export(decoded)
+                } catch (error: CancellationException) {
+                    throw error
                 } catch (error: Throwable) {
                     mutableState.value = mutableState.value.copy(error = "HEIF 导出失败：${error.message}")
+                } finally {
+                    // 成功、失败、取消都要回收整张位图；HEIF 只是可选副本。
+                    bitmap?.recycle()
                 }
             }
         }

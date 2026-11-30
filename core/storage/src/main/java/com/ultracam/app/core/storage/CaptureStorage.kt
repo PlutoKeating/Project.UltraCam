@@ -17,7 +17,11 @@ import java.util.Locale
  */
 class CaptureStorage(context: Context) {
 
-    private val store = RoleOriginalStore(File(context.filesDir, "captures"))
+    private val root = File(context.filesDir, "captures")
+    private val store = RoleOriginalStore(root)
+
+    /** 照片发布事务与相册再编辑共用同一份 `captures/`，避免原图写进两个根。 */
+    val photoStore = PhotoFileStore(root)
 
     fun newCaptureId(): String {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())

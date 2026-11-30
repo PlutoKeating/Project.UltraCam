@@ -58,6 +58,7 @@ class AppGraph(context: Context) {
     val recordingPersistence = CapturePersistenceService(
         CaptureFileStore(File(appContext.filesDir, "recordings"), videoInspector),
         gallery,
+        captureStorage.photoStore,
     )
     val recordingCoordinator = RecordingSessionCoordinator(
         controller = controller,

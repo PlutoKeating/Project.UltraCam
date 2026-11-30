@@ -41,6 +41,7 @@ import com.ultracam.app.core.render.ImagePipeline
 import com.ultracam.app.core.render.JpegIo
 import com.ultracam.app.core.storage.CaptureStorage
 import com.ultracam.app.core.storage.MediaStoreGallery
+import com.ultracam.app.core.storage.PhotoPersistence
 import com.ultracam.app.core.style.StyleRepository
 import com.ultracam.app.core.style.StyleStripEntries
 import com.ultracam.app.ui.components.CircleButton
@@ -54,6 +55,7 @@ import com.ultracam.app.ui.components.SliderRow
 import com.ultracam.app.ui.components.StyleStrip
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,6 +87,7 @@ data class DetailUiState(
 class DetailViewModel(
     private val gallery: MediaStoreGallery,
     private val storage: CaptureStorage,
+    private val persistence: PhotoPersistence,
     private val pipeline: ImagePipeline,
     private val styleRepository: StyleRepository,
 ) : ViewModel() {
@@ -217,13 +220,17 @@ class DetailViewModel(
                     watermarkText = sidecar?.watermarkText,
                 )
                 val newId = storage.newCaptureId()
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    // 原图按角色保存，重排只发生在渲染输入，不改写原片。
-                    storage.saveOriginals(newId, originals)
-                    storage.saveSidecar(newId, output.sidecar)
-                }
-                gallery.savePhoto(output.jpeg, newId, output.sidecar)
+                // 与拍摄共用同一个发布事务：原图先暂存，成片发布成功才提交。
+                persistence.savePhoto(
+                    jpeg = output.jpeg,
+                    captureId = newId,
+                    sidecar = output.sidecar,
+                    originals = originals,
+                )
                 mutableState.value = mutableState.value.copy(saving = false, saved = true)
+            } catch (error: CancellationException) {
+                mutableState.value = mutableState.value.copy(saving = false)
+                throw error
             } catch (error: Throwable) {
                 mutableState.value = mutableState.value.copy(
                     saving = false,

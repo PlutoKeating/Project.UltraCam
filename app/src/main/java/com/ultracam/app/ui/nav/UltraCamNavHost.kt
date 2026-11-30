@@ -54,6 +54,7 @@ fun UltraCamNavHost(graph: AppGraph) {
                             pipeline = graph.pipeline,
                             styleRepository = graph.styleRepository,
                             gallery = graph.gallery,
+                            persistence = graph.recordingPersistence,
                             storage = graph.captureStorage,
                             settings = graph.settings,
                             heifExporter = graph.heifExporter,
@@ -97,6 +98,7 @@ fun UltraCamNavHost(graph: AppGraph) {
                         DetailViewModel(
                             gallery = graph.gallery,
                             storage = graph.captureStorage,
+                            persistence = graph.recordingPersistence,
                             pipeline = graph.pipeline,
                             styleRepository = graph.styleRepository,
                         )

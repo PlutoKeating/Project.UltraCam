@@ -262,7 +262,11 @@ class MediaStorePublishTest {
         assertTrue(partial.file.renameTo(ready))
 
         val restartedStore = CaptureFileStore(root, inspector)
-        val service = CapturePersistenceService(restartedStore, gallery)
+        val service = CapturePersistenceService(
+            restartedStore,
+            gallery,
+            PhotoFileStore(File(context.cacheDir, "photo_store_$id")),
+        )
         val recoveries = runBlocking { service.recover() }
 
         assertEquals(1, recoveries.size)
