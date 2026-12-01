@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.ultracam.app.core.camera.ManualRanges
 import com.ultracam.app.core.camera.ManualSettings
 import com.ultracam.app.core.camera.RecordingEvent
@@ -18,10 +19,15 @@ import com.ultracam.app.core.camera.RecordingStateReducer
 import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.Negotiation
+import com.ultracam.app.core.model.RecordingFailure
 import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.model.RecordingState
 import com.ultracam.app.core.style.StyleComposer
+import com.ultracam.app.core.ui.R
+import com.ultracam.app.feature.capture.BusyReason
 import com.ultracam.app.feature.capture.CaptureContent
+import com.ultracam.app.feature.capture.CaptureError
+import com.ultracam.app.feature.capture.CaptureErrorKind
 import com.ultracam.app.feature.capture.CaptureUiState
 import com.ultracam.app.feature.capture.PreviewHost
 import com.ultracam.app.ui.theme.UltraCamTheme
@@ -48,6 +54,8 @@ class RecordingLifecycleTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
     private class Calls {
         val raw = AtomicInteger()
         val retry = AtomicInteger()
@@ -57,11 +65,16 @@ class RecordingLifecycleTest {
         val focus = AtomicInteger()
     }
 
-    private fun state(phase: RecordingPhase, elapsedNanos: Long, error: String? = null) = CaptureUiState(
+    private fun state(
+        phase: RecordingPhase,
+        elapsedNanos: Long,
+        error: CaptureError? = null,
+        recordingFailure: RecordingFailure? = null,
+    ) = CaptureUiState(
         negotiation = Negotiation(CaptureMode.SINGLE_BACK, CaptureHint.SINGLE_ONLY, false),
         mode = CaptureMode.SINGLE_BACK,
         hint = CaptureHint.SINGLE_ONLY,
-        recording = RecordingState(phase, elapsedNanos, null, error),
+        recording = RecordingState(phase, elapsedNanos, null, null, recordingFailure),
         error = error,
     )
 
@@ -148,7 +161,7 @@ class RecordingLifecycleTest {
         composeRule.onNodeWithTag("capture_raw_button").performClick()
         assertEquals(1, calls.raw.get())
 
-        advance(flow, flow.value.copy(busy = true, busyMessage = "正在打开相机"))
+        advance(flow, flow.value.copy(busyReason = BusyReason.OPENING_CAMERA))
         composeRule.onNodeWithTag("capture_mode_row").assertIsNotEnabled()
         composeRule.onNodeWithTag("capture_raw").assertIsNotEnabled()
         composeRule.onNodeWithTag("capture_raw_button").performClick()
@@ -191,7 +204,10 @@ class RecordingLifecycleTest {
         val failed = state(
             RecordingPhase.FAILED,
             4_000_000_000L,
-            error = "结束录制超时，原始片段已保留",
+            error = CaptureError(
+                kind = CaptureErrorKind.RECORDING_FAILED,
+                recordingFailure = RecordingFailure.FinalizeTimeout,
+            ),
         )
         render(MutableStateFlow(failed), calls)
 
@@ -243,10 +259,20 @@ class RecordingLifecycleTest {
 
         val calls = Calls()
         render(
-            MutableStateFlow(state(machine.state.phase, machine.state.elapsedNanos, machine.state.error)),
+            MutableStateFlow(
+                state(
+                    machine.state.phase,
+                    machine.state.elapsedNanos,
+                    error = CaptureError(
+                        kind = CaptureErrorKind.RECORDING_FAILED,
+                        recordingFailure = machine.state.failure,
+                    ),
+                ),
+            ),
             calls,
         )
-        composeRule.onNodeWithTag("capture_error_message").assertTextEquals(machine.state.error!!)
+        composeRule.onNodeWithTag("capture_error_message")
+            .assertTextEquals(context.getString(R.string.capture_error_recording_timeout))
         composeRule.onNodeWithTag("capture_error_action").performClick()
         assertEquals(1, calls.retry.get())
     }
