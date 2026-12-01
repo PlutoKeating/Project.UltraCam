@@ -149,7 +149,7 @@ captures/references.json         （临时文件 + 原子替换）
 
 ## 5. 双摄视频管线
 
-单会话合成模式：两个 `SingleCameraConfig` 按固定 `[BACK, FRONT]` 顺序绑定设备探测出的真实相机 ID，共享 `Preview` + `VideoCapture`；`videoLayerRoles()` 决定该顺序对应的全屏/叠加层，`CompositionSettings` 控制 PiP。拖动、缩放与主次互换只调 `setCompositionSettings()`，不重建会话；音频单轨 AAC。只有 `CaptureSessionState.dualVideoAllowed`（`CONCURRENT` 且未运行时降级）时才传并发 pair；关闭双摄或已降级时绑定单后置，单后置录像仍可用。只有小窗与叠化能一一映射到 `CompositionSettings`；`TOP_BOTTOM`/`LEFT_RIGHT` 在合成模式里无法真实表达，取景页用 `LayoutNotice.VIDEO_UNSUPPORTED` 显示明确说明，不按小窗静默输出。视频版式的每次提交（手势松手、版式切换、开录前）都走 `CompositionSettingsRecorder`，生产委托 `CameraController.updateComposition`。
+单会话合成模式：两个 `SingleCameraConfig` 按固定 `[BACK, FRONT]` 顺序绑定设备探测出的真实相机 ID，共享 `Preview` + `VideoCapture`；`videoLayerRoles()` 决定该顺序对应的全屏/叠加层，`CompositionSettings` 控制 PiP。拖动、缩放与主次互换只调 `setCompositionSettings()`，不重建会话；音频单轨 AAC。只有 `CaptureSessionState.dualVideoAllowed`（`CONCURRENT` 且未运行时降级）时才传并发 pair；关闭双摄或已降级时绑定单后置，单后置录像仍可用。只有小窗与叠化能一一映射到 `CompositionSettings`；`TOP_BOTTOM`/`LEFT_RIGHT` 在合成模式里无法真实表达，取景页用 `LayoutNotice.VIDEO_UNSUPPORTED` 显示明确说明，不按小窗静默输出。只有双摄合成视频的版式提交（手势松手、版式切换、开录前）才走 `CompositionSettingsRecorder`，生产委托 `CameraController.updateComposition`；单后置视频没有 composition，绝不调用 recorder，也不因分屏禁用快门。
 
 录像落盘走消费方定义的 `RecordingPersistence` 端口（`core:camera`），由 `core:storage` 的 `CapturePersistenceService` 实现：CameraX 写私有 `.partial`，Finalize 后同目录原子 rename 为 `.ready`，再以 `UltraCam_<captureId>.mp4` 确定性发布到 `DCIM/UltraCam`。发布账本先写 captureId/capturedAt/hasAudio，成功后再补尺寸与 URI；账本用临时文件原子替换。失败保留 `.ready` 并允许重试，不可播放的 partial 隔离到 `.corrupt` 而不删除；任何路径都不留下永久 `IS_PENDING`，重复发布不会新增 MediaStore 行。进程重启时按账本幂等恢复为 PUBLISHED / READY / CORRUPT。
 
@@ -199,7 +199,7 @@ data class StyleParams(
 | HEIF | 编码器+解码器门控 | 同左 | 同左 | 从处理后 Bitmap 编码；首版不承诺 gain-map HDR HEIF |
 | RAW DNG | 按角色能力门控 | 精确 session 门控（未接线） | 支持，明确标注 | DNG 保持原始；每路一个文件 |
 | Ultra HDR JPEG_R | API 34+ 且角色声明 | 精确 session 门控（未接线） | 主画面按角色门控 | HDR 原片 + SDR 处理版；`ultraHdrRoles` 按实际主画面角色判断 |
-| MP4 | 支持 | 已验证并发支持 | 不支持 | CameraX 合成模式，PiP/分屏 |
+| MP4 | 支持（无 composition，不受版式限制） | 已验证并发支持 | 不支持 | CameraX 合成模式；仅小窗/叠化，分屏被拒绝（快门禁用 + 说明） |
 
 ## 8. 线程与生命周期
 

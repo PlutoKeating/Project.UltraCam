@@ -286,8 +286,14 @@ interface RecordingPersistence {
 
 ```kotlin
 enum class RecordingPhase { IDLE, STARTING, RECORDING, FINALIZING, SAVED, FAILED }
+sealed interface RecordingFailure {                   // core:model；error 字符串只留日志
+    data class Camera(val errorCode: Int)
+    data object FinalizeTimeout
+    data object Persistence
+}
 data class RecordingState(val phase: RecordingPhase, val elapsedNanos: Long,
-                          val outputFile: File?, val error: String?)
+                          val outputFile: File?, val error: String?,
+                          val failure: RecordingFailure? = null)
 sealed interface RecordingSignal {
     data object Started
     data class Status(val elapsedNanos: Long)
@@ -588,7 +594,7 @@ app 的能力探测与设置页 HEIF 开关注入同一结论，因此“编码�
 
 **MediaStore 约定**：成片写 `Pictures/UltraCam/`，RAW 与录像写 `DCIM/UltraCam/`；两者都用 `IS_PENDING` 占位，写完再置 0，失败删除条目，不留永久 pending。只读写自己写入的媒体，因此不需要 `READ_MEDIA_IMAGES`。HDR 原片、RAW DNG 与 HEIF（以及 HDR/RAW/HEIF 的 pending 行创建）与照片发布、启动恢复共用 `photoMutex`，恢复不会删除正在写入的 pending 行。RAW 走 `MediaStore.Images` 集合（API 36 的 `Files` 集合拒绝直接写 DCIM），文件名固定为 `UltraCam_<ROLE>_<SENSOR_TIMESTAMP>.dng`；captureId 由 `DngCreator` 写进 EXIF `ImageDescription`（DNG 不支持 `ExifInterface.saveAttributes`），并同时写入 MediaStore `DESCRIPTION` 列。照片的 EXIF `UserComment` 是 captureId 的权威关联，写入失败抛 `ExifLinkException`（本地可操作文案）；不需要再编辑时该关联是 best-effort，只吞掉 EXIF/IO 失败。Ultra HDR 原片用 `saveHdrOriginal` 原样写 `UltraCam_<timestamp>_<ROLE>_HDR.jpg`，**不调用 EXIF 重写**（会丢增益图）也**不挂 captureId**；文件名由拍摄时间与角色确定，重复发布同一路会复用原 URI、不新增行。可再编辑的 captureId 与 sidecar 只属于独立的 SDR 处理版；由于 HDR 原片没有 captureId，删除 SDR 成片不会联动删除同拍的 HDR 原片，HDR 与 RAW DNG 一样由用户在系统相册中自行管理。
 
-**相册与删除**：`items()` 的 `captureId` 由调用方传入的账本映射（`mediaUri → captureId`）填充，没有映射的旧照片在删除时由 `captureIdOf` 回退读 EXIF。相册列表删除与详情删除都先解析 captureId 再 `deleteReference`，不会只删 MediaStore 行而遗留私有原图。
+**相册与删除**：`items()` 的 `captureId` 由调用方传入的账本映射（`mediaUri → captureId`）填充，没有映射的旧照片在删除时由 `captureIdOf` 回退读 EXIF。删除只在详情页发生：先解析 captureId，删除 MediaStore 行后再 `deleteReference`，不会只删 MediaStore 行而遗留私有原图；相册栅格本身是只读列表。
 
 **启动恢复契约**：`recoverCaptures()` 只触碰 `Pictures/UltraCam` / `DCIM/UltraCam` 的直接子项与 `captures/` 私有目录，逐条容错：
 1. 删除崩溃残留的 pending 行；`delete` 返回 0 行按失败记录，不报告成功；
@@ -675,7 +681,7 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 
 界面 Composable 不直接调用 `CameraController`；`feature:capture` 的 `PreviewHost` 实现 `CameraPreviewHost` 并持有 `PreviewView`，ViewModel 通过 `CameraPreviewHost` 与 `CameraController` 交互。
 
-`feature/gallery` 的 `DetailViewModel.saveAsNew` 使用 `PhotoPersistence.saveAsNew`：先 `saveAsNewReference` 把新 captureId 指向同一 `originalSetId`，再发布新的 SDR 处理版与 sidecar，不复制原图。`DetailViewModel.delete` 与 `GalleryViewModel.delete` 都先解析 captureId，再调用 `CaptureStorage.deleteReference`；只删 MediaStore 行会让私有原图变成孤儿。
+`feature/gallery` 的 `DetailViewModel.saveAsNew` 使用 `PhotoPersistence.saveAsNew`：先 `saveAsNewReference` 把新 captureId 指向同一 `originalSetId`，再发布新的 SDR 处理版与 sidecar，不复制原图。只有 `DetailViewModel.delete` 提供删除：先解析 captureId，再删除 MediaStore 行并调用 `CaptureStorage.deleteReference`；相册栅格是只读列表，不持有删除入口。只删 MediaStore 行会让私有原图变成孤儿。
 
 相册的数据与缩略图是两条可替换端口，界面只消费状态：
 
@@ -683,7 +689,6 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 interface GalleryDataSource {
     suspend fun items(limit: Int = 400, knownCaptureIds: Map<String, String> = emptyMap()): List<GalleryItem>
     suspend fun captureIdOf(uri: Uri): String?
-    suspend fun delete(uri: Uri): Int
 }
 class MediaStoreGalleryDataSource(gallery: MediaStoreGallery) : GalleryDataSource
 
@@ -696,7 +701,6 @@ class WindowThumbnailSource(prefetch: Int = 4, loader: suspend (String) -> Bitma
 class GalleryViewModel(gallery: GalleryDataSource, storage: CaptureStorage,
                        thumbnailSource: ThumbnailSource, appContext: Context) : ViewModel() {
     fun refresh(); fun onResume(); fun onVisibleRange(firstVisible: Int, visibleCount: Int)
-    fun delete(uri: Uri)
     companion object { const val THUMBNAIL_CACHE_LIMIT = 24 }
 }
 ```
@@ -709,7 +713,7 @@ LRU 缓存（约一屏 3×5 加预取），淘汰项同时从 `state.thumbnails`
 列表中的 key。`GalleryViewModel.refresh` 在已有条目时保留列表（`loading` 只对空列表为真），
 `onResume()` 是导航返回相册的显式刷新入口，首次加载失败后返回也会重试；
 `GalleryScreen` 用共享的 `SkipFirstResumeEffect` 跳过首次 ON_RESUME，避免与构造时的
-首轮加载重复。`delete()` 是 single-flight，重复确认不会发起第二次删除。
+首轮加载重复。相册不提供删除；破坏性删除只经详情确认。
 `GalleryDataSource`/`ThumbnailSource` 的生产实现分别包住 `MediaStoreGallery` 与
 `loadThumbnail(Uri)`，仪器测试用内存实现验证刷新、重试、窗口加载与缓存上限。
 
@@ -733,7 +737,9 @@ val recording: RecordingState                  // 唯一来源，由 coordinator
 val recordingActive: Boolean                   // phase ∈ {STARTING, RECORDING, FINALIZING}
 val recordingPhase: RecordingPhase get() = recording.phase
 val recordingSeconds: Int get() = (recording.elapsedNanos / 1e9).toInt()
+val busy: Boolean get() = busyReason != null           // busyReason: BusyReason?
 val actionEnabled: Boolean get() = !busy && !recordingActive
+val rebindEnabled: Boolean get() = actionEnabled && sequentialStage == SequentialStage.IDLE
 val canShoot: Boolean get() = actionEnabled && hint != CaptureHint.NO_CAMERA
 val composedVideo: Boolean get() = videoMode && dualVideoAllowed
 val videoLayoutReady: Boolean get() = !composedVideo || videoLayoutSupported(layout.preset)
@@ -745,9 +751,26 @@ fun retryAfterError()                          // 能力探测失败时先重新
 快门只有一个同步入口：`beginPhotoShutter()` 先把 `shutterPending` 落到状态里，再启动拍摄
 协程；同一帧内的第二次点击拿不到占位，因此不会重复拍照。`sequentialStage == AWAITING_FLIP`
 时快门禁用；录制中仍可停止。忙碌或录制中，模式、RAW、版式、主次、风格、闪光灯、手动参数等
-会改动/重绑会话的入口统一被 `actionEnabled` 挡住，页面回调入口也各自复查同一条件。
+入口统一被 `actionEnabled` 挡住。顺序拍摄已有一帧在内存（`AWAITING_FLIP` / `AWAITING_SECOND_SHUTTER`）
+时，模式、RAW、主次互换与双摄设置等会重绑/独占相机会话的入口改由 `rebindEnabled` 拒绝，页面回调
+入口也各自复查；风格/闪光灯/手动参数不受影响，避免第一张原图随旧会话丢失。
 
 ```kotlin
+enum class BusyReason { OPENING_CAMERA, CAPTURING, SWITCHING_LENS, CAPTURING_SECONDARY, COMPOSING, SAVING_PRIMARY, RAW }
+enum class CaptureErrorKind { CAMERA_REJECTED_SESSION, CAMERA_UNAVAILABLE, CAPTURE_FAILED, BOTH_FRAMES_FAILED,
+    SECONDARY_FRAME_FAILED, SAVE_PRIMARY_FRAME_FAILED, LENS_SWITCH_FAILED, RESTORE_PREVIEW_FAILED,
+    HEIF_EXPORT_FAILED, RAW_UNAVAILABLE, RAW_PARTIAL_FAILED, RAW_FAILED, RECORDING_FAILED,
+    RECORDING_START_FAILED, CAPABILITY_PROBE_FAILED }
+data class CaptureError(val kind: CaptureErrorKind, val rawSavedCount: Int = 0,
+                        val rawRole: LensRole? = null, val recordingFailure: RecordingFailure? = null)
+enum class HdrNotice { FORMAT_UNSUPPORTED, CONCURRENT_NOT_WIRED, PRIMARY_ROLE_UNSUPPORTED,
+                       SECONDARY_ROLE_UNSUPPORTED, CAMERA_REJECTED }
+enum class SavedNoteKind { HDR_ORIGINAL_KEPT, HDR_BOTH_KEPT, HDR_NO_GAIN_MAP, PRIMARY_ONLY, SECONDARY_ONLY }
+data class SavedNote(val kinds: List<SavedNoteKind>, val originalsMissing: Boolean,
+                     val width: Int?, val height: Int?, val rawFiles: Int, val rawTotalKb: Long)
+fun CaptureUiState.applySessionState(session: CaptureSessionState): CaptureUiState   // 含 layoutNotice 重算
+fun CaptureUiState.reconcileLayoutNotice(): CaptureUiState
+
 enum class LayoutNotice { VIDEO_UNSUPPORTED }
 data class ThumbnailUpdate(val generation: Int, val thumbnails: Map<String, Bitmap>)
 fun CaptureUiState.applyThumbnailUpdate(update: ThumbnailUpdate, activeGeneration: Int): CaptureUiState
@@ -771,11 +794,16 @@ fun videoLayoutSupported(preset: LayoutPreset): Boolean
   录成小窗。**单后置视频没有 composition**（`dualVideoAllowed=false`，`pair=null`），分屏版式不会
   进入 `CompositionSettings`，因此不设限、不提示、不提交 recorder。`CameraCompositionSettingsRecorder`
   独立成文件，纯接口与 `videoLayoutSupported()` 留在 `CompositionSettingsRecorder.kt`。
-- 录制状态文案只由 `RecordingState.phase` 投影（启动/录制/保存/失败）。失败时 ViewModel 把
-  coordinator 的错误或本地化的兜底文案写进 `CaptureUiState.error`；界面只读这个错误，不再从
-  phase 重新派生，所以 Dismiss 能真正清除、Retry 会清提示并重开预览。保存成功用
-  `recordingSaved` 标记、由界面本地化，ViewModel 不写死中文。
+- 界面的忙碌、错误、降级、HDR 与保存提示全部是类型化状态：`BusyReason`、`CaptureError`、
+  `DegradeReason`、`HdrNotice`、`SavedNote`。ViewModel 不持有任何用户可见字符串，原始
+  `CaptureFailure`/`RecordingStateReducer` 文本只进日志；Compose 在 `core:ui` 资源里按类型与
+  locale 中立的数值（RAW 已保存路数、录像 `errorCode`、尺寸/计数）生成中英文文案。
+  失败时界面读取 `CaptureUiState.error`，不再从 phase 重新派生，所以 Dismiss 能真正清除、
+  Retry 会清提示并重开预览。保存成功用 `recordingSaved` 标记、由界面本地化。
+- `layoutNotice` 只由 `applySessionState()` / `reconcileLayoutNotice()` 从当前 `composedVideo` 与
+  版式推导：设置变化、能力刷新、降级与会话重开都不会留下过期说明，也不会出现合成视频快门禁用
+  却没有原因；单摄/顺序/照片一律清空。
 
-`CaptureContent` 是无状态外壳（公开供 Compose 仪器测试用可控状态驱动）；模式切换、RAW、版式、主次互换、风格条、手动参数、闪光灯等会重绑或改动会话的入口统一由 `actionEnabled` 门控，录制中快门仍可停止。页面 detach 只摘 Surface，不 unbind、不停止 Service。`app` 的 `androidTest` 依赖 Compose `ui-test-junit4` / `ui-test-manifest` 与 AndroidX test runner/core/ext，运行器为 `androidx.test.runner.AndroidJUnitRunner`。
+`CaptureContent` 是无状态外壳（公开供 Compose 仪器测试用可控状态驱动）；模式切换、RAW、主次互换与双摄设置由 `rebindEnabled` 门控，其余会话入口由 `actionEnabled` 门控，录制中快门仍可停止。手动面板的 `SliderRow` 把 `enabled` 传入滑杆本体，门控时语义树不再暴露 `SetProgress`。页面 detach 只摘 Surface，不 unbind、不停止 Service。`app` 的 `androidTest` 依赖 Compose `ui-test-junit4` / `ui-test-manifest` 与 AndroidX test runner/core/ext，运行器为 `androidx.test.runner.AndroidJUnitRunner`。
 
 `feature:capture` 的 `src/test` 用 MockK 构造真实 `CaptureViewModel`（端口 mock、fake composition recorder、`Dispatchers.setMain`），覆盖双击快门、视频版式提交次数、不支持版式拒绝开录、SAVED/FAILED 投影与失败提示 Dismiss/Retry；这些用例由 `:feature:capture:testDebugUnitTest` 运行，不依赖设备。

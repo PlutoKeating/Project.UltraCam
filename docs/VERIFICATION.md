@@ -18,7 +18,7 @@
 | 项 | 命令 | 结果 |
 |---|---|---|
 | 根单元测试 | `./gradlew testDebugUnitTest` | **55 项全通过**，0 failure / 0 error / 0 skipped |
-| 全模块 lint | `./gradlew lintDebug` | **0 error**；12 warnings、1 hint |
+| 全模块 lint | `./gradlew lintDebug` | **0 error**；11 warnings + 1 hint（hint 为 `AutoboxingStateCreation`） |
 | Debug APK | `./gradlew assembleDebug` | **通过**，`app/build/outputs/apk/debug/app-debug.apk`（约 61 MB） |
 | 离线类型检查 | `python3 tools/typecheck.py` | **0 error**，编译 53 个 Kotlin 文件（51 个主源码 + R/BuildConfig 桩） |
 | 纯 JVM 测试 | `bash tools/jvm_tests.sh` | **55 项全通过**；17 个纯 JVM 源文件、8 个测试文件 |
@@ -64,13 +64,14 @@
 按顺序做，每项都写明「预期」和「不符合时看哪里」。
 
 ### 1. 启动与权限（M1）
-1. 首次打开 → 出现「需要相机权限」，只有这一个白色按钮。
-2. 授予后进入取景页；拒绝后按钮变成「去系统设置开启」。
+1. 首次打开 → 出现「需要相机权限」，只有一个白色主按钮；页面组合期间不弹系统授权。
+2. 点主按钮后才弹系统授权；授予后进入取景页。
+3. 首次拒绝后主按钮仍是「重试」，下方另有次要的「去系统设置开启」；只有永久拒绝（系统不再询问）时主按钮才变成「去系统设置开启」。
 - 预期：取景画面立即出现，无黑屏超过 2 秒。
 - 不符合：`MainActivity` 权限流 / `CameraController.openPhoto`。
 
 ### 2. 设备能力报告（M1）
-1. 点右上角九宫格。
+1. 点顶栏第二行第三枚（九宫格，共五枚控件）。
 2. 记录「前后摄并发」是「支持」还是「不支持」，以及并发组合的分辨率。
 - 预期：真机数值，不是推断；`LEGACY` 机型大概率显示不支持。
 - 这份报告决定后续所有行为，先记下来。
@@ -94,7 +95,7 @@
 1. 相册按三列栅格排列，无卡片。
 2. 打开任一张 → 换风格、换版式、调强度 → 画面重新渲染。
 3. 「保存为新照片」→ 相册多一张；原照片仍在。
-- 预期：新照片可以继续再编辑（原图已复制给新 id）。
+- 预期：新照片可以继续再编辑；两张照片共享同一组私有原图（不复制），删除其中一张不会破坏另一张。
 - 若提示「缺少原图」：说明拍摄时关掉了「保留原图」。
 
 ### 6. 录制（M6）
@@ -102,7 +103,7 @@
 2. 按快门开始录制，计时器走秒；再按停止。
 3. 系统相册里出现 MP4，播放时画中画在右下角。
 - 预期：一条可播放的 MP4；授予麦克风时音轨存在，拒绝麦克风时仍可录制无声视频。
-- 分屏版式在录制时会退化为小窗，这是 CameraX 合成模式的限制。
+- 双摄合成录像不支持上下/左右分屏：选中分屏时快门禁用并显示说明，绝不录成小窗。单后置录像没有 composition，分屏只影响照片版式。
 
 ### 7. 进阶（M7）
 1. 点「RAW」按钮 → 出现「RAW · xxx KB」提示；DCIM/UltraCam 下出现 `.dng`，可用 Lightroom/Snapseed 打开。
@@ -181,7 +182,7 @@ TDD 记录：先写测试并运行，`:app:compileDebugAndroidTestKotlin` 因 `C
 
 按第 5 节清单完成后，额外确认以下录像与可靠性场景：
 
-1. **双摄录像前后画面 identity**：录制前记录取景页主画面与小窗内容/位置/主次；录制中拖动或互换主次，确认只更新 `CompositionSettings` 不重建会话；录制后在播放器里播放 MP4，逐项比对小窗内容、角位置、主次与录制前一致。分屏版式退化为小窗是 CameraX 合成模式限制，不算缺陷。
+1. **双摄录像前后画面 identity**：录制前记录取景页主画面与小窗内容/位置/主次；录制中拖动或互换主次，确认只更新 `CompositionSettings` 不重建会话；录制后在播放器里播放 MP4，逐项比对小窗内容、角位置、主次与录制前一致。双摄合成录像不支持分屏（快门禁用 + 明确说明）；单后置录像没有 composition，分屏不会进入 MP4。
 2. **后台 / 锁屏**：开始录制后按 Home 键、再按电源键锁屏，等待 30 秒以上，确认 elapsed 继续增长且录制不中断；点亮回到页面后仍在录制，停止后相册出现一条可播放 MP4。
 3. **来电 / 音频焦点**：录制中接听来电，确认录制按预期停止或保留 `.partial`，错误提示与恢复动作符合第 5 节，且不出现「显示成功但相册没有文件」。
 4. **低存储**：将设备存储填满后开始并停止录制，确认自发 Finalize 保留 `.partial`、进入 `FAILED`、提示明确，重启后恢复扫描不误删有效片段。
@@ -545,7 +546,7 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./grad
 | `:feature:gallery:connectedDebugAndroidTest` | **3/3**（新增 `GalleryGridLayoutTest`） |
 | `:feature:settings:connectedDebugAndroidTest` | **2/2**（`SettingsNarrowLayoutTest`：滚动 + 长 LUT 状态） |
 | `:feature:capabilities:connectedDebugAndroidTest` | **1/1**（`CapabilityNarrowTextTest` 长格式原因） |
-| 根 `testDebugUnitTest` / `lintDebug` / `assembleDebug` | 211/211 / 0 error、**12 warning** / 通过 |
+| 根 `testDebugUnitTest` / `lintDebug` / `assembleDebug` | 211/211 / 0 error、11 warnings + 1 hint / 通过 |
 | `python3 tools/typecheck.py` / `bash tools/jvm_tests.sh` | exit 0 / `OK (192 tests)` |
 
 ### 13.4 截图结论（本机 layoutlib，非真机）
@@ -607,7 +608,7 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./grad
   截图预览改走 `internal CaptureContentFrame(previewContent = …)`，测试占位不再污染生产入口。
 - 截图参考图仅重新生成受版式行影响的 6 张 capture 图，并逐张 eyeball；gallery/settings 参考图未变。
 - 文档中的「320/360/412 × 1.0/1.3 × zh/en」已改为实际 6 种对角组合，并注明未覆盖的交叉项。
-- `lintDebug` 为 **0 error / 12 warning**；其中 1 条是预期的 `GradleDependency`：
+- `lintDebug` 为 **0 error / 11 warnings + 1 hint**；hint 是 `AutoboxingStateCreation`，warning 中含预期的 `GradleDependency`：
   `screenshot-validation-api` 0.0.1-alpha16 有 alpha17 可用。其余 11 条为既有 warning
   （AutoboxingStateCreation、DiscouragedApi、EmptySuperCall、LockedOrientationActivity、
   ModifierParameter、NewerVersionAvailable、ObsoleteSdkInt、OldTargetApi、StaticFieldLeak、UseKtx ×2）。
@@ -662,7 +663,7 @@ git diff --check
 | `:feature:gallery` / `:feature:settings` / `:feature:capabilities` | **3/3 / 2/2 / 1/1** |
 | 截图 suite（capture/gallery/settings） | 各 **6/6**，参考图未变 |
 | 根 `testDebugUnitTest` | **211/211**，0 failure / 0 error / 0 skipped |
-| `lintDebug` | **0 errors / 11 warnings**（既有 OldTargetApi、GradleDependency、LockedOrientationActivity、NewerVersionAvailable、DiscouragedApi、UseKtx ×2、StaticFieldLeak、EmptySuperCall、ModifierParameter、ObsoleteSdkInt） |
+| `lintDebug` | **0 errors / 11 warnings + 1 hint**（hint 为 `AutoboxingStateCreation`；warning 为既有 OldTargetApi、GradleDependency、LockedOrientationActivity、NewerVersionAvailable、DiscouragedApi、UseKtx ×2、StaticFieldLeak、EmptySuperCall、ModifierParameter、ObsoleteSdkInt） |
 | `assembleDebug` | 通过 |
 | `python3 tools/typecheck.py` | exit 0，编译 92 个 Kotlin 文件 |
 | `bash tools/jvm_tests.sh` | `OK (192 tests)` |
@@ -694,8 +695,9 @@ git diff --check
 #### 修复内容
 
 1. **录像失败提示可关闭、可重试**
-   - `CaptureViewModel` 在 `RecordingState` 进入 `FAILED` 时写入
-     `error = recording.error ?: appContext.getString(R.string.capture_recording_failed)`。
+   - `CaptureViewModel` 在 `RecordingState` 进入 `FAILED` 时写入类型化的
+     `CaptureError(RECORDING_FAILED / RECORDING_START_FAILED, recordingFailure)`；raw 错误文本只留日志，
+     界面在 `core:ui` 资源里按 kind 与错误码本地化（final-review 修正了这一处早期实现）。
    - `StatusLine` 不再从 `recording.phase` 重新派生失败文案；Dismiss 走 `clearError()` 后提示真正消失，
      Retry 仍有入口并清除提示、重开预览。Dismiss 增加 `capture_error_dismiss` 标签。
 2. **真实 ViewModel JVM 测试**
@@ -765,7 +767,7 @@ git diff --check
 | `:app:connectedDebugAndroidTest` | **26/26** |
 | gallery / settings / capabilities connected | **3/3 / 2/2 / 1/1** |
 | 截图 suite（capture/gallery/settings） | 各 **6/6** |
-| `lintDebug` | **0 errors / 11 warnings**（与修复前同一组既有规则） |
+| `lintDebug` | **0 errors / 11 warnings + 1 hint**（hint 为 `AutoboxingStateCreation`；warning 与修复前同一组既有规则） |
 | `assembleDebug` | 通过 |
 | `python3 tools/typecheck.py` | exit 0，92 个 Kotlin 文件 |
 | `bash tools/jvm_tests.sh` | `OK (192 tests)` |
@@ -838,7 +840,7 @@ git diff --check
 | `:app:connectedDebugAndroidTest` | **26/26** |
 | gallery / settings / capabilities connected | **3/3 / 2/2 / 1/1** |
 | 截图 suite（capture/gallery/settings） | 各 **6/6** |
-| `lintDebug` | **0 errors / 11 warnings**（既有规则组，无新增） |
+| `lintDebug` | **0 errors / 11 warnings + 1 hint**（hint 为 `AutoboxingStateCreation`；warning 为既有规则组，无新增） |
 | `assembleDebug` | 通过 |
 | `python3 tools/typecheck.py` | exit 0，93 个 Kotlin 文件 |
 | `bash tools/jvm_tests.sh` | `OK (192 tests)` |
@@ -867,8 +869,8 @@ git diff --check
 
 1. 详情删除与设置 LUT 移除都先弹确认；取消只关闭对话框，不调用删除回调。
 2. 没有原图的详情把风格条、强度、版式、主画面切换、另存为统一禁用；分享/删除仍可用。
-3. `GalleryViewModel.onResume()` 在导航返回时刷新；`GalleryScreen` 用
-   `rememberSaveable` 跳过首次 ON_RESUME，避免与构造时的首轮加载重复。
+3. `GalleryViewModel.onResume()` 在导航返回时刷新；`GalleryScreen` 用共享的
+   `SkipFirstResumeEffect` 跳过首次 ON_RESUME，避免与构造时的首轮加载重复。
 4. 相册读取失败显示错误与「重试」；详情载入/渲染/删除失败同样给重试入口。
 5. `ThumbnailSource.visibleKeys()` 只返回 LazyGrid 实际可见区间加预取窗口；
    ViewModel 取消离开窗口的 job、只允许当前窗口写回，并复用已完成缓存。
@@ -921,7 +923,7 @@ git diff --check
 | `:feature:capabilities:connectedDebugAndroidTest` | **1/1** |
 | 截图 suite（capture/gallery/settings） | 各 **6/6**（gallery 6 张与 settings 1 张基线随文案更新） |
 | 根 `testDebugUnitTest` | **219/219**，0 failure / 0 error / 0 skipped |
-| `lintDebug` | **0 errors / 11 warnings**（既有规则组，无新增） |
+| `lintDebug` | **0 errors / 11 warnings + 1 hint**（hint 为 `AutoboxingStateCreation`；warning 为既有规则组，无新增） |
 | `assembleDebug` | 通过 |
 | `python3 tools/typecheck.py` | exit 0，93 个 Kotlin 文件，183 个资源 |
 | `bash tools/jvm_tests.sh` | `OK (192 tests)` |
@@ -996,7 +998,7 @@ git diff --check
 | `:feature:capabilities:connectedDebugAndroidTest` | **1/1** |
 | 截图 suite（capture/gallery/settings） | 各 **6/6** |
 | 根 `testDebugUnitTest` | **219/219** |
-| `lintDebug` | **0 errors / 11 warnings** |
+| `lintDebug` | **0 errors / 11 warnings + 1 hint**（hint 为 `AutoboxingStateCreation`） |
 | `assembleDebug` | 通过 |
 | `python3 tools/typecheck.py` | exit 0，94 个 Kotlin 文件，185 个资源 |
 | `bash tools/jvm_tests.sh` | `OK (192 tests)` |
@@ -1068,8 +1070,91 @@ git diff --check
 | `:feature:capabilities:connectedDebugAndroidTest` | **1/1** |
 | 截图 suite（capture/gallery/settings） | 各 **6/6** |
 | 根 `testDebugUnitTest` | **219/219** |
-| `lintDebug` | **0 errors / 11 warnings** |
+| `lintDebug` | **0 errors / 11 warnings + 1 hint**（hint 为 `AutoboxingStateCreation`） |
 | `assembleDebug` | 通过 |
 | `python3 tools/typecheck.py` | exit 0，94 个 Kotlin 文件，185 个资源 |
 | `bash tools/jvm_tests.sh` | `OK (192 tests)` |
 | `git diff --check` | clean |
+
+## 16. UI/UX 批次终审修复（2026-12-01）
+
+### 16.1 范围
+
+本轮的阻塞项与跨任务修补：
+
+- **B1 本地化**：拍摄页不再显示 `CaptureViewModel` / core 的中文运行文案。忙碌、错误、降级、HDR
+  与会后提示改为类型化状态（`BusyReason`、`CaptureError`、`DegradeReason`、`HdrNotice`、`SavedNote`），
+  由 Compose 在 `core/ui` 资源里按 locale 生成中英文；core 的 `CaptureFailure` / `RecordingState`
+  原文只留日志。`RecordingState` 增加类型化 `failure`，界面按错误码/失败类型取文案。
+- **B1 回归**：新增 `CaptureEnglishCopyTest`，英文 `Configuration` 下逐状态渲染 `CaptureContent`
+  并扫描整棵语义树的 Text/ContentDescription，断言 busy/error/degrade/hdr/saved/layout/recording
+  七类界面均无 CJK。
+- **B2 文档**：权限拒绝流、合成视频拒绝分屏、MP4 与 `CompositionSettingsRecorder` 边界、
+  共享原图、`SkipFirstResumeEffect`、lint 计数与能力按钮位置全部改为与出货行为一致。
+- **B3 权限回归**：新增 `PermissionGateActivityTest`：撤销 CAMERA 后启动真实 `MainActivity`，
+  断言说明页可见、组合期间没有系统授权窗口、点击主按钮后系统授权窗口确实出现；结束时恢复权限。
+- **跨任务**：`layoutNotice` 在 `applySessionState` / `reconcileLayoutNotice` 中按 `composedVideo`
+  与版式重算；手动 `SliderRow` 把 `enabled` 传入滑杆本体；删除无人调用的
+  `GalleryDataSource.delete` / `GalleryViewModel.delete`；feature 模块移除未使用的
+  `ui-test-junit4-accessibility`；顺序拍摄暂存一帧时以 `rebindEnabled` 拒绝重绑入口并给
+  `openSession()` 加同一不变量；新增详情页截图预览。
+
+### 16.2 RED → GREEN
+
+| 临时回退 / 初始状态 | 失败观察 |
+|---|---|
+| `RecordingState` 无 `failure` | `:core:camera:testDebugUnitTest --tests '*RecordingStateMachineTest'` 编译失败：`Unresolved reference 'RecordingFailure'` |
+| 手动滑杆只由外层 disabled 包裹 | 新用例断言门控时语义树无 `SetProgress`，初始实现仍暴露 3 个 `SetProgress` |
+| 合成视频版式不重算 `layoutNotice` | `layoutNoticeTracksComposedVideoProjection` / `settingsChangeReconcilesLayoutNotice` 失败 |
+| 顺序拍摄暂存帧不拦重绑入口 | `stagedSequentialFrameBlocksRebindingEntries` 会改变 `videoMode` / 版式 |
+| 英文拍摄页保留中文运行文案 | `CaptureEnglishCopyTest` 在 CJK 扫描中断言失败 |
+
+全部回退在最终门控前恢复，只提交最终状态。
+
+### 16.3 GREEN（最终门控）
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./gradlew \
+  :feature:capture:testDebugScreenshotTestDefaultTestSuite \
+  :feature:gallery:testDebugScreenshotTestDefaultTestSuite \
+  :feature:settings:testDebugScreenshotTestDefaultTestSuite \
+  :app:connectedDebugAndroidTest \
+  :feature:capture:connectedDebugAndroidTest \
+  :feature:gallery:connectedDebugAndroidTest \
+  :feature:settings:connectedDebugAndroidTest \
+  :feature:capabilities:connectedDebugAndroidTest \
+  testDebugUnitTest lintDebug assembleDebug
+python3 tools/typecheck.py
+bash tools/jvm_tests.sh
+git diff --check
+```
+
+| 项 | 结果 |
+|---|---|
+| `:feature:capture:testDebugUnitTest` | **12/12**（新增 layoutNotice 重算、设置变化、顺序暂存重绑守卫、录像启动失败类型） |
+| 根 `testDebugUnitTest` | **223/223**，0 failure / 0 error / 0 skipped |
+| `:app:connectedDebugAndroidTest` | **40/40**（新增 `PermissionGateActivityTest`） |
+| `:feature:capture:connectedDebugAndroidTest` | **24/24**（新增英文 CJK 扫描、门控滑杆语义） |
+| `:feature:gallery:connectedDebugAndroidTest` | **10/10** |
+| `:feature:settings:connectedDebugAndroidTest` | **2/2** |
+| `:feature:capabilities:connectedDebugAndroidTest` | **1/1** |
+| 截图 suite | capture **6/6**、gallery **9/9**（新增详情 3 张基线）、settings **6/6** |
+| `lintDebug` | **0 errors / 11 warnings + 1 hint**（hint 为 `AutoboxingStateCreation`） |
+| `assembleDebug` | 通过 |
+| `python3 tools/typecheck.py` | exit 0，94 个 Kotlin 文件，232 个资源（新增 `plurals` 支持） |
+| `bash tools/jvm_tests.sh` | `OK (192 tests)` |
+| `git diff --check` | clean |
+
+### 16.4 截图 eyeball
+
+新增的详情基线与既有 capture/gallery/settings 基线都逐张查看：412dp 中文可编辑详情、
+320dp 英文 1.3 只读详情、360dp 英文错误态。只读详情的编辑控件显示为禁用色，错误态只保留
+错误与重试，不出现卡片或裁切；风格条仍按设计横向滚动。真机 TalkBack 与真实照片观感仍按
+第 5 节走查。
+
+### 16.5 仍未由本轮证明
+
+- 真实 MediaStore 删除路径与详情大图渲染仍由第 15 节的真机门控覆盖；本轮只删除了无人调用的
+  相册 ViewModel 删除旁路。
+- 英文 CJK 扫描只覆盖拍摄页；其他页面已由各自资源与既有测试约束，仍建议真机切换语言走查。
+- 权限测试通过系统授权窗口包名确认请求已启动，不替代人工确认系统文案。
