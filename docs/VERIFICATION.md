@@ -613,3 +613,78 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./grad
   ModifierParameter、NewerVersionAvailable、ObsoleteSdkInt、OldTargetApi、StaticFieldLeak、UseKtx ×2）。
 - 任务名说明修正：suite 只按 DSL 创建；文档列出的 task 名来自 `tasks --all` 的实际发现结果，
   唯一硬编码的任务依赖是 R.jar 规避的 `processDebugScreenshotTestResources` 排序。
+
+---
+
+## 14. 拍摄交互与状态反馈（UI Task 4，2026-12-01）
+
+### 14.1 环境与范围
+
+- API 34 模拟器 `emulator-5556`（AVD `PixoTapTest`，1080×2400，2.625×），JDK 17，AGP 9.5.3，Gradle 9.9.3。
+- 覆盖：快门 pending、顺序阶段禁用、缩略图 generation、录制/忙碌门控、错误恢复动作、
+  四种拍照版式预览、视频手势与版式提交、不支持版式的明确文案、录制状态统一文案。
+- 新增 `feature/capture/src/androidTest/.../CaptureInteractionTest.kt` 8 项，仍由
+  `:feature:capture:connectedDebugAndroidTest` 运行，不依赖 `app` 的测试任务。
+
+### 14.2 RED
+
+| 阶段 | 用例/动作 | 结果 |
+|---|---|---|
+| 初始化 RED | 先写 `CaptureInteractionTest` 并运行 `:feature:capture:connectedDebugAndroidTest` | `compileDebugAndroidTestKotlin` 报 `Unresolved reference 'beginPhotoShutter' / 'applyThumbnailUpdate' / 'ThumbnailUpdate' / 'withCommittedLayout'`、`recordingSaved` 参数不存在（编译失败） |
+| 行为 RED 1 | `beginPhotoShutter()` 不写 `shutterPending` | `repeatedShutterTapsSubmitOnlyOnce`：`Failed to assert the following: (is not enabled)` |
+| 行为 RED 2 | `applyThumbnailUpdate` 忽略 generation | `staleThumbnailTaskKeepsNewSelection`：`expected:<[new-selection]> but was:<[old]>` |
+| 行为 RED 3 | `videoLayoutSupported` 恒为 true | `videoGestureAndSupportedLayoutCommitCompositionOnce`：`unsupported layout must not be committed expected:<2> but was:<3>` |
+
+行为 RED 的三处临时回退在最终门控前已恢复，最终提交只包含预期实现。
+
+### 14.3 GREEN（最终门控）
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./gradlew \
+  :feature:capture:testDebugScreenshotTestDefaultTestSuite \
+  :feature:gallery:testDebugScreenshotTestDefaultTestSuite \
+  :feature:settings:testDebugScreenshotTestDefaultTestSuite \
+  :app:connectedDebugAndroidTest \
+  :feature:capture:connectedDebugAndroidTest \
+  :feature:gallery:connectedDebugAndroidTest \
+  :feature:settings:connectedDebugAndroidTest \
+  :feature:capabilities:connectedDebugAndroidTest \
+  :core:ui:testDebugUnitTest testDebugUnitTest lintDebug assembleDebug
+python3 tools/typecheck.py
+bash tools/jvm_tests.sh
+git diff --check
+```
+
+| 项 | 结果 |
+|---|---|
+| `:feature:capture:connectedDebugAndroidTest` | **19/19**（新增 `CaptureInteractionTest` 8、`CaptureTopBarLayoutTest` 9、`LocalePresetNameTest` 2） |
+| `:app:connectedDebugAndroidTest` | **26/26** |
+| `:feature:gallery` / `:feature:settings` / `:feature:capabilities` | **3/3 / 2/2 / 1/1** |
+| 截图 suite（capture/gallery/settings） | 各 **6/6**，参考图未变 |
+| 根 `testDebugUnitTest` | **211/211**，0 failure / 0 error / 0 skipped |
+| `lintDebug` | **0 errors / 11 warnings**（既有 OldTargetApi、GradleDependency、LockedOrientationActivity、NewerVersionAvailable、DiscouragedApi、UseKtx ×2、StaticFieldLeak、EmptySuperCall、ModifierParameter、ObsoleteSdkInt） |
+| `assembleDebug` | 通过 |
+| `python3 tools/typecheck.py` | exit 0，编译 92 个 Kotlin 文件 |
+| `bash tools/jvm_tests.sh` | `OK (192 tests)` |
+| `git diff --check` | clean |
+
+### 14.4 模拟器界面核对
+
+安装 `app-debug.apk` 到 `emulator-5556` 并授予相机/麦克风/通知权限后，`uiautomator dump` 读到：
+
+- 拍摄页正常渲染，模式行、五个顶栏控件、四个版式选项、照片/视频模式与快门均在安全区域内；
+- 点按 `Video` 后再点 `Stacked`，界面显示
+  `Composited video supports corner and blend only; use stacked or side-by-side in photo mode.`
+  （中文环境为对应中文文案），且版式没有被悄悄按小窗提交；
+- 该模拟器没有可用相机（`No camera available`），因此无法在模拟器上验证双摄四种版式的实时画面、
+  真实录像或 CompositionSettings 与 MP4 的一致性；这些仍属真机门控。
+
+### 14.5 仍未由本批次证明的部分
+
+- 视频只有单条合成输出；**上下/左右分屏在 CameraX 合成模式里无法真实表达**，本任务选择明确文案而不是
+  伪造分屏。真机若需要分屏录像，必须在 `core:camera` 用非等比 scale/offset 另行实现并重新验证。
+- 模拟器没有前后并发相机，四种拍照版式的双路真实画面只由 Compose 仪器测试验证了挂载与排布，
+  未做真机像素级比对。
+- 缩略图 generation 由纯状态函数测试覆盖；真实 PreviewView 位图返回顺序与主线程重排仍需真机目测。
+- 手势提交只证明调用 `CompositionSettingsRecorder` 一次；CameraX 端 `setCompositionSettings` 的
+  实际画面变化与录像 content 一致性仍需第 9.3 节真机门控。

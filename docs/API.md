@@ -685,7 +685,37 @@ val recordingPhase: RecordingPhase get() = recording.phase
 val recordingSeconds: Int get() = (recording.elapsedNanos / 1e9).toInt()
 val actionEnabled: Boolean get() = !busy && !recordingActive
 val canShoot: Boolean get() = actionEnabled && hint != CaptureHint.NO_CAMERA
+val shutterEnabled: Boolean                    // 视频=可停止；照片=pending 之外且非 AWAITING_FLIP
+fun beginPhotoShutter(): CaptureUiState?       // 同步 pending 占位，重复点击返回 null
 fun retryAfterError()                          // 能力探测失败时先重新 probe；否则清提示并用页面 owner 重开预览
 ```
+
+快门只有一个同步入口：`beginPhotoShutter()` 先把 `shutterPending` 落到状态里，再启动拍摄
+协程；同一帧内的第二次点击拿不到占位，因此不会重复拍照。`sequentialStage == AWAITING_FLIP`
+时快门禁用；录制中仍可停止。忙碌或录制中，模式、RAW、版式、主次、风格、闪光灯、手动参数等
+会改动/重绑会话的入口统一被 `actionEnabled` 挡住，页面回调入口也各自复查同一条件。
+
+```kotlin
+enum class LayoutNotice { VIDEO_UNSUPPORTED }
+data class ThumbnailUpdate(val generation: Int, val thumbnails: Map<String, Bitmap>)
+fun CaptureUiState.applyThumbnailUpdate(update: ThumbnailUpdate, activeGeneration: Int): CaptureUiState
+fun CaptureUiState.withCommittedLayout(layout: CompositeLayout): CaptureUiState?
+fun CaptureUiState.commitLayout(layout: CompositeLayout, recordComposition: (CompositeLayout) -> Unit): CaptureUiState?
+
+interface CompositionSettingsRecorder { suspend fun record(layout: CompositeLayout) }
+class CameraCompositionSettingsRecorder(controller: CameraController) : CompositionSettingsRecorder
+fun videoLayoutSupported(preset: LayoutPreset): Boolean
+```
+
+- 缩略图任务带 generation；旧任务返回只允许写入与当前 generation 匹配的缩略图，且永远不写
+  `selectedEntryId`。`styleEntries` 在刷新入口按当前仓库同步重建，不会被旧任务覆盖，用户新选的风格保持不变。
+- 照片并发会话的四种版式都直接排布两路真实 `PreviewView`：小窗可拖动/缩放，上下与左右
+  分屏各占一半，叠化按 `blendOpacity` 显示副画面；手势只在松手时提交一次版式。
+- 视频取景只有一条合成输出。`CORNER_PIP` 的拖动/缩放只在松手后提交；版式切换与开录前都由
+  `CompositionSettingsRecorder.record()` 更新 `CompositionSettings`。`TOP_BOTTOM`/`LEFT_RIGHT`
+  在 CameraX 合成模式里无法真实表达，界面用 `LayoutNotice.VIDEO_UNSUPPORTED` 给出本地化说明，
+  不按小窗静默输出。`CameraCompositionSettingsRecorder` 是生产实现，测试注入 fake 断言提交。
+- 录制状态文案只由 `RecordingState.phase` 投影（启动/录制/保存/失败），保存成功用
+  `recordingSaved` 标记、由界面本地化，ViewModel 不再写死中文。
 
 `CaptureContent` 是无状态外壳（公开供 Compose 仪器测试用可控状态驱动）；模式切换、RAW、版式、主次互换、风格条、手动参数、闪光灯等会重绑或改动会话的入口统一由 `actionEnabled` 门控，录制中快门仍可停止。页面 detach 只摘 Surface，不 unbind、不停止 Service。`app` 的 `androidTest` 依赖 Compose `ui-test-junit4` / `ui-test-manifest` 与 AndroidX test runner/core/ext，运行器为 `androidx.test.runner.AndroidJUnitRunner`。

@@ -30,7 +30,13 @@
     <string name="capture_mode_single">单摄 · 仅后置</string>
     <string name="capture_mode_video">录制 · 合成输出</string>
     <string name="capture_saved">已保存</string>
+    <string name="capture_saved_to_gallery">已保存到相册</string>
     <string name="capture_silent">无声录制</string>
+    <string name="capture_recording_starting">正在启动录制</string>
+    <string name="capture_recording_active">正在录制</string>
+    <string name="capture_recording_saving">正在保存录像</string>
+    <string name="capture_recording_failed">录像失败，原始片段已保留</string>
+    <string name="layout_video_unsupported">合成录像只支持小窗与叠化；上下/左右分屏请在拍照模式使用。</string>
     <string name="recording_channel_name">录像状态</string>
     <string name="recording_notification_title">UltraCam 正在录像</string>
     <string name="recording_notification_text">返回取景继续，或点按结束并保存</string>

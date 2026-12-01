@@ -28,7 +28,13 @@
     <string name="capture_mode_single">Single camera · back only</string>
     <string name="capture_mode_video">Recording · composited</string>
     <string name="capture_saved">Saved</string>
+    <string name="capture_saved_to_gallery">Saved to gallery</string>
     <string name="capture_silent">Silent recording</string>
+    <string name="capture_recording_starting">Starting recording</string>
+    <string name="capture_recording_active">Recording</string>
+    <string name="capture_recording_saving">Saving recording</string>
+    <string name="capture_recording_failed">Recording failed; the partial clip was kept</string>
+    <string name="layout_video_unsupported">Composited video supports corner and blend only; use stacked or side-by-side in photo mode.</string>
     <string name="recording_channel_name">Recording status</string>
     <string name="recording_notification_title">UltraCam is recording</string>
     <string name="recording_notification_text">Return to the viewfinder, or stop to save</string>

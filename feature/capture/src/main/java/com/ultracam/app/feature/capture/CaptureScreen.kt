@@ -9,13 +9,17 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,8 +40,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -64,6 +71,7 @@ import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.PipCorner
+import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.render.PreviewGrade
 import com.ultracam.app.core.style.StyleComposer
 import com.ultracam.app.core.style.StyleLook
@@ -126,8 +134,8 @@ fun CaptureRoute(
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { viewModel.detach() }
     }
-    androidx.compose.runtime.LaunchedEffect(state.lastSaved) {
-        if (state.lastSaved != null) {
+    androidx.compose.runtime.LaunchedEffect(state.lastSaved, state.recordingSaved) {
+        if (state.lastSaved != null || state.recordingSaved) {
             kotlinx.coroutines.delay(1_800)
             viewModel.clearSaved()
         }
@@ -205,14 +213,20 @@ fun CaptureContent(
         state = state,
         previewContent = {
             if (state.videoMode) {
-                PreviewSlotView(host, PreviewSlot.COMPOSITE, Modifier.fillMaxSize(), look)
+                VideoPreview(
+                    state = state,
+                    host = host,
+                    look = look,
+                    enabled = enabled,
+                    onLayoutCommit = onLayoutChange,
+                )
             } else {
-                PreviewSlotView(host, PreviewSlot.MAIN, Modifier.fillMaxSize(), look)
-                if (state.mode == CaptureMode.CONCURRENT) {
-                    PipOverlay(state.layout, { layout -> if (enabled) onLayoutChange(layout) }) {
-                        PreviewSlotView(host, PreviewSlot.PIP, Modifier.fillMaxSize(), look)
-                    }
-                }
+                PhotoPreview(
+                    state = state,
+                    host = host,
+                    look = look,
+                    onLayoutCommit = onLayoutChange,
+                )
             }
         },
         onShutter = onShutter,
@@ -479,7 +493,15 @@ private fun StatusLine(
     onDismissNote: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val message = state.error ?: state.degradeNote ?: state.hdrNote
+    val message = when {
+        state.error != null -> state.error
+        state.recording.phase == RecordingPhase.FAILED ->
+            state.recording.error ?: stringResource(R.string.capture_recording_failed)
+
+        state.degradeNote != null -> state.degradeNote
+        state.hdrNote != null -> state.hdrNote
+        else -> null
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -494,6 +516,18 @@ private fun StatusLine(
                 .fillMaxWidth()
                 .testTag("capture_hint"),
         )
+        recordingStatusLabel(state.recording.phase)?.let { status ->
+            Mono(
+                text = status,
+                color = Qz.Amber,
+                size = Qz.TypeScale.mono,
+                maxLines = Int.MAX_VALUE,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("capture_recording_status"),
+            )
+        }
         if (state.recordingActive && !state.recordingWithAudio) {
             Mono(
                 text = stringResource(R.string.capture_silent),
@@ -503,11 +537,35 @@ private fun StatusLine(
                 modifier = Modifier.testTag("capture_silent"),
             )
         }
-        if (state.lastSaved != null) {
+        if (state.lastSaved != null || state.recordingSaved) {
             Mono(
-                text = stringResource(R.string.capture_saved) + " · " + state.lastSaved,
+                text = if (state.recordingSaved) {
+                    stringResource(R.string.capture_saved_to_gallery)
+                } else {
+                    stringResource(R.string.capture_saved) + " · " + state.lastSaved
+                },
                 color = Qz.Ice,
                 maxLines = Int.MAX_VALUE,
+                modifier = Modifier.testTag("capture_saved"),
+            )
+        }
+        val layoutNotice = state.layoutNotice ?: if (
+            state.videoMode && !videoLayoutSupported(state.layout.preset)
+        ) {
+            LayoutNotice.VIDEO_UNSUPPORTED
+        } else {
+            null
+        }
+        layoutNotice?.let { notice ->
+            Mono(
+                text = layoutNoticeText(notice),
+                color = Qz.Amber,
+                size = Qz.TypeScale.mono,
+                maxLines = Int.MAX_VALUE,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("capture_layout_notice"),
             )
         }
         if (message != null) {
@@ -532,7 +590,7 @@ private fun StatusLine(
                         color = Qz.Ice,
                         modifier = Modifier
                             .minimumTouchTarget()
-                            .clickable(role = Role.Button) { onRetry() }
+                            .clickable(enabled = !state.busy, role = Role.Button) { onRetry() }
                             .padding(horizontal = Qz.Space.xs)
                             .testTag("capture_error_action"),
                     )
@@ -549,6 +607,19 @@ private fun StatusLine(
             }
         }
     }
+}
+
+@Composable
+private fun recordingStatusLabel(phase: RecordingPhase): String? = when (phase) {
+    RecordingPhase.STARTING -> stringResource(R.string.capture_recording_starting)
+    RecordingPhase.RECORDING -> stringResource(R.string.capture_recording_active)
+    RecordingPhase.FINALIZING -> stringResource(R.string.capture_recording_saving)
+    RecordingPhase.IDLE, RecordingPhase.SAVED, RecordingPhase.FAILED -> null
+}
+
+@Composable
+private fun layoutNoticeText(notice: LayoutNotice): String = when (notice) {
+    LayoutNotice.VIDEO_UNSUPPORTED -> stringResource(R.string.layout_video_unsupported)
 }
 
 @Composable
@@ -744,11 +815,7 @@ private fun BottomControls(
             ShutterButton(
                 onClick = onShutter,
                 label = stringResource(R.string.action_shutter),
-                enabled = if (state.videoMode) {
-                    state.canShoot || state.recordingActive
-                } else {
-                    state.canShoot && state.sequentialStage != SequentialStage.AWAITING_FLIP
-                },
+                enabled = state.shutterEnabled,
                 recording = state.recordingActive,
                 modifier = Modifier.testTag("capture_shutter"),
             )
@@ -816,11 +883,14 @@ private fun PreviewSlotView(
     slot: PreviewSlot,
     modifier: Modifier,
     look: StyleLook,
+    alpha: Float = 1f,
 ) {
     AndroidView(
-        modifier = modifier,
+        modifier = modifier.testTag("capture_preview_${slot.name.lowercase()}"),
         factory = { host.previewView(slot) },
         update = { view ->
+            // 叠化预览必须按成片的不透明度显示副画面，而不是假装全屏覆盖。
+            view.alpha = alpha
             val matrix = PreviewGrade.colorMatrix(look)
             view.setRenderEffect(
                 if (matrix == null) {
@@ -833,60 +903,236 @@ private fun PreviewSlotView(
     )
 }
 
+private data class PreviewGeometry(
+    val main: Modifier,
+    val pip: Modifier,
+    val pipAlpha: Float,
+)
+
+/**
+ * 普通拍照的四种版式预览。
+ *
+ * 并发会话里主/副两路 PreviewView 始终挂在同一个容器下，只改变尺寸与位置，
+ * 因此四种版式都是真实取景，不是贴图；单摄/顺序拍摄仍只显示当前那一路。
+ */
 @Composable
-private fun PipOverlay(
-    layout: CompositeLayout,
-    onLayoutChange: (CompositeLayout) -> Unit,
-    content: @Composable () -> Unit,
+private fun PhotoPreview(
+    state: CaptureUiState,
+    host: PreviewHost,
+    look: StyleLook,
+    onLayoutCommit: (CompositeLayout) -> Unit,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val widthDp = maxWidth * layout.secondaryScale
-        val heightDp = widthDp * 4f / 3f
-        val margin = maxWidth * layout.marginRatio
-        var dragOffset by remember { mutableStateOf(Offset.Zero) }
-        var scaleFactor by remember { mutableStateOf(1f) }
-        val alignment = when (layout.corner) {
-            PipCorner.TOP_LEFT -> Alignment.TopStart
-            PipCorner.TOP_RIGHT -> Alignment.TopEnd
-            PipCorner.BOTTOM_LEFT -> Alignment.BottomStart
-            PipCorner.BOTTOM_RIGHT -> Alignment.BottomEnd
-        }
-        Box(
-            modifier = Modifier
-                .align(alignment)
-                .padding(margin)
-                .offset { IntOffset(dragOffset.x.roundToInt(), dragOffset.y.roundToInt()) }
-                .size(widthDp * scaleFactor, heightDp * scaleFactor)
-                .pointerInput(layout) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        dragOffset += pan
-                        scaleFactor = (scaleFactor * zoom).coerceIn(0.6f, 2.2f)
-                    }
+    val layout = state.layout
+    val concurrent = state.mode == CaptureMode.CONCURRENT
+    val enabled = state.actionEnabled
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag(
+                if (concurrent) "capture_preview_${layout.preset.name.lowercase()}" else "capture_preview_single",
+            ),
+    ) {
+        val fullWidth = maxWidth
+        val fullHeight = maxHeight
+        val density = LocalDensity.current
+        var dragOffset by remember(layout.preset) { mutableStateOf(Offset.Zero) }
+        var scaleFactor by remember(layout.preset) { mutableFloatStateOf(1f) }
+        val geometry = when (layout.preset) {
+            LayoutPreset.CORNER_PIP -> {
+                val pipWidth = fullWidth * (layout.secondaryScale * scaleFactor)
+                val pipHeight = pipWidth * 4f / 3f
+                val margin = fullWidth * layout.marginRatio
+                val left = layout.corner == PipCorner.TOP_LEFT || layout.corner == PipCorner.BOTTOM_LEFT
+                val top = layout.corner == PipCorner.TOP_LEFT || layout.corner == PipCorner.TOP_RIGHT
+                val baseX = with(density) {
+                    (if (left) margin else fullWidth - margin - pipWidth).toPx()
                 }
-                .clip(RoundedCornerShape((layout.cornerRadiusRatio * 90).dp)),
-        ) {
-            content()
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .clip(RoundedCornerShape((layout.cornerRadiusRatio * 90).dp))
-                    .border(
-                        width = 1.5.dp,
-                        color = Qz.Ink.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape((layout.cornerRadiusRatio * 90).dp),
-                    ),
+                val baseY = with(density) {
+                    (if (top) margin else fullHeight - margin - pipHeight).toPx()
+                }
+                PreviewGeometry(
+                    main = Modifier.fillMaxSize(),
+                    pip = Modifier
+                        .offset {
+                            IntOffset(
+                                (baseX + dragOffset.x).roundToInt(),
+                                (baseY + dragOffset.y).roundToInt(),
+                            )
+                        }
+                        .size(pipWidth, pipHeight),
+                    pipAlpha = 1f,
+                )
+            }
+
+            LayoutPreset.FULL_BLEND -> PreviewGeometry(
+                main = Modifier.fillMaxSize(),
+                pip = Modifier.fillMaxSize(),
+                pipAlpha = layout.blendOpacity,
+            )
+
+            LayoutPreset.TOP_BOTTOM -> PreviewGeometry(
+                main = Modifier
+                    .fillMaxWidth()
+                    .height(fullHeight / 2),
+                pip = Modifier
+                    .offset(y = fullHeight / 2)
+                    .fillMaxWidth()
+                    .height(fullHeight / 2),
+                pipAlpha = 1f,
+            )
+
+            LayoutPreset.LEFT_RIGHT -> PreviewGeometry(
+                main = Modifier
+                    .width(fullWidth / 2)
+                    .fillMaxHeight(),
+                pip = Modifier
+                    .offset(x = fullWidth / 2)
+                    .width(fullWidth / 2)
+                    .fillMaxHeight(),
+                pipAlpha = 1f,
             )
         }
-        androidx.compose.runtime.LaunchedEffect(dragOffset, scaleFactor) {
-            if (dragOffset != Offset.Zero || scaleFactor != 1f) {
-                kotlinx.coroutines.delay(450)
-                val corner = cornerFor(dragOffset, layout.corner)
-                val scale = (layout.secondaryScale * scaleFactor).coerceIn(0.15f, 0.6f)
-                onLayoutChange(layout.copy(corner = corner, secondaryScale = scale))
-                dragOffset = Offset.Zero
-                scaleFactor = 1f
-            }
+        PreviewSlotView(host, PreviewSlot.MAIN, geometry.main, look)
+        if (concurrent) {
+            val shape = RoundedCornerShape((layout.cornerRadiusRatio * 90).dp)
+            val pipModifier = geometry.pip
+                .then(
+                    if (layout.preset == LayoutPreset.CORNER_PIP) {
+                        Modifier
+                            .clip(shape)
+                            .border(1.5.dp, Qz.Ink.copy(alpha = 0.55f), shape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(
+                    if (layout.preset == LayoutPreset.CORNER_PIP && enabled) {
+                        Modifier.pointerInput(layout) {
+                            detectPipGesture(
+                                layout = layout,
+                                onTransform = { offset, scale ->
+                                    dragOffset = offset
+                                    scaleFactor = scale
+                                },
+                                onCommit = onLayoutCommit,
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
+            PreviewSlotView(host, PreviewSlot.PIP, pipModifier, look, alpha = geometry.pipAlpha)
         }
+    }
+}
+
+/**
+ * 视频取景只有一条合成输出。小窗版式在画面上叠一个透明的拖动手势区，
+ * 松手后一次性提交 CompositionSettings；分屏不在合成模式的真实支持范围内，
+ * 由 [LayoutNotice] 给出文字说明，不按小窗静默输出。
+ */
+@Composable
+private fun VideoPreview(
+    state: CaptureUiState,
+    host: PreviewHost,
+    look: StyleLook,
+    enabled: Boolean,
+    onLayoutCommit: (CompositeLayout) -> Unit,
+) {
+    val layout = state.layout
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("capture_preview_video"),
+    ) {
+        PreviewSlotView(host, PreviewSlot.COMPOSITE, Modifier.fillMaxSize(), look)
+        if (layout.preset != LayoutPreset.CORNER_PIP) return@Box
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val density = LocalDensity.current
+            var dragOffset by remember(layout.preset) { mutableStateOf(Offset.Zero) }
+            var scaleFactor by remember(layout.preset) { mutableFloatStateOf(1f) }
+            val pipWidth = maxWidth * (layout.secondaryScale * scaleFactor)
+            val pipHeight = pipWidth * 4f / 3f
+            val margin = maxWidth * layout.marginRatio
+            val left = layout.corner == PipCorner.TOP_LEFT || layout.corner == PipCorner.BOTTOM_LEFT
+            val top = layout.corner == PipCorner.TOP_LEFT || layout.corner == PipCorner.TOP_RIGHT
+            val baseX = with(density) {
+                (if (left) margin else maxWidth - margin - pipWidth).toPx()
+            }
+            val baseY = with(density) {
+                (if (top) margin else maxHeight - margin - pipHeight).toPx()
+            }
+            val shape = RoundedCornerShape((layout.cornerRadiusRatio * 90).dp)
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (baseX + dragOffset.x).roundToInt(),
+                            (baseY + dragOffset.y).roundToInt(),
+                        )
+                    }
+                    .size(pipWidth, pipHeight)
+                    .clip(shape)
+                    .border(1.dp, Qz.Ice.copy(alpha = 0.38f), shape)
+                    .then(
+                        if (enabled) {
+                            Modifier.pointerInput(layout) {
+                                detectPipGesture(
+                                    layout = layout,
+                                    onTransform = { offset, scale ->
+                                        dragOffset = offset
+                                        scaleFactor = scale
+                                    },
+                                    onCommit = onLayoutCommit,
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .testTag("capture_video_pip_gesture"),
+            )
+        }
+    }
+}
+
+/**
+ * 画中画拖动/缩放统一手势：一次手势内部只累积本地位移，松手才回调一次；
+ * 这样不会在拖动过程中反复重绑或反复提交 CompositionSettings。
+ */
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectPipGesture(
+    layout: CompositeLayout,
+    onTransform: (Offset, Float) -> Unit,
+    onCommit: (CompositeLayout) -> Unit,
+) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        var panTotal = Offset.Zero
+        var scaleTotal = 1f
+        var handled = false
+        do {
+            val event = awaitPointerEvent()
+            val pan = event.calculatePan()
+            val zoom = event.calculateZoom()
+            if (pan != Offset.Zero || zoom != 1f) {
+                handled = true
+                panTotal += pan
+                scaleTotal = (scaleTotal * zoom).coerceIn(0.6f, 2.2f)
+                onTransform(panTotal, scaleTotal)
+                event.changes.forEach { change ->
+                    if (change.positionChanged()) change.consume()
+                }
+            }
+        } while (event.changes.any { it.pressed })
+        if (handled) {
+            onCommit(
+                layout.copy(
+                    corner = cornerFor(panTotal, layout.corner),
+                    secondaryScale = (layout.secondaryScale * scaleTotal).coerceIn(0.15f, 0.6f),
+                ),
+            )
+        }
+        onTransform(Offset.Zero, 1f)
     }
 }
 
