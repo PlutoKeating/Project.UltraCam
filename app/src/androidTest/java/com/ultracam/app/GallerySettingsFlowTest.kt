@@ -70,8 +70,6 @@ class GallerySettingsFlowTest {
         var failing: Boolean = false,
     ) : GalleryDataSource {
         val itemCalls = AtomicInteger(0)
-        val deleteCalls = AtomicInteger(0)
-        var deleteGate: CompletableDeferred<Unit>? = null
 
         override suspend fun items(
             limit: Int,
@@ -83,12 +81,6 @@ class GallerySettingsFlowTest {
         }
 
         override suspend fun captureIdOf(uri: Uri): String? = null
-
-        override suspend fun delete(uri: Uri): Int {
-            deleteCalls.incrementAndGet()
-            deleteGate?.await()
-            return 1
-        }
     }
 
     private fun galleryViewModel(
@@ -288,26 +280,6 @@ class GallerySettingsFlowTest {
         source.failing = false
         viewModel.onResume()
         composeRule.waitUntil(5_000) { viewModel.state.value.items.size == items.size }
-    }
-
-    @Test
-    fun galleryDeleteIgnoresDuplicateCalls() {
-        val source = FakeGallerySource(items)
-        source.deleteGate = CompletableDeferred()
-        val viewModel = galleryViewModel(source, WindowThumbnailSource { null })
-
-        composeRule.setContent { UltraCamTheme { } }
-        composeRule.waitUntil(5_000) { viewModel.state.value.items.size == items.size }
-
-        viewModel.delete(items[0].uri)
-        composeRule.waitUntil(5_000) { source.deleteCalls.get() == 1 }
-        viewModel.delete(items[0].uri)
-        composeRule.waitForIdle()
-        assertEquals("in-flight delete must be single-flight", 1, source.deleteCalls.get())
-
-        source.deleteGate?.complete(Unit)
-        composeRule.waitUntil(5_000) { source.itemCalls.get() >= 2 }
-        assertEquals(1, source.deleteCalls.get())
     }
 
     @Test

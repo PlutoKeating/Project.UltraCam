@@ -75,8 +75,6 @@ interface GalleryDataSource {
     ): List<GalleryItem>
 
     suspend fun captureIdOf(uri: Uri): String?
-
-    suspend fun delete(uri: Uri): Int
 }
 
 class MediaStoreGalleryDataSource(
@@ -88,8 +86,6 @@ class MediaStoreGalleryDataSource(
     ): List<GalleryItem> = gallery.items(limit, knownCaptureIds)
 
     override suspend fun captureIdOf(uri: Uri): String? = gallery.captureIdOf(uri)
-
-    override suspend fun delete(uri: Uri): Int = gallery.delete(uri)
 }
 
 /**
@@ -134,7 +130,6 @@ class GalleryViewModel(
     val state: StateFlow<GalleryUiState> = mutableState.asStateFlow()
 
     private var refreshJob: Job? = null
-    private var deleteJob: Job? = null
     private val thumbnailJobs = mutableMapOf<String, Job>()
     private val thumbnailCache = object :
         LinkedHashMap<String, Bitmap>(THUMBNAIL_CACHE_LIMIT, 0.75f, true) {
@@ -198,28 +193,6 @@ class GalleryViewModel(
         this.firstVisible = firstVisible.coerceAtLeast(0)
         this.visibleCount = count.coerceAtLeast(0)
         loadVisibleThumbnails()
-    }
-
-    fun delete(uri: Uri) {
-        if (deleteJob?.isActive == true) return
-        deleteJob = viewModelScope.launch {
-            try {
-                // 先解析 captureId：只删 MediaStore 行会让这张照片的私有原图变成孤儿。
-                val captureId = withContext(Dispatchers.IO) { gallery.captureIdOf(uri) }
-                gallery.delete(uri)
-                if (captureId != null) {
-                    withContext(Dispatchers.IO) { storage.deleteReference(captureId) }
-                }
-                refresh()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                mutableState.value = mutableState.value.copy(
-                    loading = false,
-                    error = appContext.getString(R.string.gallery_delete_failed),
-                )
-            }
-        }
     }
 
     private fun loadVisibleThumbnails() {
