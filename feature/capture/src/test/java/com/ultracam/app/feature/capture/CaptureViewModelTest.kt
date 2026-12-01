@@ -133,6 +133,39 @@ class CaptureViewModelTest {
     }
 
     @Test
+    fun singleCameraVideoAllowsSplitAndStartsRecording() {
+        val harness = harness(singleBackCapabilities())
+        harness.viewModel.setVideoMode(true)
+        assertFalse(harness.viewModel.state.value.composedVideo)
+
+        harness.viewModel.setLayout(CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM))
+
+        assertEquals(LayoutPreset.TOP_BOTTOM, harness.viewModel.state.value.layout.preset)
+        assertNull(harness.viewModel.state.value.layoutNotice)
+        assertTrue(harness.viewModel.state.value.shutterEnabled)
+
+        harness.viewModel.shutter()
+        harness.viewModel.onNotificationPermissionResult()
+
+        verify(exactly = 1) { harness.coordinator.launch(any(), any(), any(), any()) }
+        assertTrue("single-camera video has no composition to record", harness.recorder.layouts.isEmpty())
+        harness.close()
+    }
+
+    @Test
+    fun dismissingDegradeNoteKeepsLayoutNotice() {
+        val harness = harness()
+        harness.viewModel.setLayout(CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM))
+        harness.viewModel.setVideoMode(true)
+        assertEquals(LayoutNotice.VIDEO_UNSUPPORTED, harness.viewModel.state.value.layoutNotice)
+
+        harness.viewModel.clearDegradeNote()
+
+        assertEquals(LayoutNotice.VIDEO_UNSUPPORTED, harness.viewModel.state.value.layoutNotice)
+        harness.close()
+    }
+
+    @Test
     fun recordingSavedAndFailedProjectIntoState() {
         val harness = harness()
 
@@ -162,7 +195,27 @@ class CaptureViewModelTest {
         harness.close()
     }
 
-    private fun harness(): Harness = Harness(capabilities())
+    private fun harness(capabilities: CameraCapabilities = capabilities()): Harness =
+        Harness(capabilities)
+
+    private fun singleBackCapabilities(): CameraCapabilities = CameraCapabilities(
+        hasBack = true,
+        hasFront = false,
+        concurrentPair = null,
+        supportsRealtimeEffect = true,
+        supportsUltraHdr = false,
+        supportsRaw = true,
+        supportsHeif = false,
+        cameras = listOf(
+            CameraSummary(
+                cameraId = "0",
+                lensFacing = "BACK",
+                maxJpegSize = ImageSize(4032, 3024),
+                focalLengthsMm = listOf(24f),
+                hardwareLevel = "LIMITED",
+            ),
+        ),
+    )
 
     private fun capabilities(): CameraCapabilities = CameraCapabilities(
         hasBack = true,

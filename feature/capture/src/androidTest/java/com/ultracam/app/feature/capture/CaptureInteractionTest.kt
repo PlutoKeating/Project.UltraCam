@@ -82,6 +82,7 @@ class CaptureInteractionTest {
     private val dualState = CaptureUiState(
         capabilities = capabilities,
         mode = CaptureMode.CONCURRENT,
+        dualVideoAllowed = true,
         hint = CaptureHint.DUAL_READY,
     )
 
@@ -257,6 +258,20 @@ class CaptureInteractionTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("capture_error_message").assertDoesNotExist()
+    }
+
+    @Test
+    fun singleCameraVideoSplitKeepsShutterEnabledAndNoNotice() {
+        val state = dualState.copy(
+            videoMode = true,
+            dualVideoAllowed = false,
+            layout = CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM),
+            layoutNotice = null,
+        )
+        render(state = { state })
+
+        composeRule.onNodeWithTag("capture_shutter").assertIsEnabled()
+        composeRule.onNodeWithTag("capture_layout_notice").assertDoesNotExist()
     }
 
     @Test

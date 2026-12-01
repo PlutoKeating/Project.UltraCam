@@ -777,3 +777,74 @@ git diff --check
   合成为小窗，用户必须先切到小窗/叠化才能开录。这是“拒绝开录”策略，不是把分屏录成小窗。
 - MockK 只用于 `feature:capture` 的 JVM 测试；真实 CameraX 行为仍由真机门控覆盖。
 - 缩略图取消逻辑没有独立的并发时序测试；generation 语义有测试，取消由实现保证。
+
+### 14.7 Fix round 2（2026-12-01）
+
+#### 修复内容
+
+1. **单摄视频不再被合成版式阻塞**
+   - 新增 `CaptureUiState.composedVideo = videoMode && dualVideoAllowed` 与
+     `videoLayoutReady = !composedVideo || videoLayoutSupported(preset)`。
+   - `shutterEnabled`、`toggleRecording()`、`startRecordingInternal()`、`setVideoMode()` 与
+     `withCommittedLayout()/commitLayout()` 全部只在 `composedVideo` 时要求小窗/叠化。
+   - 单后置视频（`concurrentPair=null` 或关闭双摄）没有 `pair`，`openVideo` 不绑定 composition：
+     分屏可以保留、快门可用、不设置 `VIDEO_UNSUPPORTED`、不提交 composition recorder。
+   - `startRecordingInternal()` 只在 `dualVideoAllowed` 时提交 recorder，单摄录像直接启动 coordinator。
+   - `feature:capture` 的 `testOptions.unitTests.isReturnDefaultValues` 打开，避免 VM JVM 测试里的
+     `ContextCompat.checkSelfPermission` 触发未 mock 的 Android 方法。
+2. **Dismiss 不再清除版式说明**
+   - `clearDegradeNote()` 只清 `degradeNote`/`hdrNote`，不再清 `layoutNotice`；
+     修复 round 1 删除派生提示后可能出现的「快门禁用但无原因」。
+3. **JVM 工具精确排除**
+   - `CameraCompositionSettingsRecorder.kt` 独立成文件；纯 `CompositionSettingsRecorder.kt`
+     （interface + `videoLayoutSupported`）继续被 `tools/jvm_tests.sh` 编译。
+   - 脚本用 `grep --exclude='CameraCompositionSettingsRecorder.kt'` 只排除该 Android-bound 文件，
+     移除了会静默跳过未来纯文件的 `CameraController` 宽匹配。
+4. **防御分支保留**
+   - `toggleRecording()` / `startRecordingInternal()` 的不支持版式分支仍然保留。它们可达
+     （双摄合成视频从拍照分屏进入视频，或授权期间版式变化），保留为双保险，不删除。
+
+#### Fix-round RED
+
+| 临时回退 | 结果 |
+|---|---|
+| `composedVideo = videoMode`（把单摄也当成有 composition） | unit 8/8 中 2 失败：`singleCameraVideoAllowsSplitAndStartsRecording` 失败；`dismissingDegradeNoteKeepsLayoutNotice` 失败（`expected:<VIDEO_UNSUPPORTED> but was:<null>`）；connected `singleCameraVideoSplitKeepsShutterEnabledAndNoNotice`：`Failed to assert ... (is enabled)` |
+
+恢复后同一批测试 GREEN。
+
+#### Fix-round GREEN
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./gradlew \
+  :feature:capture:testDebugScreenshotTestDefaultTestSuite \
+  :feature:gallery:testDebugScreenshotTestDefaultTestSuite \
+  :feature:settings:testDebugScreenshotTestDefaultTestSuite \
+  :app:connectedDebugAndroidTest \
+  :feature:capture:connectedDebugAndroidTest \
+  :feature:gallery:connectedDebugAndroidTest \
+  :feature:settings:connectedDebugAndroidTest \
+  :feature:capabilities:connectedDebugAndroidTest \
+  :core:ui:testDebugUnitTest testDebugUnitTest lintDebug assembleDebug
+python3 tools/typecheck.py
+bash tools/jvm_tests.sh
+git diff --check
+```
+
+| 项 | 结果 |
+|---|---|
+| `:feature:capture:testDebugUnitTest` | **8/8**（新增单摄分屏录像 + dismiss 保留 notice） |
+| `:feature:capture:connectedDebugAndroidTest` | **22/22**（新增单摄分屏 UI 用例） |
+| 根 `testDebugUnitTest` | **219/219**，0 failure / 0 error / 0 skipped |
+| `:app:connectedDebugAndroidTest` | **26/26** |
+| gallery / settings / capabilities connected | **3/3 / 2/2 / 1/1** |
+| 截图 suite（capture/gallery/settings） | 各 **6/6** |
+| `lintDebug` | **0 errors / 11 warnings**（既有规则组，无新增） |
+| `assembleDebug` | 通过 |
+| `python3 tools/typecheck.py` | exit 0，93 个 Kotlin 文件 |
+| `bash tools/jvm_tests.sh` | `OK (192 tests)` |
+| `git diff --check` | clean |
+
+#### 仍保留的风险
+
+- 单摄视频的分屏只影响照片版式与界面选择，不会进入 MP4；这是 CameraX 没有 composition 的客观结果。
+- 双摄合成视频的分屏仍被拒绝（快门禁用 + 说明），真机 MP4/PiP identity 仍按第 9.3 节验收。

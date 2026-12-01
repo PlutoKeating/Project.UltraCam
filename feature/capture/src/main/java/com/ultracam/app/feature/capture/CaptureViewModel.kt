@@ -130,13 +130,20 @@ data class CaptureUiState(
     val recordingPhase: RecordingPhase get() = recording.phase
     val recordingSeconds: Int get() = (recording.elapsedNanos / 1_000_000_000L).toInt()
 
+    /** 只有双摄并发视频才真的存在 CameraX 合成层；单后置录像没有 composition。 */
+    val composedVideo: Boolean get() = videoMode && dualVideoAllowed
+
+    /** 单摄视频不受合成版式限制；只有合成视频要求小窗/叠化。 */
+    val videoLayoutReady: Boolean get() =
+        !composedVideo || videoLayoutSupported(layout.preset)
+
     /**
      * 快门的真实可用性：视频录制中只保留「停止」；顺序拍摄等待翻转时禁用；
      * 照片拍摄在 pending 期间禁用，避免同一帧内重复提交。
      */
     val shutterEnabled: Boolean get() = when {
-        // 不支持合成表达的版式不能开录：先让用户切回小窗/叠化，避免录像悄悄变成小窗。
-        videoMode -> (canShoot && videoLayoutSupported(layout.preset)) || recordingActive
+        // 只有双摄合成视频才受版式限制；单后置录像没有 composition，分屏不会生效也不会阻塞开录。
+        videoMode -> (canShoot && videoLayoutReady) || recordingActive
         sequentialStage == SequentialStage.AWAITING_FLIP -> false
         else -> canShoot && !shutterPending
     }
@@ -153,14 +160,14 @@ data class CaptureUiState(
      */
     fun withCommittedLayout(layout: CompositeLayout): CaptureUiState? {
         if (!actionEnabled) return null
-        if (videoMode && !videoLayoutSupported(layout.preset)) {
+        if (composedVideo && !videoLayoutSupported(layout.preset)) {
             return copy(layoutNotice = LayoutNotice.VIDEO_UNSUPPORTED)
         }
         return copy(layout = layout, layoutNotice = null)
     }
 
     /**
-     * 版式提交的唯一入口：先做状态决策，再只在视频里把被接受的版式交给
+     * 版式提交的唯一入口：先做状态决策，再只在双摄合成视频里把被接受的版式交给
      * [recordComposition]。测试用 fake recorder 断言拖动/缩放与版式切换真的提交过。
      */
     fun commitLayout(
@@ -168,7 +175,7 @@ data class CaptureUiState(
         recordComposition: (CompositeLayout) -> Unit,
     ): CaptureUiState? {
         val next = withCommittedLayout(layout) ?: return null
-        if (next.layoutNotice == null && next.videoMode) {
+        if (next.layoutNotice == null && next.composedVideo) {
             recordComposition(next.layout)
         }
         return next
@@ -640,8 +647,9 @@ class CaptureViewModel(
                 mutableState.value.settings.dualCaptureEnabled,
             ),
         )
-        // 进入视频时若当前版式无法真实合成，保留照片的选择但明确说明录像的输出范围。
-        val unsupported = video && !videoLayoutSupported(mutableState.value.layout.preset)
+        // 进入双摄合成视频时若当前版式无法真实合成，保留照片的选择但明确说明录像的输出范围。
+        val unsupported = video && mutableState.value.composedVideo &&
+            !videoLayoutSupported(mutableState.value.layout.preset)
         mutableState.value = mutableState.value.copy(
             layoutNotice = if (unsupported) LayoutNotice.VIDEO_UNSUPPORTED else null,
         )
@@ -682,11 +690,7 @@ class CaptureViewModel(
     }
 
     fun clearDegradeNote() {
-        mutableState.value = mutableState.value.copy(
-            degradeNote = null,
-            hdrNote = null,
-            layoutNotice = null,
-        )
+        mutableState.value = mutableState.value.copy(degradeNote = null, hdrNote = null)
     }
 
     fun clearSaved() {
@@ -1122,7 +1126,9 @@ class CaptureViewModel(
             viewModelScope.launch { coordinator.stop() }
             return
         }
-        if (!videoLayoutSupported(mutableState.value.layout.preset)) {
+        if (mutableState.value.composedVideo &&
+            !videoLayoutSupported(mutableState.value.layout.preset)
+        ) {
             // 合成模式无法真实表达当前版式：拒绝开录，并保留明确说明，而不是录成小窗。
             mutableState.value = mutableState.value.copy(
                 layoutNotice = LayoutNotice.VIDEO_UNSUPPORTED,
@@ -1150,7 +1156,7 @@ class CaptureViewModel(
 
     private fun startRecordingInternal() {
         val state = mutableState.value
-        if (!videoLayoutSupported(state.layout.preset)) {
+        if (state.composedVideo && !videoLayoutSupported(state.layout.preset)) {
             // 通知授权期间用户可能把版式改成不支持合成表达的分屏：同样拒绝开录。
             mutableState.value = state.copy(layoutNotice = LayoutNotice.VIDEO_UNSUPPORTED)
             return
@@ -1161,9 +1167,11 @@ class CaptureViewModel(
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
         mutableState.value = mutableState.value.copy(recordingWithAudio = withAudio)
-        // 开录前把当前版式显式提交到 CompositionSettings；同一版式重复提交是幂等的。
+        // 只有双摄合成视频才需要在开录前把版式提交到 CompositionSettings；单后置没有 composition。
         viewModelScope.launch {
-            compositionRecorder.record(state.layout)
+            if (state.dualVideoAllowed) {
+                compositionRecorder.record(state.layout)
+            }
             coordinator.launch(appContext, pair, state.layout, withAudio)
         }
     }

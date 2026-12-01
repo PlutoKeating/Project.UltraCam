@@ -26,6 +26,7 @@ android {
     }
 
     testOptions {
+        unitTests.isReturnDefaultValues = true
         screenshotTests.create("screenshotTest") {
             engineVersion = libs.versions.screenshot.get()
             targetVariants.add("debug")

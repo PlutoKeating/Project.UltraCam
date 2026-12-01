@@ -25,7 +25,10 @@ PURE=$(
     for source_root in "${SOURCE_ROOTS[@]}"; do
         [[ -d "$source_root" ]] || continue
         # 排除 Android 依赖源文件，以及只转述 Android-bound 类型但没有 android import 的转发文件
-        grep -rLE '^import (android|androidx)(\.|$)|RecordingSessionCoordinator|RecordingNotificationFactory|CameraController' --include='*.kt' "$source_root" || [[ $? -eq 1 ]]
+        grep -rLE '^import (android|androidx)(\.|$)|RecordingSessionCoordinator|RecordingNotificationFactory' \
+            --include='*.kt' \
+            --exclude='CameraCompositionSettingsRecorder.kt' \
+            "$source_root" || [[ $? -eq 1 ]]
     done | tr '\n' ' '
 )
 TEST_ROOTS=(

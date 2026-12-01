@@ -685,7 +685,9 @@ val recordingPhase: RecordingPhase get() = recording.phase
 val recordingSeconds: Int get() = (recording.elapsedNanos / 1e9).toInt()
 val actionEnabled: Boolean get() = !busy && !recordingActive
 val canShoot: Boolean get() = actionEnabled && hint != CaptureHint.NO_CAMERA
-val shutterEnabled: Boolean                    // 视频=支持版式且可停止；照片=pending 之外且非 AWAITING_FLIP
+val composedVideo: Boolean get() = videoMode && dualVideoAllowed
+val videoLayoutReady: Boolean get() = !composedVideo || videoLayoutSupported(layout.preset)
+val shutterEnabled: Boolean                    // 合成视频要求支持版式；单摄视频不受限；照片=非 pending/翻转
 fun beginPhotoShutter(): CaptureUiState?       // 同步 pending 占位，重复点击返回 null
 fun retryAfterError()                          // 能力探测失败时先重新 probe；否则清提示并用页面 owner 重开预览
 ```
@@ -712,11 +714,13 @@ fun videoLayoutSupported(preset: LayoutPreset): Boolean
   `styleEntries` 在刷新入口按当前仓库同步重建，用户新选的风格保持不变。
 - 照片并发会话的四种版式都直接排布两路真实 `PreviewView`：小窗可拖动/缩放，上下与左右
   分屏各占一半，叠化按 `blendOpacity` 显示副画面；手势只在松手时提交一次版式。
-- 视频取景只有一条合成输出。`CORNER_PIP` 的拖动/缩放只在松手后提交；版式切换与开录前都由
-  `CompositionSettingsRecorder.record()` 更新 `CompositionSettings`。`TOP_BOTTOM`/`LEFT_RIGHT`
-  在 CameraX 合成模式里无法真实表达：选中时只给出 `LayoutNotice.VIDEO_UNSUPPORTED` 说明、不提交；
-  当前版式不支持时快门禁用并拒绝开录，绝不把分屏录成小窗。`CameraCompositionSettingsRecorder`
-  是生产实现（与 `videoLayoutSupported()` 同文件），JVM 测试注入 fake 断言提交次数。
+- 视频取景只有一条合成输出。`CORNER_PIP` 的拖动/缩放只在松手后提交；双摄合成视频的版式切换
+  与开录前都由 `CompositionSettingsRecorder.record()` 更新 `CompositionSettings`。
+  `TOP_BOTTOM`/`LEFT_RIGHT` 在 CameraX 合成模式里无法真实表达：选中时只给出
+  `LayoutNotice.VIDEO_UNSUPPORTED` 说明、不提交；当前版式不支持时快门禁用并拒绝开录，绝不把分屏
+  录成小窗。**单后置视频没有 composition**（`dualVideoAllowed=false`，`pair=null`），分屏版式不会
+  进入 `CompositionSettings`，因此不设限、不提示、不提交 recorder。`CameraCompositionSettingsRecorder`
+  独立成文件，纯接口与 `videoLayoutSupported()` 留在 `CompositionSettingsRecorder.kt`。
 - 录制状态文案只由 `RecordingState.phase` 投影（启动/录制/保存/失败）。失败时 ViewModel 把
   coordinator 的错误或本地化的兜底文案写进 `CaptureUiState.error`；界面只读这个错误，不再从
   phase 重新派生，所以 Dismiss 能真正清除、Retry 会清提示并重开预览。保存成功用
