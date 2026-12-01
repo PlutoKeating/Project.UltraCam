@@ -70,6 +70,8 @@ class GallerySettingsFlowTest {
         var failing: Boolean = false,
     ) : GalleryDataSource {
         val itemCalls = AtomicInteger(0)
+        val deleteCalls = AtomicInteger(0)
+        var deleteGate: CompletableDeferred<Unit>? = null
 
         override suspend fun items(
             limit: Int,
@@ -82,7 +84,11 @@ class GallerySettingsFlowTest {
 
         override suspend fun captureIdOf(uri: Uri): String? = null
 
-        override suspend fun delete(uri: Uri): Int = 1
+        override suspend fun delete(uri: Uri): Int {
+            deleteCalls.incrementAndGet()
+            deleteGate?.await()
+            return 1
+        }
     }
 
     private fun galleryViewModel(
@@ -197,6 +203,111 @@ class GallerySettingsFlowTest {
         viewModel.onVisibleRange(5, 2)
         composeRule.waitForIdle()
         assertEquals(loadsBefore, loads.size)
+    }
+
+    @Test
+    fun thumbnailCacheIsBoundedAndEvictedKeysLeaveState() {
+        val manyItems = (0 until 40).map { index ->
+            GalleryItem(
+                uri = Uri.parse("content://preview/ultracam-many-$index"),
+                displayName = "UltraCam_$index.jpg",
+                addedAtMillis = index.toLong(),
+                width = 1000,
+                height = 1000,
+                captureId = "capture-$index",
+            )
+        }
+        val source = FakeGallerySource(manyItems)
+        val loads = CopyOnWriteArrayList<String>()
+        val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        val viewModel = galleryViewModel(
+            source,
+            WindowThumbnailSource(prefetch = 0) { key ->
+                loads += key
+                bitmap
+            },
+        )
+
+        composeRule.setContent { UltraCamTheme { } }
+        composeRule.waitUntil(5_000) { viewModel.state.value.items.size == manyItems.size }
+
+        var start = 0
+        while (start < manyItems.size) {
+            viewModel.onVisibleRange(start, 3)
+            composeRule.waitForIdle()
+            start += 3
+        }
+        composeRule.waitUntil(5_000) { loads.size == manyItems.size }
+        composeRule.waitUntil(5_000) {
+            viewModel.state.value.thumbnails.size == GalleryViewModel.THUMBNAIL_CACHE_LIMIT
+        }
+
+        val thumbnails = viewModel.state.value.thumbnails
+        assertEquals(GalleryViewModel.THUMBNAIL_CACHE_LIMIT, thumbnails.size)
+        assertFalse(
+            "oldest thumbnails must be evicted from state",
+            thumbnails.containsKey(manyItems[0].uri.toString()),
+        )
+        assertTrue(
+            "every state thumbnail must still be backed by the cache",
+            thumbnails.keys.all { key -> manyItems.any { it.uri.toString() == key } },
+        )
+    }
+
+    @Test
+    fun thumbnailLoadFailureDoesNotBreakOtherThumbnails() {
+        val source = FakeGallerySource(items)
+        val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        val failingKey = items[0].uri.toString()
+        val viewModel = galleryViewModel(
+            source,
+            WindowThumbnailSource(prefetch = 0) { key ->
+                if (key == failingKey) throw IllegalStateException("decode failed")
+                bitmap
+            },
+        )
+
+        composeRule.setContent { UltraCamTheme { } }
+        composeRule.waitUntil(5_000) { viewModel.state.value.items.size == items.size }
+
+        viewModel.onVisibleRange(0, 3)
+        composeRule.waitUntil(5_000) { viewModel.state.value.thumbnails.size == 2 }
+        assertFalse(viewModel.state.value.thumbnails.containsKey(failingKey))
+        assertTrue(viewModel.state.value.thumbnails.containsKey(items[1].uri.toString()))
+        assertTrue(viewModel.state.value.thumbnails.containsKey(items[2].uri.toString()))
+    }
+
+    @Test
+    fun galleryResumeRetriesAfterFailedInitialLoad() {
+        val source = FakeGallerySource(items, failing = true)
+        val viewModel = galleryViewModel(source, WindowThumbnailSource { null })
+
+        composeRule.setContent { UltraCamTheme { } }
+        composeRule.waitUntil(5_000) { viewModel.state.value.error != null }
+
+        source.failing = false
+        viewModel.onResume()
+        composeRule.waitUntil(5_000) { viewModel.state.value.items.size == items.size }
+    }
+
+    @Test
+    fun galleryDeleteIgnoresDuplicateCalls() {
+        val source = FakeGallerySource(items)
+        source.deleteGate = CompletableDeferred()
+        val viewModel = galleryViewModel(source, WindowThumbnailSource { null })
+
+        composeRule.setContent { UltraCamTheme { } }
+        composeRule.waitUntil(5_000) { viewModel.state.value.items.size == items.size }
+
+        viewModel.delete(items[0].uri)
+        composeRule.waitUntil(5_000) { source.deleteCalls.get() == 1 }
+        viewModel.delete(items[0].uri)
+        composeRule.waitForIdle()
+        assertEquals("in-flight delete must be single-flight", 1, source.deleteCalls.get())
+
+        source.deleteGate?.complete(Unit)
+        composeRule.waitUntil(5_000) { source.itemCalls.get() >= 2 }
+        assertEquals(1, source.deleteCalls.get())
     }
 
     @Test

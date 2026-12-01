@@ -99,13 +99,25 @@ class GallerySafetyTest {
     fun loadFailureOffersRetry() {
         val retries = AtomicInteger(0)
         renderDetail(
-            state = DetailUiState(loading = false, error = "读取失败"),
+            state = DetailUiState(loading = false, canReEdit = false, error = "读取失败"),
             onRetry = { retries.incrementAndGet() },
         )
 
         composeRule.onNodeWithTag("detail_error").assertExists()
         composeRule.onNodeWithTag("detail_retry").performClick()
         assertEquals(1, retries.get())
+
+        // 载入失败时不能再同时显示“照片不可读”或“缺少原图”两种互相矛盾的原因。
+        composeRule.onNodeWithTag("detail_missing").assertDoesNotExist()
+        composeRule.onNodeWithTag("detail_read_only").assertDoesNotExist()
+    }
+
+    @Test
+    fun deleteIsDisabledWhileDeleteIsInFlight() {
+        renderDetail(state = DetailUiState(loading = false, canReEdit = true, deleting = true))
+
+        composeRule.onNodeWithTag("detail_delete").assertIsNotEnabled()
+        composeRule.onNodeWithTag("detail_delete").assertExists()
     }
 
     @Test

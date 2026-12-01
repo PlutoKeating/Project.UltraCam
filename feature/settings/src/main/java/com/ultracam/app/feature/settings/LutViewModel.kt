@@ -48,12 +48,14 @@ class LutViewModel(
             } catch (error: CubeFormatException) {
                 mutableState.value = mutableState.value.copy(
                     importing = false,
-                    error = error.message ?: "无法解析这个 .cube 文件",
+                    error = context.getString(R.string.settings_lut_parse_failed),
                 )
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Throwable) {
                 mutableState.value = mutableState.value.copy(
                     importing = false,
-                    error = error.message ?: "读取文件失败",
+                    error = context.getString(R.string.settings_lut_read_failed),
                 )
             }
         }

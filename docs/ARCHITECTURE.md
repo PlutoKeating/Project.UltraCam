@@ -81,7 +81,7 @@ feature/capabilities/      设备能力报告
 
 **落地形态**：12 个 Gradle 模块（1 个 app、7 个 core、4 个 feature）。`AppGraph` 只在 `app` 创建进程级单例；feature 的 ViewModel 在 `app` 导航中装配。模块测试随源码归属，`tools/typecheck.py` 与 `tools/jvm_tests.sh` 动态扫描 `app`、`core/*`、`feature/*`，新增模块无需再改脚本。
 
-**相册的端口边界**：`feature:gallery` 用 `GalleryDataSource` 隔离 MediaStore 查询/删除，用 `ThumbnailSource` 隔离缩略图加载策略。生产实现分别包住 `MediaStoreGallery.items/captureIdOf/delete` 与 `loadThumbnail`；ViewModel 只加载 LazyGrid 实际上报的可见区间加预取窗口，离开窗口的加载 job 会取消，已完成的 Bitmap 复用缓存。导航返回时由 `GalleryViewModel.onResume()` 刷新，详情页在未编辑时由 `DetailViewModel.onResume()` 重新读取 sidecar/原图；两者都不允许自动刷新覆盖用户尚未保存的风格或版式。
+**相册的端口边界**：`feature:gallery` 用 `GalleryDataSource` 隔离 MediaStore 查询/删除，用 `ThumbnailSource` 隔离缩略图加载策略。生产实现分别包住 `MediaStoreGallery.items/captureIdOf/delete` 与 `loadThumbnail`；ViewModel 只加载 LazyGrid 实际上报的可见区间加预取窗口，离开窗口的加载 job 会取消，单张解码失败只留空位。已完成 Bitmap 进入上限 24 的 LRU 缓存（约一屏 3×5 加预取），淘汰项同步从界面状态移除，避免 400 张列表把几百 MB 位图留在内存。导航返回时由 `GalleryViewModel.onResume()` 刷新（首次加载失败后返回也会重试），详情页 `DetailViewModel.onResume()` 只刷新 captureId/sidecar/原图元数据，不清空预览、选择或保存提示；两者都不允许自动刷新覆盖用户尚未保存的风格或版式。`SkipFirstResumeEffect` 统一了“首次进入不刷新、返回才刷新”的生命周期规则。
 
 ## 3.1 照片私有产物、共享原图与崩溃恢复
 

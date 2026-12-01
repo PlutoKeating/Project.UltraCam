@@ -166,6 +166,8 @@
     <string name="settings_lut_remove_body">%1$s 会从风格条和本地存储中删除，需要重新导入 .cube。此操作无法撤销。</string>
     <string name="settings_lut_remove_confirm">移除</string>
     <string name="settings_lut_delete_failed">移除 LUT 失败</string>
+    <string name="settings_lut_parse_failed">无法解析这个 .cube 文件</string>
+    <string name="settings_lut_read_failed">读取 LUT 文件失败</string>
     <string name="settings_formats_note">RAW（DNG）与视频写入系统相册的 DCIM/UltraCam；HEIF 与 HDR 取决于本机的编码器与相机格式支持。</string>
     <string name="settings_dual">前后同拍</string>
     <string name="settings_dual_desc">关闭后只用后置单摄，最省电也最稳</string>

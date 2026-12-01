@@ -946,3 +946,81 @@ git diff --check
   Bitmap 内存峰值仍需真机观测。
 - `DetailViewModel.onResume()` 在无编辑时重新读取；若用户在分享面板停留期间外部删除了原图，
   返回后会进入只读/载入失败态，而不是保留旧预览。
+
+### 15.7 Fix round 1（2026-12-01）
+
+修复 review 指出的问题：缩略图缓存无上限、详情失败态三种矛盾文案、返回详情清空预览、
+缩略图异常未捕获、重试丢弃未保存风格、缩略图 job 晚赋值、首次失败后返回不刷新、
+删除无 single-flight、LUT 导入错误硬编码中文，以及重复的跳过首次 resume 逻辑。
+
+#### RED
+
+| 临时回退 | 失败用例 | 观察 |
+|---|---|---|
+| 缓存上限改成 `Int.MAX_VALUE` | `thumbnailCacheIsBoundedAndEvictedKeysLeaveState` | 5 秒内等不到缓存/状态收缩到 24 |
+| 错误态继续显示 `detail_missing`/只读说明 | `loadFailureOffersRetry` | `detail_missing` 仍存在，`assertDoesNotExist` 失败 |
+| `onResume()` 改回 `load(uri)` | `onResumeKeepsVisiblePreviewAndDoesNotRerender` | 渲染调用 1→2，预览被重建 |
+| `retry()` 改回总是 `load(uri)` | `retryRerendersCurrentStyleInsteadOfReloadingSidecar` | 强度被 sidecar 覆盖：`expected:<0.5> but was:<0.85>` |
+| `onResume()` 不调用 `refresh()` | `galleryResumeRetriesAfterFailedInitialLoad` | 初始失败后返回不再请求，5 秒超时 |
+| 去掉 `GalleryViewModel.delete` 的 in-flight 守卫 | `galleryDeleteIgnoresDuplicateCalls` | 第二次确认把删除调用数推到 2 |
+| 缩略图任务不捕获 `load()` 异常 | `thumbnailLoadFailureDoesNotBreakOtherThumbnails` | `IllegalStateException: decode failed` 直接抛出 |
+
+全部回退在最终门控前恢复。
+
+#### GREEN
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./gradlew \
+  :feature:capture:testDebugScreenshotTestDefaultTestSuite \
+  :feature:gallery:testDebugScreenshotTestDefaultTestSuite \
+  :feature:settings:testDebugScreenshotTestDefaultTestSuite \
+  :app:connectedDebugAndroidTest \
+  :feature:capture:connectedDebugAndroidTest \
+  :feature:gallery:connectedDebugAndroidTest \
+  :feature:settings:connectedDebugAndroidTest \
+  :feature:capabilities:connectedDebugAndroidTest \
+  :core:ui:testDebugUnitTest testDebugUnitTest lintDebug assembleDebug
+python3 tools/typecheck.py
+bash tools/jvm_tests.sh
+git diff --check
+```
+
+| 项 | 结果 |
+|---|---|
+| `:app:connectedDebugAndroidTest` | **39/39**（新增 `GallerySettingsFlowTest` 4 项、`DetailViewModelResumeTest` 2 项） |
+| `:feature:gallery:connectedDebugAndroidTest` | **9/9**（新增 deleting 禁用用例） |
+| `:feature:settings:connectedDebugAndroidTest` | **2/2** |
+| `:feature:capture:connectedDebugAndroidTest` | **22/22** |
+| `:feature:capabilities:connectedDebugAndroidTest` | **1/1** |
+| 截图 suite（capture/gallery/settings） | 各 **6/6** |
+| 根 `testDebugUnitTest` | **219/219** |
+| `lintDebug` | **0 errors / 11 warnings** |
+| `assembleDebug` | 通过 |
+| `python3 tools/typecheck.py` | exit 0，94 个 Kotlin 文件，185 个资源 |
+| `bash tools/jvm_tests.sh` | `OK (192 tests)` |
+| `git diff --check` | clean |
+
+#### 修复内容
+
+1. `thumbnailCache` 改为上限 24 的 access-order `LinkedHashMap`；淘汰项不再出现在
+   `state.thumbnails`，可见 key 的访问会更新 LRU 顺序。
+2. 详情预览区在错误态不再显示 `detail_missing`；只读说明只在无错误时出现；错误/重试独占。
+3. `DetailViewModel.onResume()` 改为只刷新 captureId/sidecar/originals 元数据，不设置
+   loading、不清空 preview/style/selection/shareUri。
+4. 缩略图加载捕获非取消异常；单张失败只留占位。
+5. `retry()` 按 `DetailErrorStage` 分流；渲染失败用当前 style/layout 重新渲染，保存失败重试保存，
+   删除失败只清提示（不绕过确认），载入失败才重新 `load`。
+6. 缩略图任务用 `CoroutineStart.LAZY` 先登记再启动，`finally` 只在仍是当前 job 时移除。
+7. `GalleryViewModel` 用 `hasAttempted` 而不是 `hasLoaded` 决定返回刷新，首次失败后也会重试。
+8. `GalleryViewModel.delete` 与 `DetailViewModel.delete` 都加 single-flight；详情删除按钮和
+   对话框确认在 `deleting` 时禁用。
+9. `LutViewModel` 的导入/删除错误全部走本地化资源，删掉硬编码中文兜底。
+10. 新增共享 `SkipFirstResumeEffect`，相册与详情共用同一套首次/返回生命周期规则。
+
+#### 仍保留的风险
+
+- 24 张 360px 缩略图约 10–15MB 常驻内存；这是有界缓存的上限，不是零成本。
+- `onResume()` 的元数据刷新只更新能否再编辑与风格条目，不主动替换 sidecar 里的风格/版式；
+  避免共享面板返回时覆盖正在编辑的画面。
+- `DetailViewModelResumeTest` 使用真实 MediaStore + 真实最小 JPEG 验证状态保留，但仍在 API 34
+  模拟器上运行；真机 MediaStore 删除与分享返回仍需按第 15.5 节走查。

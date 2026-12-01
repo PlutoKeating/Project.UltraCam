@@ -165,6 +165,8 @@
     <string name="settings_lut_remove_body">%1$s is removed from the style strip and local storage; import the .cube again to get it back. This cannot be undone.</string>
     <string name="settings_lut_remove_confirm">Remove</string>
     <string name="settings_lut_delete_failed">Could not remove the LUT</string>
+    <string name="settings_lut_parse_failed">Could not parse this .cube file</string>
+    <string name="settings_lut_read_failed">Could not read the LUT file</string>
     <string name="settings_formats_note">RAW (DNG) and videos are written to DCIM/UltraCam in the system gallery; HEIF and HDR depend on this device\'s encoder and camera format support.</string>
     <string name="settings_dual">Front and back together</string>
     <string name="settings_dual_desc">Turn off to use the back camera alone: simplest and most stable</string>

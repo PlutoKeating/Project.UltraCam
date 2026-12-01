@@ -21,9 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,9 +32,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.ultracam.app.core.storage.CaptureStorage
@@ -46,10 +41,12 @@ import com.ultracam.app.core.storage.MediaStoreGallery
 import com.ultracam.app.core.ui.R
 import com.ultracam.app.ui.components.Mono
 import com.ultracam.app.ui.components.ScreenHeader
+import com.ultracam.app.ui.components.SkipFirstResumeEffect
 import com.ultracam.app.ui.components.minimumTouchTarget
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -137,24 +134,31 @@ class GalleryViewModel(
     val state: StateFlow<GalleryUiState> = mutableState.asStateFlow()
 
     private var refreshJob: Job? = null
+    private var deleteJob: Job? = null
     private val thumbnailJobs = mutableMapOf<String, Job>()
-    private val thumbnailCache = LinkedHashMap<String, Bitmap>()
+    private val thumbnailCache = object :
+        LinkedHashMap<String, Bitmap>(THUMBNAIL_CACHE_LIMIT, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, Bitmap>,
+        ): Boolean = size > THUMBNAIL_CACHE_LIMIT
+    }
     private var firstVisible = 0
     private var visibleCount = 0
-    private var hasLoaded = false
+    private var hasAttempted = false
 
     init {
         refresh()
     }
 
-    /** 导航返回相册时的显式刷新入口；保留已有条目，避免闪回空态。 */
+    /** 导航返回相册时的显式刷新入口；首次加载失败后返回也会重新尝试。 */
     fun onResume() {
-        if (!hasLoaded) return
+        if (!hasAttempted) return
         refresh()
     }
 
     fun refresh() {
         if (refreshJob?.isActive == true) return
+        hasAttempted = true
         refreshJob = viewModelScope.launch {
             val current = mutableState.value
             mutableState.value = current.copy(loading = current.items.isEmpty(), error = null)
@@ -183,7 +187,6 @@ class GalleryViewModel(
             val staleJobs = thumbnailJobs.filterKeys { it !in validKeys }
             staleJobs.values.forEach { it.cancel() }
             thumbnailJobs.keys.removeAll(staleJobs.keys)
-            hasLoaded = true
             mutableState.value = GalleryUiState(
                 loading = false,
                 items = items,
@@ -201,7 +204,8 @@ class GalleryViewModel(
     }
 
     fun delete(uri: Uri) {
-        viewModelScope.launch {
+        if (deleteJob?.isActive == true) return
+        deleteJob = viewModelScope.launch {
             try {
                 // 先解析 captureId：只删 MediaStore 行会让这张照片的私有原图变成孤儿。
                 val captureId = withContext(Dispatchers.IO) { gallery.captureIdOf(uri) }
@@ -228,11 +232,18 @@ class GalleryViewModel(
         val leaving = thumbnailJobs.keys.filter { it !in keys }
         leaving.forEach { thumbnailJobs.remove(it)?.cancel() }
         for (key in keys) {
-            if (thumbnailCache.containsKey(key)) continue
+            if (thumbnailCache[key] != null) continue
             if (thumbnailJobs[key]?.isActive == true) continue
-            thumbnailJobs[key] = viewModelScope.launch {
+            val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    val bitmap = thumbnailSource.load(key)
+                    val bitmap = try {
+                        thumbnailSource.load(key)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Throwable) {
+                        // 单张缩略图解码失败只留空位，不能拖垮整个相册。
+                        null
+                    }
                     if (bitmap != null && isActive && key in visibleKeysNow()) {
                         thumbnailCache[key] = bitmap
                         mutableState.value = mutableState.value.copy(
@@ -244,6 +255,8 @@ class GalleryViewModel(
                     if (thumbnailJobs[key] === current) thumbnailJobs.remove(key)
                 }
             }
+            thumbnailJobs[key] = job
+            job.start()
         }
     }
 
@@ -251,6 +264,11 @@ class GalleryViewModel(
         val items = mutableState.value.items
         if (items.isEmpty() || visibleCount <= 0) return emptySet()
         return thumbnailSource.visibleKeys(items, firstVisible, visibleCount)
+    }
+
+    companion object {
+        /** 约等于一屏 3 列 × 5 行再加预取窗口；LRU 淘汰其余位图。 */
+        const val THUMBNAIL_CACHE_LIMIT = 24
     }
 }
 
@@ -261,10 +279,7 @@ fun GalleryScreen(
     onOpen: (GalleryItem) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var hasEntered by rememberSaveable { mutableStateOf(false) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (hasEntered) viewModel.onResume() else hasEntered = true
-    }
+    SkipFirstResumeEffect(viewModel::onResume)
     GalleryContent(
         state = state,
         onBack = onBack,
