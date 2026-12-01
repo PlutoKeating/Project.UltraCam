@@ -688,3 +688,92 @@ git diff --check
 - 缩略图 generation 由纯状态函数测试覆盖；真实 PreviewView 位图返回顺序与主线程重排仍需真机目测。
 - 手势提交只证明调用 `CompositionSettingsRecorder` 一次；CameraX 端 `setCompositionSettings` 的
   实际画面变化与录像 content 一致性仍需第 9.3 节真机门控。
+
+### 14.6 Fix round 1（2026-12-01）
+
+#### 修复内容
+
+1. **录像失败提示可关闭、可重试**
+   - `CaptureViewModel` 在 `RecordingState` 进入 `FAILED` 时写入
+     `error = recording.error ?: appContext.getString(R.string.capture_recording_failed)`。
+   - `StatusLine` 不再从 `recording.phase` 重新派生失败文案；Dismiss 走 `clearError()` 后提示真正消失，
+     Retry 仍有入口并清除提示、重开预览。Dismiss 增加 `capture_error_dismiss` 标签。
+2. **真实 ViewModel JVM 测试**
+   - 新增 `feature/capture/src/test/.../CaptureViewModelTest.kt`，用 MockK mock 端口、fake
+     `CompositionSettingsRecorder`、`Dispatchers.setMain(UnconfinedTestDispatcher())` 构造真实
+     `CaptureViewModel`，不再在测试 lambda 里重写决策。
+   - 覆盖：双击快门只调用一次 `captureBoth`；视频 `setLayout` 只提交一次；不支持版式 0 次提交；
+     不支持版式拒绝开录；`SAVED` 投影 `recordingSaved`；`FAILED` 兜底文案、Dismiss、Retry。
+   - `feature/capture` 新增 `testImplementation(libs.mockk)` 与 `kotlinx-coroutines-test`；
+     `mockk` 版本 `1.14.12`（lint 无过期依赖告警）。
+3. **不支持版式拒绝开录**
+   - `videoLayoutSupported()` 仍只允许 `CORNER_PIP` / `FULL_BLEND`。
+   - `shutterEnabled` 在视频模式要求当前版式可合成；`toggleRecording()` 与
+     `startRecordingInternal()` 都在提交 composition 前复查，不支持时只设置
+     `LayoutNotice.VIDEO_UNSUPPORTED`，不调用 recorder、不启动 coordinator。
+   - 测试断言 `coordinator.launch` 0 次、recorder 0 次，切回 `FULL_BLEND` 后快门恢复可用。
+4. **缩略图取消/合并**
+   - `refreshThumbnails()` 先 `thumbnailJob?.cancel()` 再启动新任务，保留 generation 检查；
+     滑杆高频刷新不再无界排队。
+5. **顺序拍摄 pending 兜底**
+   - `completeSequentialCapture()` 在主图缺失时同步清 `shutterPending` 并回到 `IDLE`，
+     不会永久卡在 pending；`shutter()` 删除了不可达的 `AWAITING_FLIP` 分支。
+6. **版式提示去重**
+   - 删除 `StatusLine` 里由 `videoMode + layout.preset` 再派生一次的 notice；只读
+     `state.layoutNotice`。Dismiss/切到支持版式都会真正清除，切回视频时重新设置。
+   - `capture_recording_failed` 现在由 ViewModel 兜底使用，不再是被 UI 孤立引用的死资源。
+7. **文件归属与工具**
+   - `CameraCompositionSettingsRecorder` 移回 `CompositionSettingsRecorder.kt`。
+   - `tools/jvm_tests.sh` 的纯 JVM 过滤新增 `CameraController`，跳过这个 Android-bound 转发文件；
+     纯 JVM 套件仍为 192 项。
+
+#### Fix-round RED
+
+| 类别 | 临时回退 | 结果 |
+|---|---|---|
+| 失败提示 | VM 不写兜底 error + StatusLine 重新按 FAILED 派生 | unit 6/6 失败；`recordingFailureCanBeDismissed` 报 `Failed: assertDoesNotExist` |
+| 双击快门 | `beginPhotoShutter()` 不写 pending | `repeatedShutterTapsSubmitOnlyOnce`: `Failed to assert ... (is not enabled)`；VM `doubleShutterSubmitsOneCapture` 失败 |
+| 版式提交 | `commitLayout()` 不调用 recorder | `videoLayoutCommitRecordsExactlyOnce`: `expected:<1> but was:<0>`；`videoGesture...`: `expected:<1> but was:<0>` |
+| 不支持版式 | `videoLayoutSupported()` 恒 true | VM 与 UI 的 unsupported 用例失败：`expected:<CORNER_PIP> but was:<TOP_BOTTOM>`、`expected:<2> but was:<3>`、shutter `is not enabled` 失败 |
+| SAVED 投影 | observer 不置 `recordingSaved` | `recordingSavedAndFailedProjectIntoState` 失败 |
+
+恢复所有临时回退后，同一批测试 GREEN。
+
+#### Fix-round GREEN
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./gradlew \
+  :feature:capture:testDebugScreenshotTestDefaultTestSuite \
+  :feature:gallery:testDebugScreenshotTestDefaultTestSuite \
+  :feature:settings:testDebugScreenshotTestDefaultTestSuite \
+  :app:connectedDebugAndroidTest \
+  :feature:capture:connectedDebugAndroidTest \
+  :feature:gallery:connectedDebugAndroidTest \
+  :feature:settings:connectedDebugAndroidTest \
+  :feature:capabilities:connectedDebugAndroidTest \
+  :core:ui:testDebugUnitTest testDebugUnitTest lintDebug assembleDebug
+python3 tools/typecheck.py
+bash tools/jvm_tests.sh
+git diff --check
+```
+
+| 项 | 结果 |
+|---|---|
+| `:feature:capture:testDebugUnitTest` | **6/6**（`CaptureViewModelTest`） |
+| `:feature:capture:connectedDebugAndroidTest` | **21/21**（`CaptureInteractionTest` 10） |
+| 根 `testDebugUnitTest` | **217/217**，0 failure / 0 error / 0 skipped |
+| `:app:connectedDebugAndroidTest` | **26/26** |
+| gallery / settings / capabilities connected | **3/3 / 2/2 / 1/1** |
+| 截图 suite（capture/gallery/settings） | 各 **6/6** |
+| `lintDebug` | **0 errors / 11 warnings**（与修复前同一组既有规则） |
+| `assembleDebug` | 通过 |
+| `python3 tools/typecheck.py` | exit 0，92 个 Kotlin 文件 |
+| `bash tools/jvm_tests.sh` | `OK (192 tests)` |
+| `git diff --check` | clean |
+
+#### 仍保留的风险
+
+- 视频分屏在选择层仍被拒绝，且进入视频时若沿用拍照的分屏版式，快门会禁用并提示；预览仍由 CameraX
+  合成为小窗，用户必须先切到小窗/叠化才能开录。这是“拒绝开录”策略，不是把分屏录成小窗。
+- MockK 只用于 `feature:capture` 的 JVM 测试；真实 CameraX 行为仍由真机门控覆盖。
+- 缩略图取消逻辑没有独立的并发时序测试；generation 语义有测试，取消由实现保证。

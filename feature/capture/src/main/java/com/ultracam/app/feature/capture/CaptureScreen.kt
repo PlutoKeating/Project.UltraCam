@@ -495,9 +495,6 @@ private fun StatusLine(
 ) {
     val message = when {
         state.error != null -> state.error
-        state.recording.phase == RecordingPhase.FAILED ->
-            state.recording.error ?: stringResource(R.string.capture_recording_failed)
-
         state.degradeNote != null -> state.degradeNote
         state.hdrNote != null -> state.hdrNote
         else -> null
@@ -549,14 +546,7 @@ private fun StatusLine(
                 modifier = Modifier.testTag("capture_saved"),
             )
         }
-        val layoutNotice = state.layoutNotice ?: if (
-            state.videoMode && !videoLayoutSupported(state.layout.preset)
-        ) {
-            LayoutNotice.VIDEO_UNSUPPORTED
-        } else {
-            null
-        }
-        layoutNotice?.let { notice ->
+        state.layoutNotice?.let { notice ->
             Mono(
                 text = layoutNoticeText(notice),
                 color = Qz.Amber,
@@ -602,7 +592,8 @@ private fun StatusLine(
                         .minimumTouchTarget()
                         .clickable(role = Role.Button) {
                             if (state.error != null) onDismissError() else onDismissNote()
-                        },
+                        }
+                        .testTag("capture_error_dismiss"),
                 )
             }
         }

@@ -1,5 +1,6 @@
 package com.ultracam.app.feature.capture
 
+import com.ultracam.app.core.camera.CameraController
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.LayoutPreset
 
@@ -11,6 +12,15 @@ import com.ultracam.app.core.model.LayoutPreset
  */
 interface CompositionSettingsRecorder {
     suspend fun record(layout: CompositeLayout)
+}
+
+/** 生产实现：委托给挂起的 [CameraController.updateComposition]。 */
+class CameraCompositionSettingsRecorder(
+    private val controller: CameraController,
+) : CompositionSettingsRecorder {
+    override suspend fun record(layout: CompositeLayout) {
+        controller.updateComposition(layout)
+    }
 }
 
 /**

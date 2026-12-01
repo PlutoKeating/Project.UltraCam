@@ -64,8 +64,10 @@ import com.ultracam.app.core.style.StyleComposer
 import com.ultracam.app.core.style.StyleStripEntries
 import com.ultracam.app.core.style.StyleLook
 import com.ultracam.app.core.style.StyleRasterizer
+import com.ultracam.app.core.ui.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -133,7 +135,8 @@ data class CaptureUiState(
      * 照片拍摄在 pending 期间禁用，避免同一帧内重复提交。
      */
     val shutterEnabled: Boolean get() = when {
-        videoMode -> canShoot || recordingActive
+        // 不支持合成表达的版式不能开录：先让用户切回小窗/叠化，避免录像悄悄变成小窗。
+        videoMode -> (canShoot && videoLayoutSupported(layout.preset)) || recordingActive
         sequentialStage == SequentialStage.AWAITING_FLIP -> false
         else -> canShoot && !shutterPending
     }
@@ -202,15 +205,6 @@ data class ThumbnailUpdate(
 fun CaptureUiState.applyThumbnailUpdate(update: ThumbnailUpdate, activeGeneration: Int): CaptureUiState =
     if (update.generation == activeGeneration) copy(thumbnails = update.thumbnails) else this
 
-/** 生产实现：委托给挂起的 [CameraController.updateComposition]。 */
-class CameraCompositionSettingsRecorder(
-    private val controller: CameraController,
-) : CompositionSettingsRecorder {
-    override suspend fun record(layout: CompositeLayout) {
-        controller.updateComposition(layout)
-    }
-}
-
 /**
  * 拍摄页状态机。
  *
@@ -249,6 +243,7 @@ class CaptureViewModel(
     private var sequentialHdr: SequentialHdrBindings? = null
     private var pendingRecordingStart = false
     private var notificationPrompted = false
+    private var thumbnailJob: Job? = null
     private var thumbnailGeneration = 0
     private var ultraHdrActive = false
     private var sessionState = CaptureSessionState(
@@ -334,7 +329,8 @@ class CaptureViewModel(
 
                     recordingState.phase == RecordingPhase.FAILED && previous != RecordingPhase.FAILED ->
                         mutableState.value = mutableState.value.copy(
-                            error = recordingState.error,
+                            error = recordingState.error
+                                ?: appContext.getString(R.string.capture_recording_failed),
                         )
                 }
                 if (wasActive && !active) {
@@ -709,10 +705,10 @@ class CaptureViewModel(
         // beginPhotoShutter 同步占位：两次点击落在同一帧时也只会启动一次拍摄。
         val pending = state.beginPhotoShutter() ?: return
         mutableState.value = pending
-        when (pending.sequentialStage) {
-            SequentialStage.IDLE -> startPhotoCapture()
-            SequentialStage.AWAITING_SECOND_SHUTTER -> completeSequentialCapture()
-            SequentialStage.AWAITING_FLIP -> Unit
+        if (pending.sequentialStage == SequentialStage.AWAITING_SECOND_SHUTTER) {
+            completeSequentialCapture()
+        } else {
+            startPhotoCapture()
         }
     }
 
@@ -906,7 +902,15 @@ class CaptureViewModel(
     }
 
     private fun completeSequentialCapture() {
-        val primary = sequentialPrimary ?: return
+        val primary = sequentialPrimary
+        if (primary == null) {
+            // 主图已不在内存（状态异常或已清理）：释放快门占位，避免永久卡在 pending。
+            mutableState.value = mutableState.value.copy(
+                shutterPending = false,
+                sequentialStage = SequentialStage.IDLE,
+            )
+            return
+        }
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在拍摄副画面")
             var keepForRetry = false
@@ -1118,6 +1122,13 @@ class CaptureViewModel(
             viewModelScope.launch { coordinator.stop() }
             return
         }
+        if (!videoLayoutSupported(mutableState.value.layout.preset)) {
+            // 合成模式无法真实表达当前版式：拒绝开录，并保留明确说明，而不是录成小窗。
+            mutableState.value = mutableState.value.copy(
+                layoutNotice = LayoutNotice.VIDEO_UNSUPPORTED,
+            )
+            return
+        }
         // 首次录像前问一次通知权限；拒绝也照样启动前台录像。
         if (!notificationPrompted) {
             notificationPrompted = true
@@ -1139,6 +1150,11 @@ class CaptureViewModel(
 
     private fun startRecordingInternal() {
         val state = mutableState.value
+        if (!videoLayoutSupported(state.layout.preset)) {
+            // 通知授权期间用户可能把版式改成不支持合成表达的分屏：同样拒绝开录。
+            mutableState.value = state.copy(layoutNotice = LayoutNotice.VIDEO_UNSUPPORTED)
+            return
+        }
         val pair = if (state.dualVideoAllowed) mutableState.value.capabilities?.concurrentPair else null
         val withAudio = ContextCompat.checkSelfPermission(
             appContext,
@@ -1274,7 +1290,9 @@ class CaptureViewModel(
         val entries = StyleStripEntries.build(styleRepository)
         // 风格资产列表随刷新更新；选中项仍只由用户操作写入。
         mutableState.value = mutableState.value.copy(styleEntries = entries)
-        viewModelScope.launch {
+        // 拖动滑杆时刷新会高频触发：取消上一轮渲染，避免无界排队；generation 仍是最终裁决。
+        thumbnailJob?.cancel()
+        thumbnailJob = viewModelScope.launch {
             val bitmap = try {
                 view.bitmap
             } catch (error: Throwable) {

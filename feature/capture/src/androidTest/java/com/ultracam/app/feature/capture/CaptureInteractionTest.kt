@@ -239,6 +239,41 @@ class CaptureInteractionTest {
     }
 
     @Test
+    fun recordingFailureCanBeDismissed() {
+        var state by mutableStateOf(
+            dualState.copy(
+                recording = RecordingState(RecordingPhase.FAILED, 0L, null, null),
+                error = "recording failed",
+            ),
+        )
+        render(
+            state = { state },
+            onDismissError = { state = state.copy(error = null) },
+        )
+
+        composeRule.onNodeWithTag("capture_error_message")
+            .assertTextContains("recording failed", substring = true)
+        composeRule.onNodeWithTag("capture_error_dismiss").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("capture_error_message").assertDoesNotExist()
+    }
+
+    @Test
+    fun unsupportedVideoLayoutDisablesShutterAndExplains() {
+        val state = dualState.copy(
+            videoMode = true,
+            layout = CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM),
+            layoutNotice = LayoutNotice.VIDEO_UNSUPPORTED,
+        )
+        render(state = { state })
+
+        composeRule.onNodeWithTag("capture_layout_notice")
+            .assertTextEquals(context.getString(R.string.layout_video_unsupported))
+        composeRule.onNodeWithTag("capture_shutter").assertIsNotEnabled()
+    }
+
+    @Test
     fun recordingStatusUsesUnifiedCopy() {
         var state by mutableStateOf(
             dualState.copy(
@@ -272,6 +307,7 @@ class CaptureInteractionTest {
         onShutter: () -> Unit = {},
         onLayoutChange: (CompositeLayout) -> Unit = {},
         onRetry: () -> Unit = {},
+        onDismissError: () -> Unit = {},
     ) {
         composeRule.setContent {
             val current = state()
@@ -294,7 +330,7 @@ class CaptureInteractionTest {
                     onOpenGallery = {},
                     onOpenSettings = {},
                     onOpenCapabilities = {},
-                    onDismissError = {},
+                    onDismissError = onDismissError,
                     onDismissNote = {},
                     onRetry = onRetry,
                     onToggleManual = {},
