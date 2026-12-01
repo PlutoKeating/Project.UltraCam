@@ -44,6 +44,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -69,8 +70,11 @@ import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.CompositeLayout
+import com.ultracam.app.core.model.DegradeReason
 import com.ultracam.app.core.model.LayoutPreset
+import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.PipCorner
+import com.ultracam.app.core.model.RecordingFailure
 import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.render.PreviewGrade
 import com.ultracam.app.core.style.StyleComposer
@@ -134,8 +138,8 @@ fun CaptureRoute(
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { viewModel.detach() }
     }
-    androidx.compose.runtime.LaunchedEffect(state.lastSaved, state.recordingSaved) {
-        if (state.lastSaved != null || state.recordingSaved) {
+    androidx.compose.runtime.LaunchedEffect(state.savedNote, state.recordingSaved) {
+        if (state.savedNote != null || state.recordingSaved) {
             kotlinx.coroutines.delay(1_800)
             viewModel.clearSaved()
         }
@@ -306,8 +310,8 @@ internal fun CaptureContentFrame(
             if (state.sequentialStage == SequentialStage.AWAITING_FLIP) {
                 FlipPrompt(enabled = enabled, onFlip = onFlip)
             }
-            if (state.busy) {
-                BusyOverlay(state.busyMessage.orEmpty())
+            state.busyReason?.let { reason ->
+                BusyOverlay(busyLabel(reason))
             }
         }
 
@@ -342,8 +346,9 @@ internal fun CaptureContentFrame(
         LayoutRow(
             layout = state.layout,
             onPreset = { preset -> if (enabled) onLayoutPreset(preset) },
-            onSwap = { if (enabled) onSwap() },
+            onSwap = { if (state.rebindEnabled) onSwap() },
             enabled = enabled,
+            swapEnabled = state.rebindEnabled,
         )
         BottomControls(
             state = state,
@@ -493,10 +498,13 @@ private fun StatusLine(
     onDismissNote: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val message = when {
-        state.error != null -> state.error
-        state.degradeNote != null -> state.degradeNote
-        state.hdrNote != null -> state.hdrNote
+    val error = state.error
+    val degradeNote = state.degradeNote
+    val hdrNote = state.hdrNote
+    val message: String? = when {
+        error != null -> captureErrorText(error)
+        degradeNote != null -> degradeText(degradeNote, state.mode)
+        hdrNote != null -> hdrNoticeText(hdrNote)
         else -> null
     }
     Column(
@@ -534,12 +542,14 @@ private fun StatusLine(
                 modifier = Modifier.testTag("capture_silent"),
             )
         }
-        if (state.lastSaved != null || state.recordingSaved) {
+        val savedNote = state.savedNote
+        val savedText = savedNote?.let { savedNoteText(it) } ?: ""
+        if (savedNote != null || state.recordingSaved) {
             Mono(
                 text = if (state.recordingSaved) {
                     stringResource(R.string.capture_saved_to_gallery)
                 } else {
-                    stringResource(R.string.capture_saved) + " · " + state.lastSaved
+                    stringResource(R.string.capture_saved) + " · " + savedText
                 },
                 color = Qz.Ice,
                 maxLines = Int.MAX_VALUE,
@@ -574,7 +584,7 @@ private fun StatusLine(
                         .semantics { liveRegion = LiveRegionMode.Polite }
                         .testTag("capture_error_message"),
                 )
-                if (state.error != null) {
+                if (error != null) {
                     Mono(
                         text = stringResource(R.string.action_retry),
                         color = Qz.Ice,
@@ -591,7 +601,7 @@ private fun StatusLine(
                     modifier = Modifier
                         .minimumTouchTarget()
                         .clickable(role = Role.Button) {
-                            if (state.error != null) onDismissError() else onDismissNote()
+                            if (error != null) onDismissError() else onDismissNote()
                         }
                         .testTag("capture_error_dismiss"),
                 )
@@ -691,6 +701,7 @@ private fun ManualPanel(
             formatted = state.manual.iso.toString(),
             onValueChange = { value -> if (enabled) onIso(value) },
             modifier = Modifier.manualGate("capture_manual_iso"),
+            enabled = enabled,
         )
         SliderRow(
             label = stringResource(R.string.manual_shutter),
@@ -703,6 +714,7 @@ private fun ManualPanel(
             ),
             onValueChange = { value -> if (enabled) onShutter(value) },
             modifier = Modifier.manualGate("capture_manual_shutter"),
+            enabled = enabled,
         )
         if (ranges.focusMaxDiopters > 0f) {
             SliderRow(
@@ -715,6 +727,7 @@ private fun ManualPanel(
                 },
                 onValueChange = { value -> if (enabled) onFocus(value) },
                 modifier = Modifier.manualGate("capture_manual_focus"),
+                enabled = enabled,
             )
         }
     }
@@ -726,6 +739,7 @@ private fun LayoutRow(
     onPreset: (LayoutPreset) -> Unit,
     onSwap: () -> Unit,
     enabled: Boolean,
+    swapEnabled: Boolean,
 ) {
     val labels = listOf(
         stringResource(R.string.layout_pip),
@@ -757,7 +771,7 @@ private fun LayoutRow(
                 .align(Alignment.End)
                 .minimumTouchTarget()
                 .clip(RoundedCornerShape(Qz.Radius.xs))
-                .clickable(enabled = enabled, role = Role.Button) { onSwap() }
+                .clickable(enabled = swapEnabled, role = Role.Button) { onSwap() }
                 .semantics {
                     contentDescription = "$swapLabel · $currentPrimary"
                 }
@@ -782,12 +796,13 @@ private fun BottomControls(
             .padding(bottom = Qz.Space.lg, top = Qz.Space.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val rawEnabled = enabled && rawFormatAllowed(state)
+        val rebindEnabled = state.rebindEnabled
+        val rawEnabled = rebindEnabled && rawFormatAllowed(state)
         SegmentedRow(
             options = listOf(stringResource(R.string.mode_photo), stringResource(R.string.mode_video)),
             selectedIndex = if (state.videoMode) 1 else 0,
-            onSelect = { index -> if (enabled) onVideoMode(index == 1) },
-            enabled = enabled,
+            onSelect = { index -> if (rebindEnabled) onVideoMode(index == 1) },
+            enabled = rebindEnabled,
             modifier = Modifier.testTag("capture_mode_row"),
         )
         Spacer(Modifier.height(Qz.Space.md))
@@ -1227,11 +1242,130 @@ private fun BusyOverlay(message: String) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Led()
             Mono(
-                text = message.ifEmpty { stringResource(R.string.busy_working) },
+                text = message,
                 color = Qz.Ink,
                 size = Qz.TypeScale.monoLarge,
                 modifier = Modifier.padding(top = Qz.Space.sm),
             )
         }
     }
+}
+
+@Composable
+private fun busyLabel(reason: BusyReason): String = stringResource(
+    when (reason) {
+        BusyReason.OPENING_CAMERA -> R.string.busy_opening_camera
+        BusyReason.CAPTURING -> R.string.busy_capturing
+        BusyReason.SWITCHING_LENS -> R.string.busy_switching_lens
+        BusyReason.CAPTURING_SECONDARY -> R.string.busy_capturing_secondary
+        BusyReason.COMPOSING -> R.string.busy_composing
+        BusyReason.SAVING_PRIMARY -> R.string.busy_saving_primary
+        BusyReason.RAW -> R.string.busy_raw
+    },
+)
+
+/** 错误只按类型选资源；原始异常文本（core 日志）绝不进入界面。 */
+@Composable
+private fun captureErrorText(error: CaptureError): String = when (error.kind) {
+    CaptureErrorKind.CAMERA_REJECTED_SESSION -> stringResource(R.string.capture_error_camera_rejected)
+    CaptureErrorKind.CAMERA_UNAVAILABLE -> stringResource(R.string.capture_error_camera_unavailable)
+    CaptureErrorKind.CAPTURE_FAILED -> stringResource(R.string.capture_error_capture_failed)
+    CaptureErrorKind.BOTH_FRAMES_FAILED -> stringResource(R.string.capture_error_both_frames_failed)
+    CaptureErrorKind.SECONDARY_FRAME_FAILED -> stringResource(R.string.capture_error_secondary_frame_failed)
+    CaptureErrorKind.SAVE_PRIMARY_FRAME_FAILED -> stringResource(R.string.capture_error_save_primary_failed)
+    CaptureErrorKind.LENS_SWITCH_FAILED -> stringResource(R.string.capture_error_lens_switch_failed)
+    CaptureErrorKind.RESTORE_PREVIEW_FAILED -> stringResource(R.string.capture_error_restore_preview_failed)
+    CaptureErrorKind.HEIF_EXPORT_FAILED -> stringResource(R.string.capture_error_heif_export_failed)
+    CaptureErrorKind.RAW_UNAVAILABLE -> stringResource(R.string.capture_error_raw_unavailable)
+    CaptureErrorKind.RAW_PARTIAL_FAILED -> stringResource(
+        R.string.capture_error_raw_partial,
+        error.rawSavedCount,
+        lensLabel(error.rawRole),
+    )
+    CaptureErrorKind.RAW_FAILED -> stringResource(R.string.capture_error_raw_failed)
+    CaptureErrorKind.RECORDING_FAILED -> recordingFailureText(error.recordingFailure)
+    CaptureErrorKind.RECORDING_START_FAILED -> stringResource(R.string.capture_error_recording_start)
+    CaptureErrorKind.CAPABILITY_PROBE_FAILED -> stringResource(R.string.capture_error_capability_probe)
+}
+
+@Composable
+private fun recordingFailureText(failure: RecordingFailure?): String = when (failure) {
+    is RecordingFailure.Camera -> stringResource(R.string.capture_error_recording_code, failure.errorCode)
+    RecordingFailure.FinalizeTimeout -> stringResource(R.string.capture_error_recording_timeout)
+    RecordingFailure.Persistence -> stringResource(R.string.capture_error_recording_storage)
+    null -> stringResource(R.string.capture_recording_failed)
+}
+
+@Composable
+private fun lensLabel(role: LensRole?): String = stringResource(
+    when (role) {
+        LensRole.FRONT -> R.string.capture_lens_front
+        else -> R.string.capture_lens_back
+    },
+)
+
+@Composable
+private fun degradeText(reason: DegradeReason, mode: CaptureMode): String {
+    val cause = when (reason) {
+        DegradeReason.CAMERA_DEVICE_ERROR -> stringResource(R.string.capture_degrade_device_error)
+        DegradeReason.PROVIDER_RESTART -> stringResource(R.string.capture_degrade_provider_restart)
+        DegradeReason.BIND_FAILED -> stringResource(R.string.capture_degrade_bind_failed)
+        DegradeReason.FRAME_STALL -> stringResource(R.string.capture_degrade_frame_stall)
+    }
+    val target = stringResource(
+        if (mode == CaptureMode.SEQUENTIAL) {
+            R.string.capture_target_sequential
+        } else {
+            R.string.capture_target_single
+        },
+    )
+    return stringResource(R.string.capture_degrade_switched, cause, target)
+}
+
+@Composable
+private fun hdrNoticeText(notice: HdrNotice): String = stringResource(
+    when (notice) {
+        HdrNotice.FORMAT_UNSUPPORTED -> R.string.capture_hdr_format_unsupported
+        HdrNotice.CONCURRENT_NOT_WIRED -> R.string.capture_hdr_concurrent_unwired
+        HdrNotice.PRIMARY_ROLE_UNSUPPORTED -> R.string.capture_hdr_primary_unsupported
+        HdrNotice.SECONDARY_ROLE_UNSUPPORTED -> R.string.capture_hdr_secondary_unsupported
+        HdrNotice.CAMERA_REJECTED -> R.string.capture_hdr_camera_rejected
+    },
+)
+
+@Composable
+private fun savedNoteText(note: SavedNote): String {
+    val parts = mutableListOf<String>()
+    note.kinds.forEach { kind ->
+        parts += stringResource(
+            when (kind) {
+                SavedNoteKind.HDR_ORIGINAL_KEPT -> R.string.capture_saved_hdr_original
+                SavedNoteKind.HDR_BOTH_KEPT -> R.string.capture_saved_hdr_both
+                SavedNoteKind.HDR_NO_GAIN_MAP -> R.string.capture_saved_hdr_no_gain_map
+                SavedNoteKind.PRIMARY_ONLY -> R.string.capture_saved_primary_only
+                SavedNoteKind.SECONDARY_ONLY -> R.string.capture_saved_secondary_only
+            },
+        )
+    }
+    if (note.originalsMissing) {
+        parts += stringResource(R.string.capture_saved_no_original)
+    }
+    if (note.rawFiles > 0) {
+        parts += if (note.rawFiles == 1) {
+            stringResource(R.string.capture_saved_raw_single, note.rawTotalKb)
+        } else {
+            pluralStringResource(
+                R.plurals.capture_saved_raw_files,
+                note.rawFiles,
+                note.rawFiles,
+                note.rawTotalKb,
+            )
+        }
+    }
+    val width = note.width
+    val height = note.height
+    if (width != null && height != null) {
+        parts += stringResource(R.string.capture_saved_size, width, height)
+    }
+    return parts.joinToString(" · ")
 }

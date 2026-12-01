@@ -4,18 +4,24 @@ import android.content.Context
 import com.ultracam.app.core.camera.CameraCapabilityProbe
 import com.ultracam.app.core.camera.CameraCapabilityState
 import com.ultracam.app.core.camera.CameraController
+import com.ultracam.app.core.camera.CaptureSessionState
 import com.ultracam.app.core.camera.RawCapturer
 import com.ultracam.app.core.camera.RecordingSessionCoordinator
 import com.ultracam.app.core.camera.SessionWatchdog
 import com.ultracam.app.core.model.CameraCapabilities
 import com.ultracam.app.core.model.CameraSummary
 import com.ultracam.app.core.model.CapturePairResult
+import com.ultracam.app.core.model.CaptureHint
+import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.ConcurrentPair
+import com.ultracam.app.core.model.LensRole
+import com.ultracam.app.core.model.Negotiation
 import com.ultracam.app.core.model.ImageSize
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.model.RecordingState
+import com.ultracam.app.core.model.Shot
 import com.ultracam.app.core.model.SettingsSnapshot
 import com.ultracam.app.core.render.ImagePipeline
 import com.ultracam.app.core.storage.AppSettings
@@ -166,6 +172,111 @@ class CaptureViewModelTest {
     }
 
     @Test
+    fun layoutNoticeTracksComposedVideoProjection() {
+        val splitState = CaptureUiState(
+            videoMode = true,
+            dualVideoAllowed = false,
+            layout = CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM),
+        ).applySessionState(
+            CaptureSessionState(
+                negotiation = Negotiation(CaptureMode.SINGLE_BACK, CaptureHint.SINGLE_ONLY, false),
+                videoMode = true,
+            ),
+        )
+        assertNull("single-camera video has no composition to refuse", splitState.layoutNotice)
+        assertTrue(splitState.shutterEnabled)
+
+        val composed = splitState.applySessionState(
+            CaptureSessionState(
+                negotiation = Negotiation(CaptureMode.CONCURRENT, CaptureHint.DUAL_READY, false),
+                videoMode = true,
+            ),
+        )
+        assertEquals(LayoutNotice.VIDEO_UNSUPPORTED, composed.layoutNotice)
+        assertFalse("a split composed video must disable the shutter", composed.shutterEnabled)
+
+        val recovered = composed.applySessionState(
+            CaptureSessionState(
+                negotiation = Negotiation(CaptureMode.CONCURRENT, CaptureHint.DUAL_READY, false),
+                videoMode = false,
+            ),
+        )
+        assertNull("leaving composed video must clear the stale notice", recovered.layoutNotice)
+        assertTrue(recovered.shutterEnabled)
+    }
+
+    @Test
+    fun settingsChangeReconcilesLayoutNotice() {
+        val harness = harness()
+        harness.viewModel.setLayout(CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM))
+        harness.viewModel.setVideoMode(true)
+        assertEquals(
+            LayoutNotice.VIDEO_UNSUPPORTED,
+            harness.viewModel.state.value.layoutNotice,
+        )
+
+        // 关闭双摄后合成层消失：既有说明必须自动清除，快门恢复可用。
+        harness.settingsState.value = SettingsSnapshot(dualCaptureEnabled = false)
+        assertEquals(
+            CaptureMode.SINGLE_BACK,
+            harness.viewModel.state.value.mode,
+        )
+        assertNull(harness.viewModel.state.value.layoutNotice)
+        assertTrue(harness.viewModel.state.value.shutterEnabled)
+        harness.close()
+    }
+
+    @Test
+    fun stagedSequentialFrameBlocksRebindingEntries() {
+        val harness = harness(sequentialCapabilities())
+        coEvery { harness.controller.captureOne(any()) } returns Shot(
+            jpeg = ByteArray(4),
+            size = ImageSize(1, 1),
+            role = LensRole.BACK,
+        )
+
+        harness.viewModel.shutter()
+
+        assertEquals(
+            SequentialStage.AWAITING_FLIP,
+            harness.viewModel.state.value.sequentialStage,
+        )
+        val staged = harness.viewModel.state.value
+
+        harness.viewModel.captureRaw()
+        harness.viewModel.setVideoMode(true)
+        harness.viewModel.swapPrimary()
+
+        assertEquals(
+            "rebinding entries must not touch a staged sequential frame",
+            staged.sequentialStage,
+            harness.viewModel.state.value.sequentialStage,
+        )
+        assertFalse(harness.viewModel.state.value.videoMode)
+        assertEquals(staged.layout, harness.viewModel.state.value.layout)
+        harness.close()
+    }
+
+    @Test
+    fun recordingStartedFailureKeepsTypedReason() {
+        val harness = harness()
+
+        harness.coordinatorState.value =
+            RecordingState(RecordingPhase.STARTING, 0L, null, null)
+        harness.coordinatorState.value =
+            RecordingState(RecordingPhase.FAILED, 0L, null, "无法开始录制")
+
+        assertEquals(
+            CaptureError(
+                kind = CaptureErrorKind.RECORDING_START_FAILED,
+                recordingFailure = null,
+            ),
+            harness.viewModel.state.value.error,
+        )
+        harness.close()
+    }
+
+    @Test
     fun recordingSavedAndFailedProjectIntoState() {
         val harness = harness()
 
@@ -175,7 +286,10 @@ class CaptureViewModelTest {
 
         harness.coordinatorState.value =
             RecordingState(RecordingPhase.FAILED, 0L, null, null)
-        assertEquals("recording failed", harness.viewModel.state.value.error)
+        assertEquals(
+            CaptureError(CaptureErrorKind.RECORDING_FAILED),
+            harness.viewModel.state.value.error,
+        )
         harness.close()
     }
 
@@ -184,7 +298,10 @@ class CaptureViewModelTest {
         val harness = harness()
         harness.coordinatorState.value =
             RecordingState(RecordingPhase.FAILED, 0L, null, null)
-        assertEquals("recording failed", harness.viewModel.state.value.error)
+        assertEquals(
+            CaptureError(CaptureErrorKind.RECORDING_FAILED),
+            harness.viewModel.state.value.error,
+        )
 
         harness.viewModel.clearError()
         assertNull(harness.viewModel.state.value.error)
@@ -201,6 +318,26 @@ class CaptureViewModelTest {
     private fun singleBackCapabilities(): CameraCapabilities = CameraCapabilities(
         hasBack = true,
         hasFront = false,
+        concurrentPair = null,
+        supportsRealtimeEffect = true,
+        supportsUltraHdr = false,
+        supportsRaw = true,
+        supportsHeif = false,
+        cameras = listOf(
+            CameraSummary(
+                cameraId = "0",
+                lensFacing = "BACK",
+                maxJpegSize = ImageSize(4032, 3024),
+                focalLengthsMm = listOf(24f),
+                hardwareLevel = "LIMITED",
+            ),
+        ),
+    )
+
+    /** 有前置但不支持并发：协商结果是 SEQUENTIAL，便于驱动顺序拍摄。 */
+    private fun sequentialCapabilities(): CameraCapabilities = CameraCapabilities(
+        hasBack = true,
+        hasFront = true,
         concurrentPair = null,
         supportsRealtimeEffect = true,
         supportsUltraHdr = false,
@@ -260,6 +397,8 @@ class CaptureViewModelTest {
     private class Harness(capabilities: CameraCapabilities) {
         val controller = mockk<CameraController>(relaxed = true)
         val coordinator = mockk<RecordingSessionCoordinator>(relaxed = true)
+        val rawCapturer = mockk<RawCapturer>(relaxed = true)
+        val settingsState = MutableStateFlow(SettingsSnapshot())
         val coordinatorState = MutableStateFlow(
             RecordingState(RecordingPhase.IDLE, 0L, null, null),
         )
@@ -268,7 +407,6 @@ class CaptureViewModelTest {
 
         init {
             val settings = mockk<AppSettings>(relaxed = true)
-            val settingsState = MutableStateFlow(SettingsSnapshot())
             every { settings.snapshot } returns settingsState
             every { coordinator.state } returns coordinatorState
             val styleRepository = mockk<StyleRepository>(relaxed = true)
@@ -288,7 +426,7 @@ class CaptureViewModelTest {
                 storage = mockk<CaptureStorage>(relaxed = true),
                 settings = settings,
                 heifExporter = mockk<HeifExporter>(relaxed = true),
-                rawCapturer = mockk<RawCapturer>(relaxed = true),
+                rawCapturer = rawCapturer,
                 coordinator = coordinator,
                 appContext = context,
                 compositionRecorder = recorder,

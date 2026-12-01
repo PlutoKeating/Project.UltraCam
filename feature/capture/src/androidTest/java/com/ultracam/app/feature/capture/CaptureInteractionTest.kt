@@ -4,12 +4,14 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -17,6 +19,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ultracam.app.core.camera.ManualRanges
+import com.ultracam.app.core.camera.ManualSettings
 import com.ultracam.app.core.model.CameraCapabilities
 import com.ultracam.app.core.model.CameraSummary
 import com.ultracam.app.core.model.CaptureHint
@@ -177,11 +181,13 @@ class CaptureInteractionTest {
     @Test
     fun errorExposesAnExplicitRecoveryAction() {
         var retries = 0
-        val failed = dualState.copy(error = "相机被占用")
+        val failed = dualState.copy(
+            error = CaptureError(CaptureErrorKind.CAMERA_UNAVAILABLE),
+        )
         render(state = { failed }, onRetry = { retries += 1 })
 
         composeRule.onNodeWithTag("capture_error_message")
-            .assertTextContains("相机被占用", substring = true)
+            .assertTextEquals(context.getString(R.string.capture_error_camera_unavailable))
         composeRule.onNodeWithTag("capture_error_action").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
@@ -244,7 +250,7 @@ class CaptureInteractionTest {
         var state by mutableStateOf(
             dualState.copy(
                 recording = RecordingState(RecordingPhase.FAILED, 0L, null, null),
-                error = "recording failed",
+                error = CaptureError(CaptureErrorKind.RECORDING_FAILED),
             ),
         )
         render(
@@ -253,7 +259,7 @@ class CaptureInteractionTest {
         )
 
         composeRule.onNodeWithTag("capture_error_message")
-            .assertTextContains("recording failed", substring = true)
+            .assertTextEquals(context.getString(R.string.capture_recording_failed))
         composeRule.onNodeWithTag("capture_error_dismiss").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
@@ -315,6 +321,36 @@ class CaptureInteractionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("capture_saved")
             .assertTextEquals(context.getString(R.string.capture_saved_to_gallery))
+    }
+
+    @Test
+    fun gatedManualSlidersDoNotExposeSetProgress() {
+        val ranges = ManualRanges(100, 800, 1_000_000L, 100_000_000L, 10f, true)
+        val manual = ManualSettings(
+            enabled = true,
+            iso = 400,
+            shutterNanos = 10_000_000L,
+            focusDiopters = 5f,
+        )
+        var state by mutableStateOf(
+            dualState.copy(
+                busyReason = BusyReason.OPENING_CAMERA,
+                manualOpen = true,
+                manualRanges = ranges,
+                manual = manual,
+            ),
+        )
+        render(state = { state })
+
+        composeRule.onNodeWithTag("capture_manual_iso").assertIsNotEnabled()
+        composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .assertCountEquals(0)
+
+        state = state.copy(busyReason = null)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("capture_manual_iso").assertIsEnabled()
+        composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .assertCountEquals(3)
     }
 
     private fun render(

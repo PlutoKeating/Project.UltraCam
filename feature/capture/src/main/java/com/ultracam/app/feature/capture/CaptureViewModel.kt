@@ -37,6 +37,7 @@ import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.Negotiation
 import com.ultracam.app.core.model.RawCameraTarget
 import com.ultracam.app.core.model.RawCapturePair
+import com.ultracam.app.core.model.RecordingFailure
 import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.model.RecordingState
 import com.ultracam.app.core.model.RoleOriginals
@@ -64,7 +65,6 @@ import com.ultracam.app.core.style.StyleComposer
 import com.ultracam.app.core.style.StyleStripEntries
 import com.ultracam.app.core.style.StyleLook
 import com.ultracam.app.core.style.StyleRasterizer
-import com.ultracam.app.core.ui.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -78,6 +78,78 @@ enum class SequentialStage { IDLE, AWAITING_FLIP, AWAITING_SECOND_SHUTTER }
 
 /** 版式无法在视频合成里真实表达时的显式说明，由界面翻译成本地化文案。 */
 enum class LayoutNotice { VIDEO_UNSUPPORTED }
+
+/**
+ * 忙碌遮罩的原因。界面按枚举选择 `core:ui` 资源，ViewModel 不持有用户可见字符串。
+ */
+enum class BusyReason {
+    OPENING_CAMERA,
+    CAPTURING,
+    SWITCHING_LENS,
+    CAPTURING_SECONDARY,
+    COMPOSING,
+    SAVING_PRIMARY,
+    RAW,
+}
+
+/**
+ * 拍摄页错误的类型。原始异常文本只用于日志；界面只按 kind 与 locale 中立的
+ * 数值细节（RAW 已保存路数、录像错误码）选择资源。
+ */
+enum class CaptureErrorKind {
+    CAMERA_REJECTED_SESSION,
+    CAMERA_UNAVAILABLE,
+    CAPTURE_FAILED,
+    BOTH_FRAMES_FAILED,
+    SECONDARY_FRAME_FAILED,
+    SAVE_PRIMARY_FRAME_FAILED,
+    LENS_SWITCH_FAILED,
+    RESTORE_PREVIEW_FAILED,
+    HEIF_EXPORT_FAILED,
+    RAW_UNAVAILABLE,
+    RAW_PARTIAL_FAILED,
+    RAW_FAILED,
+    RECORDING_FAILED,
+    RECORDING_START_FAILED,
+    CAPABILITY_PROBE_FAILED,
+}
+
+data class CaptureError(
+    val kind: CaptureErrorKind,
+    /** RAW 部分成功时已落库的 DNG 数量。 */
+    val rawSavedCount: Int = 0,
+    /** RAW 部分成功时失败的镜头角色。 */
+    val rawRole: LensRole? = null,
+    /** 录像失败的类型化原因；界面据此选择文案。 */
+    val recordingFailure: RecordingFailure? = null,
+)
+
+/** Ultra HDR 无法按请求启用时的明确原因，与普通会话降级分开。 */
+enum class HdrNotice {
+    FORMAT_UNSUPPORTED,
+    CONCURRENT_NOT_WIRED,
+    PRIMARY_ROLE_UNSUPPORTED,
+    SECONDARY_ROLE_UNSUPPORTED,
+    CAMERA_REJECTED,
+}
+
+/** 最近一次落盘的补充说明；尺寸与计数保持 locale 中立。 */
+enum class SavedNoteKind {
+    HDR_ORIGINAL_KEPT,
+    HDR_BOTH_KEPT,
+    HDR_NO_GAIN_MAP,
+    PRIMARY_ONLY,
+    SECONDARY_ONLY,
+}
+
+data class SavedNote(
+    val kinds: List<SavedNoteKind> = emptyList(),
+    val originalsMissing: Boolean = false,
+    val width: Int? = null,
+    val height: Int? = null,
+    val rawFiles: Int = 0,
+    val rawTotalKb: Long = 0,
+)
 
 data class CaptureUiState(
     val capabilities: CameraCapabilities? = null,
@@ -97,21 +169,20 @@ data class CaptureUiState(
     /** 本次录制是否带音轨，由启动时的 RECORD_AUDIO 权限决定，仅用于界面提示。 */
     val recordingWithAudio: Boolean = false,
     val notificationPermissionRequest: Int = 0,
-    val busy: Boolean = false,
-    val busyMessage: String? = null,
+    val busyReason: BusyReason? = null,
     val hint: CaptureHint = CaptureHint.NO_CAMERA,
     val sequentialStage: SequentialStage = SequentialStage.IDLE,
     /** 快门已提交、结果尚未返回；同一帧内的重复点击必须被拒绝。 */
     val shutterPending: Boolean = false,
     /** 版式无法在视频合成里真实表达时的说明；null 表示没有待说明的冲突。 */
     val layoutNotice: LayoutNotice? = null,
-    val degradeNote: String? = null,
+    val degradeNote: DegradeReason? = null,
     /** Ultra HDR 无法启用时的明确原因；与会话降级分开，便于分别清除。 */
-    val hdrNote: String? = null,
-    val lastSaved: String? = null,
+    val hdrNote: HdrNotice? = null,
+    val savedNote: SavedNote? = null,
     /** 最近一次录像已保存；文案由界面本地化，ViewModel 不持有中文。 */
     val recordingSaved: Boolean = false,
-    val error: String? = null,
+    val error: CaptureError? = null,
     val thumbnails: Map<String, Bitmap> = emptyMap(),
     val settings: SettingsSnapshot = SettingsSnapshot(),
     val styleEntries: List<com.ultracam.app.core.model.StylePreset> = StylePresets.ALL,
@@ -124,6 +195,12 @@ data class CaptureUiState(
     val canShoot: Boolean get() = actionEnabled && hint != CaptureHint.NO_CAMERA
     /** 忙碌或录制中禁止所有会重绑相机会话的入口。 */
     val actionEnabled: Boolean get() = !busy && !recordingActive
+    val busy: Boolean get() = busyReason != null
+    /**
+     * 顺序拍摄已经把一帧留在内存里时，任何会重绑/释放相机会话的入口都必须停手，
+     * 否则第一张原图会随旧会话一起丢失。风格、闪光灯与手动参数不在此列。
+     */
+    val rebindEnabled: Boolean get() = actionEnabled && sequentialStage == SequentialStage.IDLE
     val recordingActive: Boolean get() = recording.phase == RecordingPhase.STARTING ||
         recording.phase == RecordingPhase.RECORDING ||
         recording.phase == RecordingPhase.FINALIZING
@@ -196,6 +273,19 @@ data class CaptureUiState(
         hint = session.hint,
         videoMode = session.videoMode,
         dualVideoAllowed = session.dualVideoAllowed,
+    ).reconcileLayoutNotice()
+
+    /**
+     * 版式说明只由当前真实能力推导：合成视频且版式无法表达时才提示，
+     * 单摄/顺序/照片一律清空。设置变化、能力刷新、降级与会话重开都经过这里，
+     * 因此不会留下过期说明，也不会出现快门禁用却没有原因。
+     */
+    fun reconcileLayoutNotice(): CaptureUiState = copy(
+        layoutNotice = if (composedVideo && !videoLayoutSupported(layout.preset)) {
+            LayoutNotice.VIDEO_UNSUPPORTED
+        } else {
+            null
+        },
     )
 }
 
@@ -336,8 +426,14 @@ class CaptureViewModel(
 
                     recordingState.phase == RecordingPhase.FAILED && previous != RecordingPhase.FAILED ->
                         mutableState.value = mutableState.value.copy(
-                            error = recordingState.error
-                                ?: appContext.getString(R.string.capture_recording_failed),
+                            error = CaptureError(
+                                kind = if (previous == RecordingPhase.STARTING) {
+                                    CaptureErrorKind.RECORDING_START_FAILED
+                                } else {
+                                    CaptureErrorKind.RECORDING_FAILED
+                                },
+                                recordingFailure = recordingState.failure,
+                            ),
                         )
                 }
                 if (wasActive && !active) {
@@ -392,6 +488,9 @@ class CaptureViewModel(
     private fun openSession() {
         // 录制期间相机归 Service 所有，页面设置变化不得重绑会话。
         if (mutableState.value.recordingActive) return
+        // 顺序拍摄已有一帧在原图内存里：重绑会释放旧会话，第一张随之丢失。
+        if (mutableState.value.sequentialStage != SequentialStage.IDLE) return
+        mutableState.value = mutableState.value.reconcileLayoutNotice()
         val host = host ?: return
         val owner = owner ?: return
         val capabilities = mutableState.value.capabilities ?: return
@@ -400,7 +499,7 @@ class CaptureViewModel(
         // 重绑前先停看门狗，旧相机关闭事件不能污染新会话。
         watchdog.stop()
         // 忙碌标记同步落下：会话未绑定完成前，用户不能切模式、动版式或开录。
-        mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在打开相机")
+        mutableState.value = mutableState.value.copy(busyReason = BusyReason.OPENING_CAMERA)
         viewModelScope.launch {
             // HDR 按实际镜头角色准入：单摄只要求后置；顺序只要求主画面，
             // 副画面缺失时单独降级；并发 JPEG_R 尚未接线，任何矩阵等级都不开放。
@@ -439,16 +538,16 @@ class CaptureViewModel(
                 onSessionFailure(error, capabilities)
                 return@launch
             } catch (error: IllegalArgumentException) {
-                if (!retrySessionWithoutHdr(error, capabilities, owner, host, state, pair, layout)) {
+                if (!retrySessionWithoutHdr(capabilities, owner, host, state, pair, layout)) {
                     return@launch
                 }
             } catch (error: UnsupportedOperationException) {
-                if (!retrySessionWithoutHdr(error, capabilities, owner, host, state, pair, layout)) {
+                if (!retrySessionWithoutHdr(capabilities, owner, host, state, pair, layout)) {
                     return@launch
                 }
             }
             watchdog.watch(controller.activeCameraInfos, ::onDegrade)
-            mutableState.value = mutableState.value.copy(busy = false, busyMessage = null)
+            mutableState.value = mutableState.value.copy(busyReason = null)
             refreshThumbnails()
         }
     }
@@ -474,7 +573,6 @@ class CaptureViewModel(
      * SDR 重绑一次，并把真实原因显示给用户，绝不让能力声明把页面打崩。
      */
     private suspend fun retrySessionWithoutHdr(
-        error: Throwable,
         capabilities: CameraCapabilities,
         owner: androidx.lifecycle.LifecycleOwner,
         host: CameraPreviewHost,
@@ -484,17 +582,14 @@ class CaptureViewModel(
     ): Boolean {
         if (!ultraHdrActive) {
             mutableState.value = mutableState.value.copy(
-                busy = false,
-                busyMessage = null,
-                error = error.message ?: "相机拒绝了当前会话配置",
+                busyReason = null,
+                error = CaptureError(CaptureErrorKind.CAMERA_REJECTED_SESSION),
             )
             return false
         }
         ultraHdrActive = false
         sequentialHdr?.disableAll()
-        mutableState.value = mutableState.value.copy(
-            hdrNote = "相机拒绝了 Ultra HDR 格式，已改用普通 JPEG",
-        )
+        mutableState.value = mutableState.value.copy(hdrNote = HdrNotice.CAMERA_REJECTED)
         return try {
             bindSession(owner, host, state, pair, layout, ultraHdr = false)
             true
@@ -503,34 +598,32 @@ class CaptureViewModel(
             false
         } catch (retryError: IllegalArgumentException) {
             mutableState.value = mutableState.value.copy(
-                busy = false,
-                busyMessage = null,
-                error = retryError.message ?: "相机拒绝了当前会话配置",
+                busyReason = null,
+                error = CaptureError(CaptureErrorKind.CAMERA_REJECTED_SESSION),
             )
             false
         } catch (retryError: UnsupportedOperationException) {
             mutableState.value = mutableState.value.copy(
-                busy = false,
-                busyMessage = null,
-                error = retryError.message ?: "相机拒绝了当前会话配置",
+                busyReason = null,
+                error = CaptureError(CaptureErrorKind.CAMERA_REJECTED_SESSION),
             )
             false
         }
     }
 
-    private fun hdrFallbackNote(gate: HdrGate): String? = when (gate) {
+    private fun hdrFallbackNote(gate: HdrGate): HdrNotice? = when (gate) {
         HdrGate.NotRequested, HdrGate.Allowed -> null
         is HdrGate.Blocked -> when (gate.reason) {
-            HdrGateReason.FORMAT_UNSUPPORTED -> "本机没有声明 Ultra HDR 输出，已使用普通 JPEG"
-            HdrGateReason.CONCURRENT_NOT_WIRED -> "并发 Ultra HDR 尚未开放，已使用普通 JPEG"
-            HdrGateReason.PRIMARY_ROLE_UNSUPPORTED -> "当前主镜头不支持 Ultra HDR，已使用普通 JPEG"
+            HdrGateReason.FORMAT_UNSUPPORTED -> HdrNotice.FORMAT_UNSUPPORTED
+            HdrGateReason.CONCURRENT_NOT_WIRED -> HdrNotice.CONCURRENT_NOT_WIRED
+            HdrGateReason.PRIMARY_ROLE_UNSUPPORTED -> HdrNotice.PRIMARY_ROLE_UNSUPPORTED
         }
     }
 
     /** 主画面仍用 HDR、副画面单独降级时给出说明，而不是悄悄换成普通 JPEG。 */
-    private fun secondaryHdrNote(plan: HdrSessionPlan): String? =
+    private fun secondaryHdrNote(plan: HdrSessionPlan): HdrNotice? =
         if (plan.hdrActive && plan.secondaryRole != null && !plan.secondaryHdr) {
-            "副画面镜头不支持 Ultra HDR，本次第二张使用普通 JPEG"
+            HdrNotice.SECONDARY_ROLE_UNSUPPORTED
         } else {
             null
         }
@@ -541,17 +634,15 @@ class CaptureViewModel(
             val reason = DegradeReason.BIND_FAILED
             applySessionState(CaptureSessionReducer.degrade(sessionState, reason, capabilities))
             mutableState.value = mutableState.value.copy(
-                degradeNote = degradeNoteFor(reason),
-                busy = false,
-                busyMessage = null,
+                degradeNote = reason,
+                busyReason = null,
             )
             openSession()
             return
         }
         mutableState.value = mutableState.value.copy(
-            busy = false,
-            busyMessage = null,
-            error = error.message,
+            busyReason = null,
+            error = CaptureError(CaptureErrorKind.CAMERA_UNAVAILABLE),
         )
     }
 
@@ -560,24 +651,13 @@ class CaptureViewModel(
         if (sessionState.runtimeDegraded) return
         watchdog.stop()
         applySessionState(CaptureSessionReducer.degrade(sessionState, reason, capabilities))
-        mutableState.value = mutableState.value.copy(degradeNote = degradeNoteFor(reason))
+        mutableState.value = mutableState.value.copy(degradeNote = reason)
         if (mutableState.value.recordingActive) {
             // 录制中只走停止/Finalize，不在写入过程中重绑相机。
             viewModelScope.launch { coordinator.stop() }
             return
         }
         openSession()
-    }
-
-    private fun degradeNoteFor(reason: DegradeReason): String {
-        val cause = when (reason) {
-            DegradeReason.CAMERA_DEVICE_ERROR -> "相机设备报错"
-            DegradeReason.PROVIDER_RESTART -> "相机会话被系统重启"
-            DegradeReason.BIND_FAILED -> "相机被占用"
-            DegradeReason.FRAME_STALL -> "取景卡住"
-        }
-        val target = if (sessionState.mode == CaptureMode.SEQUENTIAL) "顺序拍摄" else "单摄"
-        return "$cause，已切换到$target"
     }
 
     fun setLayout(layout: CompositeLayout) {
@@ -621,7 +701,7 @@ class CaptureViewModel(
     }
 
     fun toggleMirrorPrimary() {
-        if (!mutableState.value.actionEnabled) return
+        if (!mutableState.value.rebindEnabled) return
         setLayout(mutableState.value.layout.copy(primaryIsBack = !mutableState.value.layout.primaryIsBack))
     }
 
@@ -636,9 +716,11 @@ class CaptureViewModel(
     }
 
     fun setVideoMode(video: Boolean) {
-        if (!mutableState.value.actionEnabled) return
+        if (!mutableState.value.rebindEnabled) return
         val capabilities = mutableState.value.capabilities ?: return
         if (sessionState.videoMode == video) return
+        // applySessionState 会按新的 composedVideo 与版式重新推导说明，
+        // 照片里选的分屏进入合成视频时自然得到 VIDEO_UNSUPPORTED，离开时自动清除。
         applySessionState(
             CaptureSessionReducer.setVideoMode(
                 sessionState,
@@ -647,17 +729,11 @@ class CaptureViewModel(
                 mutableState.value.settings.dualCaptureEnabled,
             ),
         )
-        // 进入双摄合成视频时若当前版式无法真实合成，保留照片的选择但明确说明录像的输出范围。
-        val unsupported = video && mutableState.value.composedVideo &&
-            !videoLayoutSupported(mutableState.value.layout.preset)
-        mutableState.value = mutableState.value.copy(
-            layoutNotice = if (unsupported) LayoutNotice.VIDEO_UNSUPPORTED else null,
-        )
         openSession()
     }
 
     fun setDualEnabled(enabled: Boolean) {
-        if (!mutableState.value.actionEnabled) return
+        if (!mutableState.value.rebindEnabled) return
         settings.update { it.copy(dualCaptureEnabled = enabled) }
     }
 
@@ -683,7 +759,7 @@ class CaptureViewModel(
                 throw error
             } catch (error: Throwable) {
                 mutableState.value = mutableState.value.copy(
-                    error = error.message ?: "无法读取设备能力，请稍后重试",
+                    error = CaptureError(CaptureErrorKind.CAPABILITY_PROBE_FAILED),
                 )
             }
         }
@@ -694,7 +770,7 @@ class CaptureViewModel(
     }
 
     fun clearSaved() {
-        mutableState.value = mutableState.value.copy(lastSaved = null, recordingSaved = false)
+        mutableState.value = mutableState.value.copy(savedNote = null, recordingSaved = false)
     }
 
     // ------------------------------------------------------------------ 快门
@@ -719,7 +795,7 @@ class CaptureViewModel(
     private fun startPhotoCapture() {
         val mode = mutableState.value.mode
         viewModelScope.launch {
-            mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在拍摄")
+            mutableState.value = mutableState.value.copy(busyReason = BusyReason.CAPTURING)
             try {
                 when (mode) {
                     CaptureMode.CONCURRENT -> finishPairResult(controller.captureBoth(mutableState.value.flash))
@@ -729,8 +805,7 @@ class CaptureViewModel(
                         sequentialPrimary = shot
                         sequentialPrimaryHdr = ultraHdrActive
                         mutableState.value = mutableState.value.copy(
-                            busy = false,
-                            busyMessage = null,
+                            busyReason = null,
                             sequentialStage = SequentialStage.AWAITING_FLIP,
                         )
                         return@launch
@@ -744,13 +819,16 @@ class CaptureViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: CaptureFailure) {
-                mutableState.value = mutableState.value.copy(error = error.message)
+                mutableState.value = mutableState.value.copy(
+                    error = CaptureError(CaptureErrorKind.CAPTURE_FAILED),
+                )
             } catch (error: Throwable) {
-                mutableState.value = mutableState.value.copy(error = error.message ?: "拍摄失败")
+                mutableState.value = mutableState.value.copy(
+                    error = CaptureError(CaptureErrorKind.CAPTURE_FAILED),
+                )
             } finally {
                 mutableState.value = mutableState.value.copy(
-                    busy = false,
-                    busyMessage = null,
+                    busyReason = null,
                     shutterPending = false,
                 )
             }
@@ -765,12 +843,14 @@ class CaptureViewModel(
         }
         val shot = CaptureResultAggregator.singleOf(result)
         if (shot == null) {
-            mutableState.value = mutableState.value.copy(error = "前后两路拍摄都失败，请重试")
+            mutableState.value = mutableState.value.copy(
+                error = CaptureError(CaptureErrorKind.BOTH_FRAMES_FAILED),
+            )
             return
         }
         val note = when (result) {
-            is CapturePairResult.PrimaryOnly -> "副画面失败，已保存主画面"
-            is CapturePairResult.SecondaryOnly -> "主画面失败，已保存副画面"
+            is CapturePairResult.PrimaryOnly -> SavedNoteKind.PRIMARY_ONLY
+            is CapturePairResult.SecondaryOnly -> SavedNoteKind.SECONDARY_ONLY
             else -> null
         }
         saveSingle(shot, note)
@@ -778,7 +858,7 @@ class CaptureViewModel(
 
     private suspend fun saveSingle(
         shot: Shot,
-        note: String?,
+        note: SavedNoteKind?,
         capturedAtMillis: Long = System.currentTimeMillis(),
     ) {
         if (isHdrShot(shot)) {
@@ -794,7 +874,7 @@ class CaptureViewModel(
             mirrorFront = mutableState.value.settings.mirrorFront,
             watermarkText = watermarkText(),
         )
-        persist(output, roleOriginalsOf(shot, null), savedNote = note)
+        persist(output, roleOriginalsOf(shot, null), savedKinds = listOfNotNull(note))
     }
 
     /**
@@ -816,7 +896,7 @@ class CaptureViewModel(
      */
     private suspend fun saveHdrSingle(
         shot: Shot,
-        note: String?,
+        note: SavedNoteKind?,
         capturedAtMillis: Long,
     ) {
         val mirror = mutableState.value.settings.mirrorFront
@@ -831,14 +911,14 @@ class CaptureViewModel(
             capturedAtMillis = capturedAtMillis,
         )
         val plan = HdrOutputPolicy.plan(inspection = rendered.inspection)
-        val hdrNote = when (plan.note) {
-            HdrOutputNote.GAIN_MAP_PRESERVED -> "HDR 原片已保留"
-            HdrOutputNote.NO_GAIN_MAP -> "未检测到增益图，按普通 JPEG 保存"
+        val hdrKind = when (plan.note) {
+            HdrOutputNote.GAIN_MAP_PRESERVED -> SavedNoteKind.HDR_ORIGINAL_KEPT
+            HdrOutputNote.NO_GAIN_MAP -> SavedNoteKind.HDR_NO_GAIN_MAP
         }
         persist(
             output = rendered.sdr,
             originals = roleOriginalsOf(shot, null),
-            savedNote = listOfNotNull(note, hdrNote).joinToString(" · "),
+            savedKinds = listOfNotNull(note, hdrKind),
             // 先写私有原图，再写独立的 HDR 原片记录，最后才发布 SDR 处理版：
             // 任意一步失败都至少保留上一层产物。
             beforeProcessed = if (plan.keepHdrOriginal) {
@@ -876,7 +956,7 @@ class CaptureViewModel(
         val host = host ?: return
         if (mutableState.value.sequentialStage != SequentialStage.AWAITING_FLIP) return
         viewModelScope.launch {
-            mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在切换前置")
+            mutableState.value = mutableState.value.copy(busyReason = BusyReason.SWITCHING_LENS)
             val target = if (mutableState.value.layout.primaryIsBack) LensRole.FRONT else LensRole.BACK
             watchdog.stop()
             try {
@@ -890,16 +970,14 @@ class CaptureViewModel(
                 watchdog.watch(controller.activeCameraInfos, ::onDegrade)
                 mutableState.value = mutableState.value.copy(
                     sequentialStage = SequentialStage.AWAITING_SECOND_SHUTTER,
-                    busy = false,
-                    busyMessage = null,
+                    busyReason = null,
                 )
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
                 mutableState.value = mutableState.value.copy(
-                    error = error.message ?: "切换镜头失败",
-                    busy = false,
-                    busyMessage = null,
+                    error = CaptureError(CaptureErrorKind.LENS_SWITCH_FAILED),
+                    busyReason = null,
                 )
             }
         }
@@ -916,13 +994,13 @@ class CaptureViewModel(
             return
         }
         viewModelScope.launch {
-            mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在拍摄副画面")
+            mutableState.value = mutableState.value.copy(busyReason = BusyReason.CAPTURING_SECONDARY)
             var keepForRetry = false
             // 本次顺序拍摄的时间戳在重试保存主画面时复用，保证 HDR 原片文件名稳定。
             val capturedAt = System.currentTimeMillis()
             try {
                 val secondary = controller.captureOne(mutableState.value.flash)
-                mutableState.value = mutableState.value.copy(busyMessage = "正在合成")
+                mutableState.value = mutableState.value.copy(busyReason = BusyReason.COMPOSING)
                 // 顺序拍摄里先拍的那张就是主画面（布局决定先拍后置还是前置）。
                 val pair = RawCapturePair(primary, secondary, capturedAt)
                 val output = pipeline.render(
@@ -942,16 +1020,16 @@ class CaptureViewModel(
                 } else {
                     emptyList()
                 }
-                val hdrNote = when {
-                    hdrLegs.isEmpty() && hdrAttempted -> "未检测到增益图，按普通 JPEG 处理"
-                    hdrLegs.size == 2 -> "HDR 原片已保留（前后各一张）"
-                    hdrLegs.size == 1 -> "HDR 原片已保留"
-                    else -> null
+                val savedKinds = when {
+                    hdrLegs.isEmpty() && hdrAttempted -> listOf(SavedNoteKind.HDR_NO_GAIN_MAP)
+                    hdrLegs.size == 2 -> listOf(SavedNoteKind.HDR_BOTH_KEPT)
+                    hdrLegs.size == 1 -> listOf(SavedNoteKind.HDR_ORIGINAL_KEPT)
+                    else -> emptyList()
                 }
                 persist(
                     output,
                     roleOriginalsOf(primary, secondary),
-                    savedNote = hdrNote,
+                    savedKinds = savedKinds,
                     beforeProcessed = if (hdrLegs.isNotEmpty()) {
                         {
                             hdrLegs.forEach { leg ->
@@ -968,23 +1046,22 @@ class CaptureViewModel(
             } catch (error: Throwable) {
                 keepForRetry = true
                 mutableState.value = mutableState.value.copy(
-                    error = error.message ?: "副画面拍摄失败",
-                    busyMessage = "副画面失败，正在保存主画面",
+                    error = CaptureError(CaptureErrorKind.SECONDARY_FRAME_FAILED),
+                    busyReason = BusyReason.SAVING_PRIMARY,
                 )
                 try {
-                    saveSingle(primary, "副画面失败，已保存主画面", capturedAt)
+                    saveSingle(primary, SavedNoteKind.PRIMARY_ONLY, capturedAt)
                     keepForRetry = false
                 } catch (saveError: CancellationException) {
                     throw saveError
                 } catch (saveError: Throwable) {
                     mutableState.value = mutableState.value.copy(
-                        error = saveError.message ?: "保存主画面失败",
+                        error = CaptureError(CaptureErrorKind.SAVE_PRIMARY_FRAME_FAILED),
                     )
                 }
             } finally {
                 mutableState.value = mutableState.value.copy(
-                    busy = false,
-                    busyMessage = null,
+                    busyReason = null,
                     shutterPending = false,
                 )
                 if (keepForRetry) {
@@ -1019,7 +1096,7 @@ class CaptureViewModel(
             throw error
         } catch (error: Throwable) {
             mutableState.value = mutableState.value.copy(
-                error = error.message ?: "恢复取景失败",
+                error = CaptureError(CaptureErrorKind.RESTORE_PREVIEW_FAILED),
             )
         }
     }
@@ -1056,9 +1133,7 @@ class CaptureViewModel(
         if (bindings == null || role == bindings.primaryRole) {
             ultraHdrActive = false
         }
-        mutableState.value = mutableState.value.copy(
-            hdrNote = "相机拒绝了 Ultra HDR 格式，已改用普通 JPEG",
-        )
+        mutableState.value = mutableState.value.copy(hdrNote = HdrNotice.CAMERA_REJECTED)
     }
 
     private suspend fun finishCapture(pair: RawCapturePair) {
@@ -1075,7 +1150,7 @@ class CaptureViewModel(
     private suspend fun persist(
         output: RenderOutput,
         originals: RoleOriginals?,
-        savedNote: String? = null,
+        savedKinds: List<SavedNoteKind> = emptyList(),
         /** 在私有原图暂存之前执行；顺序 JPEG_R 用来插 HDR 原片记录。 */
         beforeProcessed: (suspend () -> Unit)? = null,
     ) {
@@ -1099,20 +1174,22 @@ class CaptureViewModel(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Throwable) {
-                    mutableState.value = mutableState.value.copy(error = "HEIF 导出失败：${error.message}")
+                    mutableState.value = mutableState.value.copy(
+                        error = CaptureError(CaptureErrorKind.HEIF_EXPORT_FAILED),
+                    )
                 } finally {
                     // 成功、失败、取消都要回收整张位图；HEIF 只是可选副本。
                     bitmap?.recycle()
                 }
             }
         }
-        val size = "${output.width} × ${output.height}"
-        val note = listOfNotNull(
-            savedNote,
-            if (keepOriginals && originals == null) "单路前置未保留可再编辑原图" else null,
-        ).joinToString(" · ")
         mutableState.value = mutableState.value.copy(
-            lastSaved = if (note.isEmpty()) size else "$note · $size",
+            savedNote = SavedNote(
+                kinds = savedKinds,
+                originalsMissing = keepOriginals && originals == null,
+                width = output.width,
+                height = output.height,
+            ),
             recordingSaved = false,
         )
     }
@@ -1179,16 +1256,23 @@ class CaptureViewModel(
     // ------------------------------------------------------------------ RAW
 
     fun captureRaw() {
-        if (!mutableState.value.actionEnabled) return
+        // 顺序拍摄已有一帧在内存里：RAW 会独占并重绑会话，必须等这一组结束。
+        if (!mutableState.value.rebindEnabled) return
         // 忙碌标记同步落下，第二次点击不会再起一组 RAW。
-        mutableState.value = mutableState.value.copy(busy = true, busyMessage = "正在拍摄 RAW")
+        mutableState.value = mutableState.value.copy(busyReason = BusyReason.RAW)
         viewModelScope.launch {
             try {
                 val capabilities = mutableState.value.capabilities ?: probe.probe()
                 val plan = RawCapturePlanner.plan(
                     capabilities,
                     mutableState.value.settings.dualCaptureEnabled,
-                ) ?: throw CaptureFailure("本机后置相机没有声明 RAW 输出", recoverable = true)
+                ) ?: run {
+                    // 后置未声明 RAW 是能力结论，不是拍摄异常；直接给出可理解的原因。
+                    mutableState.value = mutableState.value.copy(
+                        error = CaptureError(CaptureErrorKind.RAW_UNAVAILABLE),
+                    )
+                    return@launch
+                }
 
                 // 每一路成功就立刻落库；取消或第二路失败都不会丢掉已保存的 DNG。
                 val captureIds = mutableMapOf<RawCameraTarget, String>()
@@ -1211,23 +1295,25 @@ class CaptureViewModel(
                 )
                 val totalKb = saved.sumOf { it.dng.size } / 1024
                 mutableState.value = mutableState.value.copy(
-                    lastSaved = if (saved.size == 1) {
-                        "RAW · $totalKb KB"
-                    } else {
-                        "RAW ${saved.size} 路 · $totalKb KB"
-                    },
+                    savedNote = SavedNote(rawFiles = saved.size, rawTotalKb = totalKb.toLong()),
+                    recordingSaved = false,
                 )
             } catch (error: CancellationException) {
                 throw error
             } catch (error: RawCaptureBatchFailure) {
-                val reason = error.cause?.message ?: error.message
                 mutableState.value = mutableState.value.copy(
-                    error = "已保存 ${error.captured.size} 路 RAW；${error.failedTarget.role} 拍摄失败：$reason",
+                    error = CaptureError(
+                        kind = CaptureErrorKind.RAW_PARTIAL_FAILED,
+                        rawSavedCount = error.captured.size,
+                        rawRole = error.failedTarget.role,
+                    ),
                 )
             } catch (error: Throwable) {
-                mutableState.value = mutableState.value.copy(error = error.message ?: "RAW 拍摄失败")
+                mutableState.value = mutableState.value.copy(
+                    error = CaptureError(CaptureErrorKind.RAW_FAILED),
+                )
             } finally {
-                mutableState.value = mutableState.value.copy(busy = false, busyMessage = null)
+                mutableState.value = mutableState.value.copy(busyReason = null)
                 // RAW 会独占会话，拍完重新绑定取景。
                 openSession()
             }
@@ -1354,7 +1440,7 @@ class CaptureViewModel(
     }
 
     fun swapPrimary() {
-        if (!mutableState.value.actionEnabled) return
+        if (!mutableState.value.rebindEnabled) return
         val videoSession = sessionState.videoMode
         toggleMirrorPrimary()
         // 视频会话里 setLayout 已经更新合成设置，不需要重建会话；

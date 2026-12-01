@@ -20,6 +20,7 @@ BUILD_CONFIG_OUT = os.path.join(OUT_DIR, "BuildConfig.kt")
 
 TAGS = {
     "string": "string",
+    "plurals": "plurals",
     "color": "color",
     "dimen": "dimen",
     "bool": "bool",

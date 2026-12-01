@@ -80,6 +80,62 @@
     <string name="manual_focus">Focus</string>
     <string name="manual_focus_infinity">Infinity</string>
 
+    <!-- Capture status (typed by the ViewModel, resolved here) -->
+    <string name="busy_opening_camera">Opening camera</string>
+    <string name="busy_capturing">Capturing</string>
+    <string name="busy_switching_lens">Switching to the front camera</string>
+    <string name="busy_capturing_secondary">Capturing the second frame</string>
+    <string name="busy_composing">Compositing</string>
+    <string name="busy_saving_primary">Second frame failed; saving the main frame</string>
+    <string name="busy_raw">Capturing RAW</string>
+
+    <string name="capture_error_camera_rejected">The camera rejected this session configuration</string>
+    <string name="capture_error_camera_unavailable">The camera is unavailable; try again</string>
+    <string name="capture_error_capture_failed">Capture failed; try again</string>
+    <string name="capture_error_both_frames_failed">Both frames failed; try again</string>
+    <string name="capture_error_secondary_frame_failed">The second frame failed</string>
+    <string name="capture_error_save_primary_failed">Could not save the main frame</string>
+    <string name="capture_error_lens_switch_failed">Could not switch lenses</string>
+    <string name="capture_error_restore_preview_failed">Could not restore the preview</string>
+    <string name="capture_error_heif_export_failed">HEIF export failed; the JPEG is unaffected</string>
+    <string name="capture_error_raw_unavailable">The back camera does not declare RAW output</string>
+    <string name="capture_error_raw_partial">Saved %1$d RAW file(s); the %2$s capture failed</string>
+    <string name="capture_error_raw_failed">RAW capture failed</string>
+    <string name="capture_error_recording_code">Recording could not finish (error %1$d); the partial clip was kept</string>
+    <string name="capture_error_recording_timeout">Finishing the recording timed out; the partial clip was kept</string>
+    <string name="capture_error_recording_storage">Could not save the recording; the partial clip was kept</string>
+    <string name="capture_error_recording_start">Could not start recording</string>
+    <string name="capture_error_capability_probe">Could not read device capabilities; try again</string>
+    <string name="capture_lens_back">back camera</string>
+    <string name="capture_lens_front">front camera</string>
+
+    <string name="capture_degrade_device_error">Camera device error</string>
+    <string name="capture_degrade_provider_restart">The camera session was restarted</string>
+    <string name="capture_degrade_bind_failed">The camera was in use</string>
+    <string name="capture_degrade_frame_stall">The preview stalled</string>
+    <string name="capture_degrade_switched">%1$s; switched to %2$s</string>
+    <string name="capture_target_sequential">sequential capture</string>
+    <string name="capture_target_single">single camera</string>
+
+    <string name="capture_hdr_format_unsupported">This device does not declare Ultra HDR output; using JPEG</string>
+    <string name="capture_hdr_concurrent_unwired">Concurrent Ultra HDR is not available yet; using JPEG</string>
+    <string name="capture_hdr_primary_unsupported">The main lens does not support Ultra HDR; using JPEG</string>
+    <string name="capture_hdr_secondary_unsupported">The second lens does not support Ultra HDR; the second frame uses JPEG</string>
+    <string name="capture_hdr_camera_rejected">The camera rejected Ultra HDR; using JPEG</string>
+
+    <string name="capture_saved_hdr_original">HDR original kept</string>
+    <string name="capture_saved_hdr_both">HDR originals kept (one per camera)</string>
+    <string name="capture_saved_hdr_no_gain_map">No gain map found; saved as JPEG</string>
+    <string name="capture_saved_primary_only">Second frame failed; main frame saved</string>
+    <string name="capture_saved_secondary_only">Main frame failed; second frame saved</string>
+    <string name="capture_saved_no_original">No re-editable originals kept for this front-only shot</string>
+    <string name="capture_saved_size">%1$d × %2$d</string>
+    <string name="capture_saved_raw_single">RAW · %1$d KB</string>
+    <plurals name="capture_saved_raw_files">
+        <item quantity="one">RAW %1$d file · %2$d KB</item>
+        <item quantity="other">RAW %1$d files · %2$d KB</item>
+    </plurals>
+
     <!-- Capabilities -->
     <string name="capability_title">Device capability report</string>
     <string name="capability_probing">Probing cameras</string>

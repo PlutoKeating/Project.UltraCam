@@ -6,6 +6,21 @@ import java.io.File
 enum class RecordingPhase { IDLE, STARTING, RECORDING, FINALIZING, SAVED, FAILED }
 
 /**
+ * 录像失败的类型化原因。`error` 字符串只用于日志与诊断；
+ * 界面必须按这里的类型选择本地化文案，不能显示原始文本。
+ */
+sealed interface RecordingFailure {
+    /** CameraX Finalize 以非 0 错误码结束。 */
+    data class Camera(val errorCode: Int) : RecordingFailure
+
+    /** 等待 Finalize 超时，`.partial` 已保留。 */
+    data object FinalizeTimeout : RecordingFailure
+
+    /** 持久化或启动录制失败；可恢复片段按状态机规则保留。 */
+    data object Persistence : RecordingFailure
+}
+
+/**
  * 进程内唯一的可观测录像状态。
  *
  * `outputFile` 在 STARTING/FINALIZING/FAILED 指向可恢复的 `.partial`，
@@ -16,4 +31,6 @@ data class RecordingState(
     val elapsedNanos: Long,
     val outputFile: File?,
     val error: String?,
+    /** FAILED 时为类型化原因，供界面按 locale 选择文案；其他阶段为 null。 */
+    val failure: RecordingFailure? = null,
 )

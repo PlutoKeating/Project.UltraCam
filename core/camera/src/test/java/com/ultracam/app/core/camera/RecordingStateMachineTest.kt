@@ -1,5 +1,6 @@
 package com.ultracam.app.core.camera
 
+import com.ultracam.app.core.model.RecordingFailure
 import com.ultracam.app.core.model.RecordingPhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,6 +105,7 @@ class RecordingStateMachineTest {
         assertEquals(RecordingPhase.FAILED, timedOut.state.phase)
         assertSame(partial, timedOut.state.outputFile)
         assertNotNull(timedOut.state.error)
+        assertEquals(RecordingFailure.FinalizeTimeout, timedOut.state.failure)
 
         // 迟到的 Finalize 不得把 FAILED 改写回终态。
         val late = RecordingStateReducer.reduce(
@@ -122,6 +124,7 @@ class RecordingStateMachineTest {
         assertEquals(RecordingPhase.FAILED, failed.state.phase)
         assertSame(partial, failed.state.outputFile)
         assertNotNull(failed.state.error)
+        assertEquals(RecordingFailure.Camera(7), failed.state.failure)
     }
 
     @Test
@@ -137,6 +140,7 @@ class RecordingStateMachineTest {
         assertEquals(RecordingPhase.FAILED, failed.state.phase)
         assertSame(partial, failed.state.outputFile)
         assertEquals("发布失败", failed.state.error)
+        assertEquals(RecordingFailure.Persistence, failed.state.failure)
     }
 
     @Test

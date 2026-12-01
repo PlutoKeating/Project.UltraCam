@@ -1,5 +1,6 @@
 package com.ultracam.app.core.camera
 
+import com.ultracam.app.core.model.RecordingFailure
 import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.model.RecordingState
 import java.io.File
@@ -117,6 +118,7 @@ object RecordingStateReducer {
                 state = state.copy(
                     phase = RecordingPhase.FAILED,
                     error = "录制未能完成（错误码 ${signal.errorCode}）",
+                    failure = RecordingFailure.Camera(signal.errorCode),
                 ),
                 partial = partial,
                 finalizeSeen = true,
@@ -136,7 +138,13 @@ object RecordingStateReducer {
     private fun onStop(machine: RecordingMachine): RecordingMachine {
         val phase = machine.state.phase
         if (phase != RecordingPhase.STARTING && phase != RecordingPhase.RECORDING) return machine
-        var next = machine.copy(state = machine.state.copy(phase = RecordingPhase.FINALIZING, error = null))
+        var next = machine.copy(
+            state = machine.state.copy(
+                phase = RecordingPhase.FINALIZING,
+                error = null,
+                failure = null,
+            ),
+        )
         // 重放早到的 Finalize：错误直接进 FAILED，成功则标记 finalizeSeen 让持久化继续。
         machine.bufferedFinalize?.let { next = applyFinalized(next, it) }
         return next
@@ -145,7 +153,12 @@ object RecordingStateReducer {
     private fun onPersisted(machine: RecordingMachine, file: File): RecordingMachine {
         if (machine.state.phase != RecordingPhase.FINALIZING || !machine.finalizeSeen) return machine
         return machine.copy(
-            state = machine.state.copy(phase = RecordingPhase.SAVED, outputFile = file, error = null),
+            state = machine.state.copy(
+                phase = RecordingPhase.SAVED,
+                outputFile = file,
+                error = null,
+                failure = null,
+            ),
         )
     }
 
@@ -156,6 +169,7 @@ object RecordingStateReducer {
                 phase = RecordingPhase.FAILED,
                 outputFile = machine.partial,
                 error = error,
+                failure = RecordingFailure.Persistence,
             ),
         )
     }
@@ -167,6 +181,7 @@ object RecordingStateReducer {
                 phase = RecordingPhase.FAILED,
                 outputFile = machine.partial,
                 error = "结束录制超时，原始片段已保留",
+                failure = RecordingFailure.FinalizeTimeout,
             ),
         )
     }
