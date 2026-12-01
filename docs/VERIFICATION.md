@@ -1209,3 +1209,62 @@ bash tools/jvm_tests.sh
 - 真机 HAL 是否接受并返回策略目标尺寸（尤其是 `min(1920×1440, pair)` 与实际前置 640×480）
   仍需按第 5 节真机走查；本轮只证明选择器目标与标签使用的是同一份策略。
 - 顺序拍摄两路各自的输出尺寸只在策略层断言；`bindLens` 的真实物理切换仍需真机验证。
+
+---
+
+## 18. 性能 Task 1 修复轮 1（2026-12-01）
+
+审查驳回 `8a858c8..10f2e53` 后的 7 项修复。
+
+### 18.1 修复内容
+
+| # | 问题 | 修复 |
+|---|---|---|
+| 1 | 并发按轴夹取改变画幅，16:9 目标被默认 4:3 过滤，标签不真实 | 并发改为等比例 `min(1920/w, 1440/h)` 收进 1920×1440（16:9 → 1920×1080）；`photoResolutionSelector` 同时设置 `ResolutionStrategy` 与匹配的 `AspectRatioStrategy`；标签与绑定共用同一份 `CaptureResolution` |
+| 2 | 2560 成片长边上限对 4032 无效（`longSide / 2 >= max`） | 抽出纯 `JpegSampling.sampleSizeFor`，改为 `while (longSide > maxLongSide)` 继续减半；`JpegIo.decode` 使用它，4032 在 2560 上限下按 2 采样 |
+| 3 | 前置元数据缺失时标签只剩后置 | `front` 只在单摄模式为 null；并发/顺序即使尺寸未知也返回 `FALLBACK`（1920×1440） |
+| 4 | 没有验证真实 selector 目标 | `core:camera` 新增仪器测试，直接断言 `ResolutionSelector` 的 `boundSize`、`fallbackRule` 与 `preferredAspectRatio` |
+| 5 | 顺序两路标签无测试 | `CaptureTopBarLayoutTest` 新增带前置摘要的顺序态（320dp、412dp font 1.3） |
+| 6 | capabilities 为空时翻转/恢复静默不动 | `requestFlip` → `LENS_SWITCH_FAILED`，`restoreSequentialLens` → `RESTORE_PREVIEW_FAILED` |
+| 7 | 多后置按 facing 取错摘要 | `resolve` 新增 `backId`/`frontId`；`CameraController` 用 `CameraSelector.filter()` 取真实绑定 ID，策略新增双后置测试 |
+
+### 18.2 RED → GREEN
+
+| 初始状态 | 观察 |
+|---|---|
+| 只写新策略/采样/selector 测试 | `:core:model:testDebugUnitTest --tests '*CaptureResolutionPolicyTest'` 编译失败：`Unresolved reference 'CaptureAspect'`、`aspectForRole`、`standardAspectFor`、`Too many arguments for 'resolve'`；`:core:render:testDebugUnitTest` 失败：`Unresolved reference 'JpegSampling'`；`:core:camera:compileDebugAndroidTestKotlin` 失败：`Unresolved reference 'photoResolutionSelector'` / `boundSize` / `preferredAspectRatio` |
+| 首次实现运行 | `并发 4比3 pair 按 1920x1440 申请` 失败：能完整落进框内的 1600×1200 被误期望为 1440×1080；修正测试期望后 14/14 |
+
+### 18.3 GREEN（最终门控）
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew \
+  :core:model:testDebugUnitTest :core:render:testDebugUnitTest \
+  :core:camera:assembleDebug :feature:capture:assembleDebug :app:assembleDebug
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest lintDebug assembleDebug
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 \
+  ./gradlew :core:camera:connectedDebugAndroidTest :feature:capture:connectedDebugAndroidTest
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew \
+  :feature:capture:updateDebugScreenshotTestDefaultTestSuite
+python3 tools/typecheck.py
+bash tools/jvm_tests.sh
+```
+
+| 项 | 结果 |
+|---|---|
+| `CaptureResolutionPolicyTest` | 14/14（16:9、混合画幅、每路不超过 pair、双后置 ID、画幅映射、前置回退） |
+| `JpegSamplingTest` | 7/7（4032/5000/2560/小图/更小上限/解码长边 <= 上限） |
+| 根 `testDebugUnitTest` | **244/244**，0 failure / 0 error / 0 skipped |
+| `:core:camera:connectedDebugAndroidTest` | 9/9（`PhotoResolutionSelectorTest` 4/4，其余 2 skipped 为既有 API 35 假设） |
+| `:feature:capture:connectedDebugAndroidTest` | **26/26**（新增顺序两路标签 2 项） |
+| `lintDebug` | **0 errors / 11 warnings** |
+| `assembleDebug` | 通过 |
+| `python3 tools/typecheck.py` | exit 0，97 个 Kotlin 文件 |
+| `bash tools/jvm_tests.sh` | `OK (213 tests)` |
+| 截图基线 | 3 张顺序基线更新为 `4032×3024 / 1920×1440`；逐张确认 320dp 中文 1.0、320dp 英文 1.3 与 360dp 组合不裁剪 |
+
+### 18.4 仍未由本轮证明
+
+- 真机 HAL 是否按 16:9 目标返回 1920×1080（而回退到 4:3）仍需真机确认；仪器测试只证明选择器携带了正确的 `AspectRatioStrategy`。
+- `cameraIdFor` 使用 `CameraSelector.filter()` 预测绑定 ID，与 CameraX 实际选择一致；真实多后置设备上的物理切换仍需真机走查。
+- 1:1/3:2 传感器比例只能落到最近的标准画幅（CameraX 公开 API 仅支持 4:3/16:9），标签显示等比例缩放后的尺寸，实际出图可能由 HAL 选择同画幅的相邻分辨率。

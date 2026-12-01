@@ -152,22 +152,33 @@ sealed interface CapturePairResult {
 **语义**：单路失败时成功帧必须保留，由界面按单图落盘并说明原因；`Both` 保留两张，继续走合成。
 
 ```kotlin
+enum class CaptureAspect { RATIO_4_3, RATIO_16_9 }   // CameraX 公开 API 只能表达这两档
 data class CaptureResolution(val back: ImageSize, val front: ImageSize?) {
-    fun forRole(role: LensRole): ImageSize      // 前置能力未知时回退到 FALLBACK
+    fun forRole(role: LensRole): ImageSize            // 前置能力未知时回退到 FALLBACK
+    fun aspectForRole(role: LensRole): CaptureAspect  // 与 forRole 同一尺寸推导
 }
 object CaptureResolutionPolicy {
     const val CONCURRENT_MAX_WIDTH = 1920
     const val CONCURRENT_MAX_HEIGHT = 1440
     val FALLBACK: ImageSize                     // 1920×1440
-    fun resolve(mode: CaptureMode, pair: ConcurrentPair?, cameras: List<CameraSummary>): CaptureResolution
+    fun resolve(mode: CaptureMode, pair: ConcurrentPair?, cameras: List<CameraSummary>,
+                backId: String? = null, frontId: String? = null): CaptureResolution
+    fun standardAspectFor(size: ImageSize): CaptureAspect
 }
 ```
 
-**语义**：并发每路取 `min(1920×1440, 该路 pair max JPEG)`，任何一路都绝不超过自己的 pair 上限；
-单摄与顺序拍摄取对应 `CameraSummary.maxJpegSize`（顺序两路各自计算，成片长边由
-`ImagePipeline.MAX_LONG_SIDE = 2560` 另行夹取）；`CameraSummary` 缺失或 `maxJpegSize` 无效时回退到
-`FALLBACK`（1920×1440），不猜测传感器能力。并发缺 pair 时按 `FALLBACK` 处理、`front = null`。
-绑定与取景页标签使用同一结果。
+**语义**：并发每路按 `min(1920/w, 1440/h)` 等比例收进 1920×1440，绝不改变宽高比、也不超过任一边，
+因此 16:9 的 pair 得到 1920×1080 而不是 1920×1440；单摄与顺序拍摄取对应
+`CameraSummary.maxJpegSize`（顺序两路各自计算，成片长边由 `ImagePipeline.MAX_LONG_SIDE = 2560`
+另行夹取）；`CameraSummary` 缺失或 `maxJpegSize` 无效时回退到 `FALLBACK`（1920×1440），不猜测传感器
+能力。`backId`/`frontId` 是 CameraX 真正绑定的物理 camera ID：单摄/顺序据此在多后置机型上选对摘要，
+只有缺失时才退回首台同 facing 相机；并发忽略这两个参数，始终以 pair 声明为上限。`front` 只在单摄模式
+为 null；并发/顺序即使尺寸未知也返回 `FALLBACK`，保证前置流不会从标签里消失。绑定与取景页标签使用
+同一份结果与同一套画幅推导。
+
+`standardAspectFor` 按长边比取最近的 4:3 或 16:9（1:1、3:2 等落到更近的一档），
+`core:camera` 的 `photoResolutionSelector(target, aspect)` 把它与目标尺寸成对写进
+`ResolutionSelector`；只设 `ResolutionStrategy` 会沿用 CameraX 默认 4:3 而过滤掉 16:9 目标。
 
 ---
 
@@ -243,12 +254,15 @@ class CameraController(context: Context, session: CameraSession) {
     fun manualRanges(): ManualRanges?; suspend fun applyManual(settings: ManualSettings)
     fun setTorch(on: Boolean); fun setZoom(ratio: Float); fun focus(x: Float, y: Float)
 }
+
+fun photoResolutionSelector(target: ImageSize, aspect: CaptureAspect): ResolutionSelector
 ```
 
 **约束**
 
 - 绑定/解绑只在主线程且串行：`CameraSession.withLease { }` 用进程级租约互斥并把块限定在 `Dispatchers.Main`；`CameraSession.provider()` 使用独立 Mutex，租约内可以安全调用。租约内只能调用 `releaseLocked()`，禁止嵌套 `withLease`。`RawCapturer.captureDng` 同样在租约内执行。`unbindAll()` 是进程级操作，只有 `CameraController` 与 `CameraSession` 调用。
-- 照片绑定尺寸由 `CaptureResolutionPolicy.resolve(mode, pair, capabilities.cameras)` 决定：并发每路 `min(1920×1440, pair 该路上限)`，单摄/顺序按 `CameraSummary.maxJpegSize` 申请（成片长边仍由 `ImagePipeline` 夹到 2560）。`openPhoto` / `bindLens` 都接收 `CameraCapabilities`，翻转后按新角色重算目标，不沿用上一路尺寸。
+- 照片绑定尺寸由 `CaptureResolutionPolicy.resolve(mode, pair, capabilities.cameras, backId, frontId)` 决定：并发每路按比例收进 1920×1440，单摄/顺序按 `CameraSummary.maxJpegSize` 申请（成片长边仍由 `ImagePipeline` 夹到 2560）。`openPhoto` / `bindLens` 都接收 `CameraCapabilities`，单摄/顺序用 `CameraSelector.filter()` 找到真正会绑定的 camera ID 再选摘要；翻转后按新角色重算目标，不沿用上一路尺寸。
+- 每路 `ImageCapture` 的 `ResolutionSelector` 同时设置 `ResolutionStrategy` 与匹配的 `AspectRatioStrategy`（`photoResolutionSelector(target, aspect)`）；缺少画幅会沿用默认 4:3，把 16:9 目标过滤掉。
 - 并发绑定失败抛 `CaptureFailure(recoverable = true)`，调用方必须走降级，**不允许静默降级**。
 - `captureBoth` 在 `supervisorScope` 内用两个独立 `async` 并行发起两路 `takePicture`，单路超时 15 秒；每路只捕获非取消异常，一路失败不取消另一路，由 `CaptureResultAggregator` 汇总。`CancellationException` 一律向上传递，不转成 `Failed`。
 - 单路成功按单图渲染落盘：`PrimaryOnly` 提示「副画面失败，已保存主画面」，`SecondaryOnly` 提示「主画面失败，已保存副画面」；`Failed` 显示错误。顺序拍摄第二张失败时先保存第一张，保存也失败则保留第一张与 `AWAITING_FLIP` 供重试。
@@ -461,7 +475,7 @@ object PreviewGrade     { fun colorMatrix(look: StyleLook): ColorMatrix? }   // 
 object WatermarkPainter { fun paint(bitmap: Bitmap, text: String) }
 ```
 
-**约束**：`ImagePipeline.render` 全部在 `Dispatchers.Default` 执行，不落中间文件；输出长边默认 2560（约 300 万像素），原图字节原样保留。
+**约束**：`ImagePipeline.render` 全部在 `Dispatchers.Default` 执行，不落中间文件；输出长边默认 2560（约 300 万像素），原图字节原样保留。`JpegIo.decode` 的 `inSampleSize` 由 `JpegSampling.sampleSizeFor` 计算：长边超过 `maxLongSide` 就继续减半，**解码后的长边一定 <= 上限**（4032 在 2560 上限下按 2 采样，得 2016），所以单摄/顺序提升到传感器上限后，中间位图内存仍被 2560 约束。
 
 **Ultra HDR 语义**：`GainmapInspector` 是 `core:render` 定义的只读端口，Android 实现
 `AndroidGainmapInspector` 留在 `app` 并由 `AppGraph` 注入，避免 `core:render -> core:camera`。
@@ -673,8 +687,9 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 相机顶栏分两行：第一行是模式/分辨率信息（占满可用宽度；320dp + fontScale 1.3 下按需换行，不省略、
 不截断），第二行是 Manual、闪光灯、设备能力、设置、相册五枚 48dp 控件；360dp 窄屏也能完整显示，
 不压缩图标命中区。分辨率标签直接来自 `CaptureResolutionPolicy.resolve`，与真实绑定一致：并发显示
-`min(1920×1440, pair)` 的每路尺寸（不再显示并发传感器全尺寸），单摄/顺序显示传感器上限。状态/错误
-提示同样允许换行，`maxLines` 只在确有语义边界时限制。
+按比例收进 1920×1440 后的每路尺寸（16:9 为 1920×1080，不再显示并发传感器全尺寸）；单摄显示后置
+传感器上限；顺序显示后置与前置两路尺寸，前置元数据缺失时显示 `FALLBACK`（1920×1440）而不是从标签里
+消失。状态/错误提示同样允许换行，`maxLines` 只在确有语义边界时限制。
 `SegmentedRow` 的选项在可用宽度不足时换行到下一行，保持每个选项至少 48dp，不压缩字形或裁剪标签。
 
 `StyleStrip` 的风格名通过 `StylePreset.name(chinese)` 选择语言。语言裁决统一走

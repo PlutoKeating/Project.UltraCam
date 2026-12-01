@@ -145,7 +145,7 @@ captures/references.json         （临时文件 + 原子替换）
 - HDR 原片先发布、SDR 处理版后走私有原图事务；SDR 失败不回滚已发布的 HDR 原片，重试复用同一 URI。
 - 拍照边界把拍摄/渲染/MediaStore 异常转成界面错误；`CancellationException` 继续抛出，不转成 `Failed`，也不被界面吞掉。
 
-**尺寸策略**：由 `CaptureResolutionPolicy`（`core:model`）唯一裁决。并发每路向 HAL 申请 `min(1920×1440, 该路 sensor max JPEG)`；单摄与顺序拍摄按各自 `CameraSummary.maxJpegSize` 申请（前置按实际能力，可能 640×480），成片再由 `ImagePipeline` 把长边夹到 2560。探测数据缺失或无效时回退到 1920×1440。绑定（`openPhoto` / `bindLens`）与取景页顶部标签消费同一份策略结果，因此并发模式不会再显示或申请传感器全尺寸。
+**尺寸策略**：由 `CaptureResolutionPolicy`（`core:model`）唯一裁决。并发每路按 `min(1920/w, 1440/h)` 等比例收进 1920×1440（16:9 得到 1920×1080，绝不改变宽高比），并同时设置匹配的 `AspectRatioStrategy`；单摄与顺序拍摄按各自 `CameraSummary.maxJpegSize` 申请（前置按实际能力，可能 640×480；多后置机型按真实绑定的 camera ID 选摘要），成片再由 `ImagePipeline` 把长边夹到 2560，`JpegIo` 的解码采样保证中间位图长边也不超过该上限。探测数据缺失或无效时回退到 1920×1440。绑定（`openPhoto` / `bindLens`）与取景页顶部标签消费同一份策略结果，因此并发模式不会再显示或申请传感器全尺寸，顺序模式也不会丢掉前置流。
 
 ## 5. 双摄视频管线
 
