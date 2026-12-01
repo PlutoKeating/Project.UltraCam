@@ -69,6 +69,7 @@ import com.ultracam.app.core.camera.RawCaptureMode
 import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.CaptureFormat
+import com.ultracam.app.core.model.CaptureResolutionPolicy
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.DegradeReason
 import com.ultracam.app.core.model.LayoutPreset
@@ -481,13 +482,19 @@ private fun CaptureTopBar(
 }
 
 private fun resolutionLabel(state: CaptureUiState): String {
-    val pair = state.capabilities?.concurrentPair
-    return when {
-        state.videoMode -> "FHD · 30"
-        pair != null && state.mode == CaptureMode.CONCURRENT ->
-            "${pair.backMaxJpeg.width}×${pair.backMaxJpeg.height} / ${pair.frontMaxJpeg.width}×${pair.frontMaxJpeg.height}"
-        else -> state.capabilities?.cameras?.firstOrNull()?.maxJpegSize
-            ?.let { "${it.width}×${it.height}" } ?: "—"
+    if (state.videoMode) return "FHD · 30"
+    val capabilities = state.capabilities ?: return "—"
+    // 标签必须与真实绑定一致：并发是 min(1920×1440, pair)，单摄/顺序是传感器上限夹到 2560。
+    val resolution = CaptureResolutionPolicy.resolve(
+        mode = state.mode,
+        pair = capabilities.concurrentPair,
+        cameras = capabilities.cameras,
+    )
+    val front = resolution.front
+    return if (front == null) {
+        "${resolution.back.width}×${resolution.back.height}"
+    } else {
+        "${resolution.back.width}×${resolution.back.height} / ${front.width}×${front.height}"
     }
 }
 

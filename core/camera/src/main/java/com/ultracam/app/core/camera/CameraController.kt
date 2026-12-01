@@ -35,9 +35,12 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import com.ultracam.app.core.model.CameraCapabilities
 import com.ultracam.app.core.model.CameraIds
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.CapturePairResult
+import com.ultracam.app.core.model.CaptureResolution
+import com.ultracam.app.core.model.CaptureResolutionPolicy
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.ImageSize
@@ -163,29 +166,32 @@ class CameraController(
         mode: CaptureMode,
         pair: ConcurrentPair?,
         layout: CompositeLayout,
+        capabilities: CameraCapabilities,
         ultraHdr: Boolean = false,
     ): CaptureMode = session.withLease {
         releaseLocked()
         val cameraProvider = session.provider()
         provider = cameraProvider
         cameraProvider.unbindAll()
+        // 尺寸由策略统一裁决：并发按 pair 与平台上限取小，单摄/顺序取传感器上限。
+        val resolution = CaptureResolutionPolicy.resolve(mode, pair, capabilities.cameras)
 
         when (mode) {
             CaptureMode.CONCURRENT -> {
                 if (pair == null) {
                     throw CaptureFailure("本机没有可用的前后并发行，无法开启双摄", recoverable = true)
                 }
-                bindConcurrent(cameraProvider, owner, host, pair, layout)
+                bindConcurrent(cameraProvider, owner, host, pair, layout, resolution)
                 boundMode = CaptureMode.CONCURRENT
             }
 
             CaptureMode.SEQUENTIAL -> {
-                bindSingle(cameraProvider, owner, host, primaryRoleOf(layout), ultraHdr)
+                bindSingle(cameraProvider, owner, host, primaryRoleOf(layout), resolution, ultraHdr)
                 boundMode = CaptureMode.SEQUENTIAL
             }
 
             CaptureMode.SINGLE_BACK -> {
-                bindSingle(cameraProvider, owner, host, LensRole.BACK, ultraHdr)
+                bindSingle(cameraProvider, owner, host, LensRole.BACK, resolution, ultraHdr)
                 boundMode = CaptureMode.SINGLE_BACK
             }
         }
@@ -202,11 +208,14 @@ class CameraController(
         owner: androidx.lifecycle.LifecycleOwner,
         host: CameraPreviewHost,
         role: LensRole,
+        capabilities: CameraCapabilities,
         ultraHdr: Boolean = false,
     ) = session.withLease {
         val cameraProvider = provider ?: session.provider().also { provider = it }
         cameraProvider.unbindAll()
-        bindSingle(cameraProvider, owner, host, role, ultraHdr)
+        // 顺序拍摄的每一路都按各自传感器上限申请，不沿用上一路的尺寸。
+        val resolution = CaptureResolutionPolicy.resolve(CaptureMode.SEQUENTIAL, null, capabilities.cameras)
+        bindSingle(cameraProvider, owner, host, role, resolution, ultraHdr)
     }
 
     private fun bindSingle(
@@ -214,6 +223,7 @@ class CameraController(
         owner: androidx.lifecycle.LifecycleOwner,
         host: CameraPreviewHost,
         role: LensRole,
+        resolution: CaptureResolution,
         ultraHdr: Boolean = false,
     ) {
         val preview = Preview.Builder()
@@ -221,7 +231,7 @@ class CameraController(
             .build()
         val captureBuilder = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-            .setResolutionSelector(captureResolutionSelector())
+            .setResolutionSelector(captureResolutionSelector(resolution.forRole(role)))
             .setTargetRotation(Surface.ROTATION_0)
         if (ultraHdr) {
             // JPEG_R：保留相机原生 HDR 增益图。这一档不做应用侧调色，否则增益图会丢。
@@ -246,6 +256,7 @@ class CameraController(
         host: CameraPreviewHost,
         pair: ConcurrentPair,
         layout: CompositeLayout,
+        resolution: CaptureResolution,
     ) {
         val primary = if (layout.primaryIsBack) LensRole.BACK else LensRole.FRONT
         val secondary = if (layout.primaryIsBack) LensRole.FRONT else LensRole.BACK
@@ -256,12 +267,12 @@ class CameraController(
         val pipPreview = Preview.Builder().setTargetRotation(Surface.ROTATION_0).build()
         val mainShot = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-            .setResolutionSelector(captureResolutionSelector())
+            .setResolutionSelector(captureResolutionSelector(resolution.forRole(primary)))
             .setTargetRotation(Surface.ROTATION_0)
             .build()
         val pipShot = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-            .setResolutionSelector(captureResolutionSelector())
+            .setResolutionSelector(captureResolutionSelector(resolution.forRole(secondary)))
             .setTargetRotation(Surface.ROTATION_0)
             .build()
 
@@ -659,10 +670,10 @@ class CameraController(
     private fun primaryRoleOf(layout: CompositeLayout): LensRole =
         if (layout.primaryIsBack) LensRole.BACK else LensRole.FRONT
 
-    private fun captureResolutionSelector(): ResolutionSelector = ResolutionSelector.Builder()
+    private fun captureResolutionSelector(target: ImageSize): ResolutionSelector = ResolutionSelector.Builder()
         .setResolutionStrategy(
             ResolutionStrategy(
-                Size(CONCURRENT_MAX_WIDTH, CONCURRENT_MAX_HEIGHT),
+                Size(target.width, target.height),
                 ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
             ),
         )
@@ -670,10 +681,6 @@ class CameraController(
 
     companion object {
         private const val TAG = "UltraCam:Camera"
-
-        /** AOSP 保证的前后并发流上限：1440p JPEG。 */
-        const val CONCURRENT_MAX_WIDTH = 1920
-        const val CONCURRENT_MAX_HEIGHT = 1440
         private const val CAPTURE_TIMEOUT_MS = 15_000L
         private const val FOCUS_AUTO_CANCEL_SECONDS = 5L
     }

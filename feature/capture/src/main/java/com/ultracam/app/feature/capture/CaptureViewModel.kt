@@ -533,7 +533,7 @@ class CaptureViewModel(
             // 双摄录像被关掉或本会话已经降级时，只绑定单后置；录像本身仍然可用。
             val pair = if (state.dualVideoAllowed) capabilities.concurrentPair else null
             try {
-                bindSession(owner, host, state, pair, layout, ultraHdrActive)
+                bindSession(owner, host, state, pair, layout, capabilities, ultraHdrActive)
             } catch (error: CaptureFailure) {
                 onSessionFailure(error, capabilities)
                 return@launch
@@ -558,12 +558,13 @@ class CaptureViewModel(
         state: CaptureSessionState,
         pair: ConcurrentPair?,
         layout: CompositeLayout,
+        capabilities: CameraCapabilities,
         ultraHdr: Boolean,
     ) {
         if (state.videoMode) {
             controller.openVideo(owner, pair, layout)
         } else {
-            controller.openPhoto(owner, host, state.mode, pair, layout, ultraHdr)
+            controller.openPhoto(owner, host, state.mode, pair, layout, capabilities, ultraHdr)
         }
     }
 
@@ -591,7 +592,7 @@ class CaptureViewModel(
         sequentialHdr?.disableAll()
         mutableState.value = mutableState.value.copy(hdrNote = HdrNotice.CAMERA_REJECTED)
         return try {
-            bindSession(owner, host, state, pair, layout, ultraHdr = false)
+            bindSession(owner, host, state, pair, layout, capabilities, ultraHdr = false)
             true
         } catch (error: CaptureFailure) {
             onSessionFailure(error, capabilities)
@@ -956,6 +957,7 @@ class CaptureViewModel(
         val host = host ?: return
         if (mutableState.value.sequentialStage != SequentialStage.AWAITING_FLIP) return
         viewModelScope.launch {
+            val capabilities = mutableState.value.capabilities ?: return@launch
             mutableState.value = mutableState.value.copy(busyReason = BusyReason.SWITCHING_LENS)
             val target = if (mutableState.value.layout.primaryIsBack) LensRole.FRONT else LensRole.BACK
             watchdog.stop()
@@ -964,6 +966,7 @@ class CaptureViewModel(
                     owner,
                     host,
                     target,
+                    capabilities,
                     ultraHdr = sequentialHdr?.hdrFor(target) ?: false,
                 )
                 // 翻转后绑定的是新物理相机，看门狗必须重新观察。
@@ -1082,6 +1085,7 @@ class CaptureViewModel(
     private suspend fun restoreSequentialLens() {
         val owner = owner ?: return
         val host = host ?: return
+        val capabilities = mutableState.value.capabilities ?: return
         watchdog.stop()
         try {
             val role = if (mutableState.value.layout.primaryIsBack) LensRole.BACK else LensRole.FRONT
@@ -1089,6 +1093,7 @@ class CaptureViewModel(
                 owner,
                 host,
                 role,
+                capabilities,
                 ultraHdr = sequentialHdr?.hdrFor(role) ?: false,
             )
             watchdog.watch(controller.activeCameraInfos, ::onDegrade)
@@ -1109,20 +1114,21 @@ class CaptureViewModel(
         owner: androidx.lifecycle.LifecycleOwner,
         host: CameraPreviewHost,
         role: LensRole,
+        capabilities: CameraCapabilities,
         ultraHdr: Boolean,
     ) {
         if (!ultraHdr) {
-            controller.bindLens(owner, host, role, ultraHdr = false)
+            controller.bindLens(owner, host, role, capabilities, ultraHdr = false)
             return
         }
         try {
-            controller.bindLens(owner, host, role, ultraHdr = true)
+            controller.bindLens(owner, host, role, capabilities, ultraHdr = true)
         } catch (error: IllegalArgumentException) {
             onLensFormatRejected(role)
-            controller.bindLens(owner, host, role, ultraHdr = false)
+            controller.bindLens(owner, host, role, capabilities, ultraHdr = false)
         } catch (error: UnsupportedOperationException) {
             onLensFormatRejected(role)
-            controller.bindLens(owner, host, role, ultraHdr = false)
+            controller.bindLens(owner, host, role, capabilities, ultraHdr = false)
         }
     }
 
