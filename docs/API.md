@@ -151,6 +151,24 @@ sealed interface CapturePairResult {
 
 **语义**：单路失败时成功帧必须保留，由界面按单图落盘并说明原因；`Both` 保留两张，继续走合成。
 
+```kotlin
+data class CaptureResolution(val back: ImageSize, val front: ImageSize?) {
+    fun forRole(role: LensRole): ImageSize      // 前置能力未知时回退到 FALLBACK
+}
+object CaptureResolutionPolicy {
+    const val CONCURRENT_MAX_WIDTH = 1920
+    const val CONCURRENT_MAX_HEIGHT = 1440
+    val FALLBACK: ImageSize                     // 1920×1440
+    fun resolve(mode: CaptureMode, pair: ConcurrentPair?, cameras: List<CameraSummary>): CaptureResolution
+}
+```
+
+**语义**：并发每路取 `min(1920×1440, 该路 pair max JPEG)`，任何一路都绝不超过自己的 pair 上限；
+单摄与顺序拍摄取对应 `CameraSummary.maxJpegSize`（顺序两路各自计算，成片长边由
+`ImagePipeline.MAX_LONG_SIDE = 2560` 另行夹取）；`CameraSummary` 缺失或 `maxJpegSize` 无效时回退到
+`FALLBACK`（1920×1440），不猜测传感器能力。并发缺 pair 时按 `FALLBACK` 处理、`front = null`。
+绑定与取景页标签使用同一结果。
+
 ---
 
 ## core/camera
@@ -212,8 +230,10 @@ class CameraController(context: Context, session: CameraSession) {
     val mode: CaptureMode; val primaryRole: LensRole; val activeCamera: Camera?
     val activeCameraInfos: List<CameraInfo>   // 并发=选中的两个物理相机；单摄=activeCamera.cameraInfo
     suspend fun openPhoto(owner, host: CameraPreviewHost, mode: CaptureMode,
-                          pair: ConcurrentPair?, layout: CompositeLayout, ultraHdr: Boolean = false): CaptureMode
-    suspend fun bindLens(owner, host, role: LensRole)          // 顺序拍摄翻转镜头
+                          pair: ConcurrentPair?, layout: CompositeLayout,
+                          capabilities: CameraCapabilities, ultraHdr: Boolean = false): CaptureMode
+    suspend fun bindLens(owner, host, role: LensRole, capabilities: CameraCapabilities,
+                         ultraHdr: Boolean = false)          // 顺序拍摄翻转镜头
     suspend fun captureBoth(flash: FlashSetting): CapturePairResult
     suspend fun captureOne(flash: FlashSetting): Shot
     suspend fun openVideo(owner, host, pair: ConcurrentPair?, layout: CompositeLayout): Boolean
@@ -228,6 +248,7 @@ class CameraController(context: Context, session: CameraSession) {
 **约束**
 
 - 绑定/解绑只在主线程且串行：`CameraSession.withLease { }` 用进程级租约互斥并把块限定在 `Dispatchers.Main`；`CameraSession.provider()` 使用独立 Mutex，租约内可以安全调用。租约内只能调用 `releaseLocked()`，禁止嵌套 `withLease`。`RawCapturer.captureDng` 同样在租约内执行。`unbindAll()` 是进程级操作，只有 `CameraController` 与 `CameraSession` 调用。
+- 照片绑定尺寸由 `CaptureResolutionPolicy.resolve(mode, pair, capabilities.cameras)` 决定：并发每路 `min(1920×1440, pair 该路上限)`，单摄/顺序按 `CameraSummary.maxJpegSize` 申请（成片长边仍由 `ImagePipeline` 夹到 2560）。`openPhoto` / `bindLens` 都接收 `CameraCapabilities`，翻转后按新角色重算目标，不沿用上一路尺寸。
 - 并发绑定失败抛 `CaptureFailure(recoverable = true)`，调用方必须走降级，**不允许静默降级**。
 - `captureBoth` 在 `supervisorScope` 内用两个独立 `async` 并行发起两路 `takePicture`，单路超时 15 秒；每路只捕获非取消异常，一路失败不取消另一路，由 `CaptureResultAggregator` 汇总。`CancellationException` 一律向上传递，不转成 `Failed`。
 - 单路成功按单图渲染落盘：`PrimaryOnly` 提示「副画面失败，已保存主画面」，`SecondaryOnly` 提示「主画面失败，已保存副画面」；`Failed` 显示错误。顺序拍摄第二张失败时先保存第一张，保存也失败则保留第一张与 `AWAITING_FLIP` 供重试。
@@ -651,7 +672,9 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 
 相机顶栏分两行：第一行是模式/分辨率信息（占满可用宽度；320dp + fontScale 1.3 下按需换行，不省略、
 不截断），第二行是 Manual、闪光灯、设备能力、设置、相册五枚 48dp 控件；360dp 窄屏也能完整显示，
-不压缩图标命中区。状态/错误提示同样允许换行，`maxLines` 只在确有语义边界时限制。
+不压缩图标命中区。分辨率标签直接来自 `CaptureResolutionPolicy.resolve`，与真实绑定一致：并发显示
+`min(1920×1440, pair)` 的每路尺寸（不再显示并发传感器全尺寸），单摄/顺序显示传感器上限。状态/错误
+提示同样允许换行，`maxLines` 只在确有语义边界时限制。
 `SegmentedRow` 的选项在可用宽度不足时换行到下一行，保持每个选项至少 48dp，不压缩字形或裁剪标签。
 
 `StyleStrip` 的风格名通过 `StylePreset.name(chinese)` 选择语言。语言裁决统一走

@@ -1158,3 +1158,54 @@ git diff --check
   相册 ViewModel 删除旁路。
 - 英文 CJK 扫描只覆盖拍摄页；其他页面已由各自资源与既有测试约束，仍建议真机切换语言走查。
 - 权限测试通过系统授权窗口包名确认请求已启动，不替代人工确认系统文案。
+
+---
+
+## 17. 模式感知分辨率策略（性能 Task 1，2026-12-01）
+
+### 17.1 范围
+
+- 新增 `core:model` 的 `CaptureResolution` / `CaptureResolutionPolicy`：并发每路
+  `min(1920×1440, 该路 pair max JPEG)`；单摄与顺序拍摄取对应 `CameraSummary.maxJpegSize`
+  （成片长边仍由 `ImagePipeline` 夹到 2560）；`CameraSummary` 缺失或 `maxJpegSize` 无效时
+  回退 1920×1440。
+- `CameraController.openPhoto` / `bindLens` 接收 `CameraCapabilities`，用策略结果构造每路
+  `ResolutionSelector`；顺序拍摄翻转后按新角色重算，不沿用上一路尺寸。
+- `CaptureScreen.resolutionLabel` 与绑定共用同一策略：并发标签从传感器全尺寸改为
+  `1920×1440 / 1920×1080`（本机 fixture），单摄/顺序标签保持真实绑定尺寸。
+- 对应截图基线已按新标签重新生成（只有 3 张并发基线变化）；`CaptureTopBarLayoutTest`
+  的并发期望文案同步更新。
+
+### 17.2 RED → GREEN
+
+| 初始状态 | 观察 |
+|---|---|
+| 只写 `CaptureResolutionPolicyTest`、未写策略 | `:core:model:testDebugUnitTest --tests '*CaptureResolutionPolicyTest'` 编译失败：`Unresolved reference 'CaptureResolution'`（9 个用例全部未执行） |
+| 实现策略后 | 同上命令通过，`tests=9 failures=0`；覆盖 pair 小于/大于 1920×1440、每路不超过自己的 pair 上限、单摄/顺序全分辨率、缺摘要、无效摘要、并发缺 pair |
+
+### 17.3 GREEN（最终门控）
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew \
+  :core:model:testDebugUnitTest :core:camera:assembleDebug \
+  :feature:capture:assembleDebug :app:assembleDebug
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest lintDebug assembleDebug
+python3 tools/typecheck.py
+bash tools/jvm_tests.sh
+```
+
+| 项 | 结果 |
+|---|---|
+| 根 `testDebugUnitTest` | **232/232**，0 failure / 0 error / 0 skipped（新增 9 项策略测试） |
+| `lintDebug` | **0 errors / 11 warnings** |
+| `assembleDebug` | 通过 |
+| `python3 tools/typecheck.py` | exit 0，95 个 Kotlin 文件 |
+| `bash tools/jvm_tests.sh` | `OK (201 tests)` |
+| `:feature:capture:updateDebugScreenshotTestDefaultTestSuite` | 3 张并发基线重新生成；确认标签为 `1920×1440 / 1920×1080`，顺序基线未变（`4032×3024`） |
+| `:feature:capture:connectedDebugAndroidTest`（emulator-5556，API 34） | **24/24**，含 `CaptureTopBarLayoutTest` 的并发标签与 320/360/412dp 换行断言 |
+
+### 17.4 仍未由本轮证明
+
+- 真机 HAL 是否接受并返回策略目标尺寸（尤其是 `min(1920×1440, pair)` 与实际前置 640×480）
+  仍需按第 5 节真机走查；本轮只证明选择器目标与标签使用的是同一份策略。
+- 顺序拍摄两路各自的输出尺寸只在策略层断言；`bindLens` 的真实物理切换仍需真机验证。
