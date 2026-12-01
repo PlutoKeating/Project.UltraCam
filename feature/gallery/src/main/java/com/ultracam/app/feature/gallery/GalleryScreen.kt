@@ -65,8 +65,8 @@ data class GalleryUiState(
 )
 
 /**
- * 相册只依赖这三个动作。生产实现是 [MediaStoreGalleryDataSource]，
- * 测试可以注入内存实现来验证刷新、重试与删除顺序。
+ * 相册只依赖列表查询与 captureId 解析。生产实现是 [MediaStoreGalleryDataSource]，
+ * 测试可以注入内存实现来验证刷新、重试与可见项缩略图。
  */
 interface GalleryDataSource {
     suspend fun items(
