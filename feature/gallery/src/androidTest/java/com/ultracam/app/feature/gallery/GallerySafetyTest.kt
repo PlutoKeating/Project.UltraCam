@@ -1,0 +1,170 @@
+package com.ultracam.app.feature.gallery
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ultracam.app.core.storage.GalleryItem
+import com.ultracam.app.ui.theme.UltraCamTheme
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * 相册与详情页的安全交互契约：
+ * - 删除必须二次确认，取消不删；
+ * - 没有原图时整块编辑区禁用，只保留查看/分享/删除；
+ * - 读取失败给出重试入口；
+ * - 相册只把实际布局出来的区间交给缩略图加载器。
+ */
+@RunWith(AndroidJUnit4::class)
+class GallerySafetyTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun renderDetail(
+        state: DetailUiState,
+        onDelete: () -> Unit = {},
+        onRetry: () -> Unit = {},
+    ) {
+        composeRule.setContent {
+            UltraCamTheme {
+                DetailContent(
+                    state = state,
+                    onBack = {},
+                    onShare = {},
+                    onDelete = onDelete,
+                    onRetry = onRetry,
+                    onSelectStyle = {},
+                    onIntensity = {},
+                    onLayoutPreset = {},
+                    onSwapPrimary = {},
+                    onSaveAsNew = {},
+                )
+            }
+        }
+    }
+
+    @Test
+    fun deleteRequiresConfirmationAndCancelKeepsPhoto() {
+        val deletes = AtomicInteger(0)
+        renderDetail(
+            state = DetailUiState(loading = false, canReEdit = true),
+            onDelete = { deletes.incrementAndGet() },
+        )
+
+        composeRule.onNodeWithTag("detail_delete").performClick()
+        composeRule.onNodeWithTag("detail_delete_dialog").assertExists()
+        composeRule.onNodeWithTag("detail_delete_cancel").performClick()
+        composeRule.onNodeWithTag("detail_delete_dialog").assertDoesNotExist()
+        assertEquals("cancel must not delete", 0, deletes.get())
+
+        composeRule.onNodeWithTag("detail_delete").performClick()
+        composeRule.onNodeWithTag("detail_delete_confirm").performClick()
+        assertEquals("confirm deletes exactly once", 1, deletes.get())
+        composeRule.onNodeWithTag("detail_delete_dialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun readOnlyDetailDisablesEveryEditControl() {
+        renderDetail(state = DetailUiState(loading = false, canReEdit = false))
+
+        listOf(
+            "detail_style_strip",
+            "detail_intensity",
+            "detail_layout",
+            "detail_swap",
+            "detail_save",
+        ).forEach { tag ->
+            composeRule.onNodeWithTag(tag).assertIsNotEnabled()
+        }
+        composeRule.onNodeWithTag("detail_read_only").assertExists()
+        // 查看/分享/删除仍然可用：只读不等于把整页锁死。
+        composeRule.onNodeWithTag("detail_delete").assertExists()
+    }
+
+    @Test
+    fun loadFailureOffersRetry() {
+        val retries = AtomicInteger(0)
+        renderDetail(
+            state = DetailUiState(loading = false, error = "读取失败"),
+            onRetry = { retries.incrementAndGet() },
+        )
+
+        composeRule.onNodeWithTag("detail_error").assertExists()
+        composeRule.onNodeWithTag("detail_retry").performClick()
+        assertEquals(1, retries.get())
+    }
+
+    @Test
+    fun galleryLoadFailureOffersRetry() {
+        val retries = AtomicInteger(0)
+        composeRule.setContent {
+            UltraCamTheme {
+                GalleryContent(
+                    state = GalleryUiState(loading = false, error = "读取失败"),
+                    onBack = {},
+                    onOpen = {},
+                    onRetry = { retries.incrementAndGet() },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("gallery_retry").performClick()
+        assertEquals(1, retries.get())
+    }
+
+    @Test
+    fun galleryReportsOnlyLaidOutItems() {
+        val items = (0 until 9).map { index ->
+            GalleryItem(
+                uri = Uri.parse("content://preview/photo-$index"),
+                displayName = "Photo $index",
+                addedAtMillis = index.toLong(),
+                width = 1000,
+                height = 1000,
+                captureId = null,
+            )
+        }
+        val firstVisible = AtomicInteger(-1)
+        val visibleCount = AtomicInteger(0)
+
+        composeRule.setContent {
+            UltraCamTheme {
+                Box(Modifier.width(360.dp).height(240.dp)) {
+                    GalleryContent(
+                        state = GalleryUiState(loading = false, items = items),
+                        onBack = {},
+                        onOpen = {},
+                        onVisibleRange = { first, count ->
+                            firstVisible.set(first)
+                            visibleCount.set(count)
+                        },
+                    )
+                }
+            }
+        }
+
+        composeRule.waitUntil(5_000) { visibleCount.get() > 0 }
+        assertEquals(0, firstVisible.get())
+        assertTrue(
+            "only laid-out cells should be reported, got ${visibleCount.get()}",
+            visibleCount.get() < items.size,
+        )
+
+        composeRule.onNodeWithTag("gallery_grid").performScrollToIndex(8)
+        composeRule.waitUntil(5_000) { firstVisible.get() > 0 }
+    }
+}

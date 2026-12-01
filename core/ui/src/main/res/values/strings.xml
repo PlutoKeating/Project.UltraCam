@@ -5,6 +5,7 @@
     <!-- 通用 -->
     <string name="action_dismiss">点此关闭</string>
     <string name="action_retry">重试</string>
+    <string name="action_cancel">取消</string>
     <string name="action_back">返回</string>
     <string name="action_flash">闪光灯</string>
     <string name="action_capabilities">设备能力报告</string>
@@ -132,10 +133,20 @@
     <string name="gallery_loading">正在读取</string>
     <string name="gallery_empty_title">还没有照片</string>
     <string name="gallery_empty_body">拍下的成片会出现在这里</string>
+    <string name="gallery_system_note">RAW（DNG）与视频保存在系统相册的 DCIM/UltraCam；HEIF 与 HDR 取决于本机能力。</string>
+    <string name="gallery_load_failed">读取相册失败</string>
+    <string name="gallery_delete_failed">删除失败</string>
     <string name="detail_title">照片</string>
     <string name="detail_loading">正在载入</string>
     <string name="detail_missing">照片已不可读</string>
     <string name="detail_no_original">这张照片缺少原图，只能查看</string>
+    <string name="detail_load_failed">照片载入失败</string>
+    <string name="detail_render_failed">渲染失败</string>
+    <string name="detail_save_failed">保存失败</string>
+    <string name="detail_delete_failed">删除失败</string>
+    <string name="detail_delete_title">删除这张照片？</string>
+    <string name="detail_delete_body">照片会从系统相册移除；如果它引用的原图没有其他副本，私有原图也会一起删除。此操作无法撤销。</string>
+    <string name="detail_delete_confirm">删除</string>
     <string name="detail_save_as_new">保存为新照片</string>
     <string name="detail_saving">正在导出</string>
     <string name="detail_saved">已保存为新照片</string>
@@ -151,6 +162,11 @@
     <string name="settings_lut_importing">正在解析</string>
     <string name="settings_lut_remove">移除</string>
     <string name="settings_lut_remove_desc">移除 %1$s</string>
+    <string name="settings_lut_remove_title">移除这个 LUT？</string>
+    <string name="settings_lut_remove_body">%1$s 会从风格条和本地存储中删除，需要重新导入 .cube。此操作无法撤销。</string>
+    <string name="settings_lut_remove_confirm">移除</string>
+    <string name="settings_lut_delete_failed">移除 LUT 失败</string>
+    <string name="settings_formats_note">RAW（DNG）与视频写入系统相册的 DCIM/UltraCam；HEIF 与 HDR 取决于本机的编码器与相机格式支持。</string>
     <string name="settings_dual">前后同拍</string>
     <string name="settings_dual_desc">关闭后只用后置单摄，最省电也最稳</string>
     <string name="settings_mirror">前置镜像</string>

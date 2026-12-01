@@ -848,3 +848,101 @@ git diff --check
 
 - 单摄视频的分屏只影响照片版式与界面选择，不会进入 MP4；这是 CameraX 没有 composition 的客观结果。
 - 双摄合成视频的分屏仍被拒绝（快门禁用 + 说明），真机 MP4/PiP identity 仍按第 9.3 节验收。
+
+## 15. 相册与设置安全交互（UI Task 5，2026-12-01）
+
+### 15.1 环境与范围
+
+- API 34 模拟器（AVD `PixoTapTest`，`ro.build.version.sdk=34`），OpenJDK 17。
+- 新增/调整：相册列表与详情删除确认、LUT 移除确认、只读详情整块编辑区禁用、
+  相册返回刷新、加载失败重试、可见项缩略图窗口加载、相册/设置的格式说明。
+- 文件：`feature/gallery/.../GalleryScreen.kt`、`DetailScreen.kt`、
+  `feature/settings/.../SettingsScreen.kt`、`LutViewModel.kt`、
+  `core/ui/.../Controls.kt`（`SliderRow`/`HairlineSlider` 增加 `enabled`）、
+  双语 `strings.xml`、`app/.../UltraCamNavHost.kt`，以及新增
+  `feature/gallery/src/androidTest/.../GallerySafetyTest.kt` 与
+  `app/src/androidTest/.../GallerySettingsFlowTest.kt`。
+
+### 15.2 行为
+
+1. 详情删除与设置 LUT 移除都先弹确认；取消只关闭对话框，不调用删除回调。
+2. 没有原图的详情把风格条、强度、版式、主画面切换、另存为统一禁用；分享/删除仍可用。
+3. `GalleryViewModel.onResume()` 在导航返回时刷新；`GalleryScreen` 用
+   `rememberSaveable` 跳过首次 ON_RESUME，避免与构造时的首轮加载重复。
+4. 相册读取失败显示错误与「重试」；详情载入/渲染/删除失败同样给重试入口。
+5. `ThumbnailSource.visibleKeys()` 只返回 LazyGrid 实际可见区间加预取窗口；
+   ViewModel 取消离开窗口的 job、只允许当前窗口写回，并复用已完成缓存。
+6. 相册与设置都说明 RAW/视频位于系统相册的 `DCIM/UltraCam`，HEIF/HDR 依赖设备能力；
+   中英文资源同步。设置页 About 文案从低对比 `InkQuiet` 提升到 `InkSecondary`。
+
+### 15.3 RED
+
+首次运行 `:feature:gallery:connectedDebugAndroidTest` / `:app:connectedDebugAndroidTest`
+在编译期失败：`Unresolved reference 'DetailContent'`、`GalleryDataSource`、`ThumbnailSource`、
+`WindowThumbnailSource`、`onVisibleRange`、`settings_formats_note`、`gallery_system_note`
+以及 `GalleryViewModel` 构造参数。
+
+行为回退证据：
+
+| 临时回退 | 失败用例 | 观察 |
+|---|---|---|
+| 删除按钮直接调用 `onDelete` | `deleteRequiresConfirmationAndCancelKeepsPhoto` | `assertExists` 找不到 `detail_delete_dialog` |
+| `canEdit = true`（忽略 `canReEdit`） | `readOnlyDetailDisablesEveryEditControl` | `detail_style_strip` 的 `is not enabled` 断言失败 |
+| `GalleryViewModel.onResume()` 不调用 `refresh()` | `galleryRefreshesWhenResumedAfterDetail` | 5 秒内条目读取次数不增加 |
+| `visibleKeys()` 返回全部条目 | `visibleWindowLoadsOnlyVisibleThumbnailsAndCancelsLeavingJobs` | 离开窗口的 key 完成后仍写回缩略图，`assertFalse` 失败 |
+| 错误态移除 `RetryAction` | `galleryLoadFailureOffersRetry` | 找不到 `gallery_retry` 节点 |
+
+全部回退在最终门控前恢复，只提交最终状态。
+
+### 15.4 GREEN（最终门控）
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SERIAL=emulator-5556 ./gradlew \
+  :feature:capture:testDebugScreenshotTestDefaultTestSuite \
+  :feature:gallery:testDebugScreenshotTestDefaultTestSuite \
+  :feature:settings:testDebugScreenshotTestDefaultTestSuite \
+  :app:connectedDebugAndroidTest \
+  :feature:capture:connectedDebugAndroidTest \
+  :feature:gallery:connectedDebugAndroidTest \
+  :feature:settings:connectedDebugAndroidTest \
+  :feature:capabilities:connectedDebugAndroidTest \
+  :core:ui:testDebugUnitTest testDebugUnitTest lintDebug assembleDebug
+python3 tools/typecheck.py
+bash tools/jvm_tests.sh
+git diff --check
+```
+
+| 项 | 结果 |
+|---|---|
+| `:app:connectedDebugAndroidTest` | **33/33**（新增 `GallerySettingsFlowTest` 7 项） |
+| `:feature:gallery:connectedDebugAndroidTest` | **8/8**（新增 `GallerySafetyTest` 5 项） |
+| `:feature:settings:connectedDebugAndroidTest` | **2/2** |
+| `:feature:capture:connectedDebugAndroidTest` | **22/22** |
+| `:feature:capabilities:connectedDebugAndroidTest` | **1/1** |
+| 截图 suite（capture/gallery/settings） | 各 **6/6**（gallery 6 张与 settings 1 张基线随文案更新） |
+| 根 `testDebugUnitTest` | **219/219**，0 failure / 0 error / 0 skipped |
+| `lintDebug` | **0 errors / 11 warnings**（既有规则组，无新增） |
+| `assembleDebug` | 通过 |
+| `python3 tools/typecheck.py` | exit 0，93 个 Kotlin 文件，183 个资源 |
+| `bash tools/jvm_tests.sh` | `OK (192 tests)` |
+| `git diff --check` | clean |
+
+### 15.5 模拟器界面核对
+
+- 在 API 34 模拟器安装 Debug APK，授予相机/麦克风权限后：
+  - 设置页可见 `RAW (DNG) and videos are written to DCIM/UltraCam ... HEIF and HDR depend on ...`
+    的完整说明，未被底部裁切。
+  - 用一个仅含 index 的 LUT 条目打开设置页，点「Remove」出现
+    `Remove this LUT?` 对话框、完整说明与 `Remove`/`Cancel` 两个动作；取消后条目仍在。
+  - 相册空态可见 `RAW (DNG) and videos are saved to DCIM/UltraCam ...` 说明。
+- 模拟器没有可用相机，无法生成真实成片；详情删除确认由无状态 Compose 测试
+  （真实删除回调计数）与未改动的 `DetailViewModel.delete` 路径共同覆盖，真机相册删除仍需
+  按第 5.5 节走查。
+
+### 15.6 仍保留的风险
+
+- 相册列表没有新增删除手势，删除仍只在详情页；这是本任务的有意边界。
+- 缩略图取消/缓存由内存 `ThumbnailSource` 验证；真实 MediaStore `loadThumbnail` 的耗时与
+  Bitmap 内存峰值仍需真机观测。
+- `DetailViewModel.onResume()` 在无编辑时重新读取；若用户在分享面板停留期间外部删除了原图，
+  返回后会进入只读/载入失败态，而不是保留旧预览。

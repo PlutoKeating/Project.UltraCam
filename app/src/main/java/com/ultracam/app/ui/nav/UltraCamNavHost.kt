@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -23,6 +24,8 @@ import com.ultracam.app.feature.gallery.DetailScreen
 import com.ultracam.app.feature.gallery.DetailViewModel
 import com.ultracam.app.feature.gallery.GalleryScreen
 import com.ultracam.app.feature.gallery.GalleryViewModel
+import com.ultracam.app.feature.gallery.MediaStoreGalleryDataSource
+import com.ultracam.app.feature.gallery.WindowThumbnailSource
 import com.ultracam.app.feature.settings.LutViewModel
 import com.ultracam.app.feature.settings.SettingsScreen
 import com.ultracam.app.core.storage.FileStyleRepository
@@ -77,7 +80,16 @@ fun UltraCamNavHost(graph: AppGraph) {
         composable(Routes.GALLERY) {
             val viewModel: GalleryViewModel = viewModel(
                 factory = viewModelFactory {
-                    initializer { GalleryViewModel(graph.gallery, graph.captureStorage) }
+                    initializer {
+                        GalleryViewModel(
+                            gallery = MediaStoreGalleryDataSource(graph.gallery),
+                            storage = graph.captureStorage,
+                            thumbnailSource = WindowThumbnailSource(prefetch = 4) { key ->
+                                graph.gallery.loadThumbnail(key.toUri())
+                            },
+                            appContext = context.applicationContext,
+                        )
+                    }
                 },
             )
             GalleryScreen(
@@ -101,6 +113,7 @@ fun UltraCamNavHost(graph: AppGraph) {
                             persistence = graph.recordingPersistence,
                             pipeline = graph.pipeline,
                             styleRepository = graph.styleRepository,
+                            appContext = context.applicationContext,
                         )
                     }
                 },

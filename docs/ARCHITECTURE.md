@@ -81,6 +81,8 @@ feature/capabilities/      设备能力报告
 
 **落地形态**：12 个 Gradle 模块（1 个 app、7 个 core、4 个 feature）。`AppGraph` 只在 `app` 创建进程级单例；feature 的 ViewModel 在 `app` 导航中装配。模块测试随源码归属，`tools/typecheck.py` 与 `tools/jvm_tests.sh` 动态扫描 `app`、`core/*`、`feature/*`，新增模块无需再改脚本。
 
+**相册的端口边界**：`feature:gallery` 用 `GalleryDataSource` 隔离 MediaStore 查询/删除，用 `ThumbnailSource` 隔离缩略图加载策略。生产实现分别包住 `MediaStoreGallery.items/captureIdOf/delete` 与 `loadThumbnail`；ViewModel 只加载 LazyGrid 实际上报的可见区间加预取窗口，离开窗口的加载 job 会取消，已完成的 Bitmap 复用缓存。导航返回时由 `GalleryViewModel.onResume()` 刷新，详情页在未编辑时由 `DetailViewModel.onResume()` 重新读取 sidecar/原图；两者都不允许自动刷新覆盖用户尚未保存的风格或版式。
+
 ## 3.1 照片私有产物、共享原图与崩溃恢复
 
 照片不再按「主图/副图」位置存原图，而是按镜头角色写 `captures/<captureId>/back.jpg` 与 `front.jpg`，sidecar 升级到 v2（`mirrorFront`、`watermarkText`）。v1 数据仍可读取：sidecar 能明确判定 `lensLabel` 时迁移 legacy `primary.jpg`/`secondary.jpg`；v1 单摄只写 `primary.jpg`，`lensLabel=="back"` 迁移为 `back.jpg`，前置/无法判定时保持只读且绝不被恢复当成损坏原图隔离。详情页对无法判定角色的旧目录只读展示，不猜测像素顺序。

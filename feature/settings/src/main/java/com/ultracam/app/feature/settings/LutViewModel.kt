@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.ultracam.app.core.storage.FileStyleRepository
 import com.ultracam.app.core.style.CubeFormatException
 import com.ultracam.app.core.style.LutEntry
+import com.ultracam.app.core.ui.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,8 +61,20 @@ class LutViewModel(
 
     fun delete(id: String) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { repository.deleteImported(id) }
-            mutableState.value = mutableState.value.copy(entries = repository.importedLuts(), message = null)
+            try {
+                withContext(Dispatchers.IO) { repository.deleteImported(id) }
+                mutableState.value = mutableState.value.copy(
+                    entries = repository.importedLuts(),
+                    message = null,
+                    error = null,
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                mutableState.value = mutableState.value.copy(
+                    error = context.getString(R.string.settings_lut_delete_failed),
+                )
+            }
         }
     }
 

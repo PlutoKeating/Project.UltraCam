@@ -53,8 +53,24 @@ fun HairlineSlider(
     label: String,
     modifier: Modifier = Modifier,
     activeColor: Color = Qz.Ice,
+    enabled: Boolean = true,
 ) {
     var widthPx = 0f
+    val gestures = if (enabled) {
+        Modifier
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    if (widthPx > 0f) onValueChange((offset.x / widthPx).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    if (widthPx > 0f) onValueChange((change.position.x / widthPx).coerceIn(0f, 1f))
+                }
+            }
+    } else {
+        Modifier
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -65,21 +81,16 @@ fun HairlineSlider(
                     current = value.coerceIn(0f, 1f),
                     range = 0f..1f,
                 )
-                setProgress { target ->
-                    onValueChange(target.coerceIn(0f, 1f))
-                    true
+                if (enabled) {
+                    setProgress { target ->
+                        onValueChange(target.coerceIn(0f, 1f))
+                        true
+                    }
+                } else {
+                    disabled()
                 }
             }
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    if (widthPx > 0f) onValueChange((offset.x / widthPx).coerceIn(0f, 1f))
-                }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, _ ->
-                    if (widthPx > 0f) onValueChange((change.position.x / widthPx).coerceIn(0f, 1f))
-                }
-            },
+            .then(gestures),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(
@@ -98,12 +109,16 @@ fun HairlineSlider(
                 strokeWidth = 1.dp.toPx(),
             )
             drawLine(
-                color = activeColor,
+                color = if (enabled) activeColor else Qz.InkMuted,
                 start = Offset(0f, y),
                 end = Offset(x, y),
                 strokeWidth = 1.dp.toPx(),
             )
-            drawCircle(color = Qz.Ink, radius = 3.dp.toPx(), center = Offset(x, y))
+            drawCircle(
+                color = if (enabled) Qz.Ink else Qz.InkQuiet,
+                radius = 3.dp.toPx(),
+                center = Offset(x, y),
+            )
         }
     }
 }
@@ -116,17 +131,35 @@ fun SliderRow(
     formatted: String,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { if (!enabled) disabled() },
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = label, color = Qz.InkSupport, style = UltraCamTypography.bodyMedium)
-            Mono(text = formatted, color = Qz.Ice, size = Qz.TypeScale.monoLarge)
+            Text(
+                text = label,
+                color = if (enabled) Qz.InkSupport else Qz.InkQuiet,
+                style = UltraCamTypography.bodyMedium,
+            )
+            Mono(
+                text = formatted,
+                color = if (enabled) Qz.Ice else Qz.InkQuiet,
+                size = Qz.TypeScale.monoLarge,
+            )
         }
-        HairlineSlider(value = value, onValueChange = onValueChange, label = label)
+        HairlineSlider(
+            value = value,
+            onValueChange = onValueChange,
+            label = label,
+            enabled = enabled,
+        )
     }
 }
 

@@ -3,6 +3,7 @@
     <!-- General -->
     <string name="action_dismiss">Tap to dismiss</string>
     <string name="action_retry">Try again</string>
+    <string name="action_cancel">Cancel</string>
     <string name="action_back">Back</string>
     <string name="action_flash">Flash</string>
     <string name="action_capabilities">Device capability report</string>
@@ -131,10 +132,20 @@
     <string name="gallery_loading">Loading</string>
     <string name="gallery_empty_title">No photos yet</string>
     <string name="gallery_empty_body">Finished photos show up here</string>
+    <string name="gallery_system_note">RAW (DNG) and videos are saved to DCIM/UltraCam in the system gallery; HEIF and HDR depend on what this device supports.</string>
+    <string name="gallery_load_failed">Could not load the gallery</string>
+    <string name="gallery_delete_failed">Delete failed</string>
     <string name="detail_title">Photo</string>
     <string name="detail_loading">Loading</string>
     <string name="detail_missing">Photo is no longer readable</string>
     <string name="detail_no_original">No original frames kept for this photo, view only</string>
+    <string name="detail_load_failed">Could not load this photo</string>
+    <string name="detail_render_failed">Rendering failed</string>
+    <string name="detail_save_failed">Save failed</string>
+    <string name="detail_delete_failed">Delete failed</string>
+    <string name="detail_delete_title">Delete this photo?</string>
+    <string name="detail_delete_body">The photo is removed from the system gallery; if no other copy references its originals, the private originals are deleted too. This cannot be undone.</string>
+    <string name="detail_delete_confirm">Delete</string>
     <string name="detail_save_as_new">Save as new photo</string>
     <string name="detail_saving">Exporting</string>
     <string name="detail_saved">Saved as a new photo</string>
@@ -150,6 +161,11 @@
     <string name="settings_lut_importing">Parsing</string>
     <string name="settings_lut_remove">Remove</string>
     <string name="settings_lut_remove_desc">Remove %1$s</string>
+    <string name="settings_lut_remove_title">Remove this LUT?</string>
+    <string name="settings_lut_remove_body">%1$s is removed from the style strip and local storage; import the .cube again to get it back. This cannot be undone.</string>
+    <string name="settings_lut_remove_confirm">Remove</string>
+    <string name="settings_lut_delete_failed">Could not remove the LUT</string>
+    <string name="settings_formats_note">RAW (DNG) and videos are written to DCIM/UltraCam in the system gallery; HEIF and HDR depend on this device\'s encoder and camera format support.</string>
     <string name="settings_dual">Front and back together</string>
     <string name="settings_dual_desc">Turn off to use the back camera alone: simplest and most stable</string>
     <string name="settings_mirror">Mirror the front camera</string>

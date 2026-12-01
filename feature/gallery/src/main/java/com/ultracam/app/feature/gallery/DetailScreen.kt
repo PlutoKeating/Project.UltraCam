@@ -1,5 +1,6 @@
 package com.ultracam.app.feature.gallery
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -17,15 +18,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -33,10 +42,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.gallery.CaptureSidecar
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.LayoutPreset
@@ -50,6 +60,7 @@ import com.ultracam.app.core.storage.MediaStoreGallery
 import com.ultracam.app.core.storage.PhotoPersistence
 import com.ultracam.app.core.style.StyleRepository
 import com.ultracam.app.core.style.StyleStripEntries
+import com.ultracam.app.core.ui.R
 import com.ultracam.app.ui.components.CircleButton
 import com.ultracam.app.ui.components.Glyph
 import com.ultracam.app.ui.components.GlyphIcon
@@ -60,9 +71,9 @@ import com.ultracam.app.ui.components.SegmentedRow
 import com.ultracam.app.ui.components.SliderRow
 import com.ultracam.app.ui.components.StyleStrip
 import com.ultracam.app.ui.components.minimumTouchTarget
-import com.ultracam.app.ui.usesChineseResources
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
+import com.ultracam.app.ui.usesChineseResources
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -70,6 +81,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class DetailUiState(
     val loading: Boolean = true,
@@ -99,6 +111,7 @@ class DetailViewModel(
     private val persistence: PhotoPersistence,
     private val pipeline: ImagePipeline,
     private val styleRepository: StyleRepository,
+    private val appContext: Context,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(DetailUiState())
@@ -109,38 +122,64 @@ class DetailViewModel(
     private var originals: RoleOriginals? = null
     private var sidecar: CaptureSidecar? = null
     private var previewJob: Job? = null
+    private var loadJob: Job? = null
+    private var styleEdited = false
 
     fun load(uri: Uri) {
         this.uri = uri
-        viewModelScope.launch {
+        styleEdited = false
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             mutableState.value = DetailUiState(loading = true)
-            captureId = gallery.captureIdOf(uri)
-            val loadedSidecar = captureId?.let { id ->
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { storage.loadSidecar(id) }
+            try {
+                captureId = gallery.captureIdOf(uri)
+                val loadedSidecar = captureId?.let { id ->
+                    withContext(kotlinx.coroutines.Dispatchers.IO) { storage.loadSidecar(id) }
+                }
+                originals = captureId?.let { id ->
+                    withContext(kotlinx.coroutines.Dispatchers.IO) { storage.loadOriginals(id) }
+                }
+                sidecar = loadedSidecar
+                val style = loadedSidecar?.style ?: StyleParams()
+                val layout = loadedSidecar?.layout ?: CompositeLayout.DEFAULT
+                val bitmap = originals?.let { renderPreview(it, style, layout) }
+                    ?: gallery.loadBitmap(uri, 1600)
+                mutableState.value = DetailUiState(
+                    loading = false,
+                    preview = bitmap,
+                    style = style,
+                    layout = layout,
+                    canReEdit = originals != null,
+                    shareUri = uri,
+                    styleEntries = StyleStripEntries.build(styleRepository),
+                    selectedEntryId = StyleStripEntries.entryIdOf(style),
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                mutableState.value = DetailUiState(
+                    loading = false,
+                    error = appContext.getString(R.string.detail_load_failed),
+                    shareUri = uri,
+                )
             }
-            originals = captureId?.let { id ->
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { storage.loadOriginals(id) }
-            }
-            sidecar = loadedSidecar
-            val style = loadedSidecar?.style ?: StyleParams()
-            val layout = loadedSidecar?.layout ?: CompositeLayout.DEFAULT
-            val bitmap = originals?.let { renderPreview(it, style, layout) }
-                ?: gallery.loadBitmap(uri, 1600)
-            mutableState.value = DetailUiState(
-                loading = false,
-                preview = bitmap,
-                style = style,
-                layout = layout,
-                canReEdit = originals != null,
-                error = if (originals == null) "这张照片没有留下原图，只能查看不能重改" else null,
-                shareUri = uri,
-                styleEntries = StyleStripEntries.build(styleRepository),
-                selectedEntryId = StyleStripEntries.entryIdOf(style),
-            )
         }
     }
 
+    /** 从分享面板等外部界面返回时，没有未保存的编辑就重新读取一次。 */
+    fun onResume() {
+        val current = mutableState.value
+        val target = uri ?: return
+        if (current.loading || current.saving || current.removed || styleEdited) return
+        load(target)
+    }
+
+    fun retry() {
+        uri?.let(::load)
+    }
+
     fun setPreset(entryId: String) {
+        styleEdited = true
         val style = StyleStripEntries.paramsFor(entryId, mutableState.value.style)
         update(
             style = style,
@@ -150,14 +189,17 @@ class DetailViewModel(
     }
 
     fun setIntensity(value: Float) {
+        styleEdited = true
         update(style = mutableState.value.style.copy(intensity = value))
     }
 
     fun setLayoutPreset(preset: LayoutPreset) {
+        styleEdited = true
         update(layout = mutableState.value.layout.copy(preset = preset))
     }
 
     fun swapPrimary() {
+        styleEdited = true
         update(layout = mutableState.value.layout.copy(primaryIsBack = !mutableState.value.layout.primaryIsBack))
     }
 
@@ -180,9 +222,17 @@ class DetailViewModel(
         previewJob?.cancel()
         previewJob = viewModelScope.launch {
             delay(220)
-            val bitmap = renderPreview(originals, nextStyle, nextLayout)
-            // 不回收上一张预览：Compose 可能仍在绘制它，交给 GC 更安全。
-            mutableState.value = mutableState.value.copy(preview = bitmap)
+            try {
+                val bitmap = renderPreview(originals, nextStyle, nextLayout)
+                // 不回收上一张预览：Compose 可能仍在绘制它，交给 GC 更安全。
+                mutableState.value = mutableState.value.copy(preview = bitmap)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                mutableState.value = mutableState.value.copy(
+                    error = appContext.getString(R.string.detail_render_failed),
+                )
+            }
         }
     }
 
@@ -190,7 +240,7 @@ class DetailViewModel(
         originals: RoleOriginals,
         style: StyleParams,
         layout: CompositeLayout,
-    ): Bitmap? = try {
+    ): Bitmap? {
         val primaryIsBack = originals.effectivePrimaryIsBack(layout.primaryIsBack)
         val (primary, secondary) = originals.ordered(primaryIsBack)
         val output = pipeline.render(
@@ -204,10 +254,7 @@ class DetailViewModel(
             watermarkText = sidecar?.watermarkText,
             maxLongSide = PREVIEW_LONG_SIDE,
         )
-        JpegIo.decode(output.jpeg)
-    } catch (error: Throwable) {
-        mutableState.value = mutableState.value.copy(error = error.message ?: "渲染失败")
-        null
+        return JpegIo.decode(output.jpeg)
     }
 
     fun saveAsNew() {
@@ -232,7 +279,7 @@ class DetailViewModel(
                 val newId = storage.newCaptureId()
                 // 共享原图：新 capture 只引用同一原图集合并写自己的 sidecar，不复制文件。
                 val originalSetId = storage.originalSetOf(sourceCaptureId) ?: sourceCaptureId
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
                     storage.saveAsNewReference(newId, originalSetId)
                 }
                 persistence.saveAsNew(
@@ -248,7 +295,7 @@ class DetailViewModel(
             } catch (error: Throwable) {
                 mutableState.value = mutableState.value.copy(
                     saving = false,
-                    error = error.message ?: "保存失败",
+                    error = appContext.getString(R.string.detail_save_failed),
                 )
             }
         }
@@ -260,7 +307,7 @@ class DetailViewModel(
             try {
                 gallery.delete(uri)
                 captureId?.let { id ->
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    withContext(kotlinx.coroutines.Dispatchers.IO) {
                         storage.deleteReference(id)
                     }
                 }
@@ -268,7 +315,9 @@ class DetailViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                mutableState.value = mutableState.value.copy(error = error.message ?: "删除失败")
+                mutableState.value = mutableState.value.copy(
+                    error = appContext.getString(R.string.detail_delete_failed),
+                )
             }
         }
     }
@@ -294,15 +343,45 @@ fun DetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var hasEntered by rememberSaveable { mutableStateOf(false) }
 
-    androidx.compose.runtime.LaunchedEffect(state.removed) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (hasEntered) viewModel.onResume() else hasEntered = true
+    }
+    LaunchedEffect(state.removed) {
         if (state.removed) onBack()
     }
-    androidx.compose.runtime.LaunchedEffect(state.saved) {
-        if (state.saved) {
-            kotlinx.coroutines.delay(1_800)
-        }
-    }
+
+    DetailContent(
+        state = state,
+        onBack = onBack,
+        onShare = { viewModel.shareIntent()?.let { context.startActivity(it) } },
+        onDelete = viewModel::delete,
+        onRetry = viewModel::retry,
+        onSelectStyle = { viewModel.setPreset(it.id) },
+        onIntensity = viewModel::setIntensity,
+        onLayoutPreset = viewModel::setLayoutPreset,
+        onSwapPrimary = viewModel::swapPrimary,
+        onSaveAsNew = viewModel::saveAsNew,
+    )
+}
+
+/** 无状态详情内容：仪器测试直接驱动只读、错误与删除确认。 */
+@Composable
+internal fun DetailContent(
+    state: DetailUiState,
+    onBack: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+    onRetry: () -> Unit,
+    onSelectStyle: (com.ultracam.app.core.model.StylePreset) -> Unit,
+    onIntensity: (Float) -> Unit,
+    onLayoutPreset: (LayoutPreset) -> Unit,
+    onSwapPrimary: () -> Unit,
+    onSaveAsNew: () -> Unit,
+) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    val canEdit = state.canReEdit
 
     Column(
         modifier = Modifier
@@ -315,7 +394,7 @@ fun DetailScreen(
             action = {
                 Row {
                     CircleButton(
-                        onClick = { viewModel.shareIntent()?.let { context.startActivity(it) } },
+                        onClick = onShare,
                         label = stringResource(R.string.action_share),
                         size = 36,
                     ) {
@@ -323,9 +402,10 @@ fun DetailScreen(
                     }
                     Spacer(Modifier.width(Qz.Space.xs))
                     CircleButton(
-                        onClick = viewModel::delete,
+                        onClick = { confirmDelete = true },
                         label = stringResource(R.string.action_delete),
                         size = 36,
+                        modifier = Modifier.testTag("detail_delete"),
                     ) {
                         GlyphIcon(Glyph.TRASH, color = Qz.Amber, size = 16.dp)
                     }
@@ -356,14 +436,17 @@ fun DetailScreen(
         Hairline()
         DetailStyleStrip(
             state = state,
-            onSelect = { viewModel.setPreset(it.id) },
+            enabled = canEdit,
+            onSelect = onSelectStyle,
         )
         Column(modifier = Modifier.padding(horizontal = Qz.Space.md)) {
             SliderRow(
                 label = stringResource(R.string.style_intensity),
                 value = state.style.intensity,
                 formatted = "${(state.style.intensity * 100).toInt()}%",
-                onValueChange = viewModel::setIntensity,
+                onValueChange = onIntensity,
+                modifier = Modifier.testTag("detail_intensity"),
+                enabled = canEdit,
             )
             Column(
                 modifier = Modifier
@@ -379,7 +462,9 @@ fun DetailScreen(
                         stringResource(R.string.layout_blend),
                     ),
                     selectedIndex = CompositeLayout.PRESET_ORDER.indexOf(state.layout.preset),
-                    onSelect = { viewModel.setLayoutPreset(CompositeLayout.PRESET_ORDER[it]) },
+                    onSelect = { onLayoutPreset(CompositeLayout.PRESET_ORDER[it]) },
+                    modifier = Modifier.testTag("detail_layout"),
+                    enabled = canEdit,
                 )
                 val swapLabel = stringResource(R.string.action_swap_primary)
                 val currentPrimary = if (state.layout.primaryIsBack) {
@@ -389,23 +474,23 @@ fun DetailScreen(
                 }
                 Mono(
                     text = currentPrimary,
-                    color = Qz.InkSecondary,
+                    color = if (canEdit) Qz.InkSecondary else Qz.InkQuiet,
                     modifier = Modifier
                         .align(Alignment.End)
                         .minimumTouchTarget()
-                        .clickable(role = Role.Button) {
-                            viewModel.swapPrimary()
-                        }
+                        .clickable(enabled = canEdit, role = Role.Button, onClick = onSwapPrimary)
                         .semantics {
                             contentDescription = "$swapLabel · $currentPrimary"
-                        },
+                        }
+                        .testTag("detail_swap"),
                 )
             }
-            if (!state.canReEdit) {
+            if (!canEdit) {
                 Text(
                     text = stringResource(R.string.detail_no_original),
                     color = Qz.InkSecondary,
                     style = UltraCamTypography.bodyMedium,
+                    modifier = Modifier.testTag("detail_read_only"),
                 )
             }
             if (state.saved) {
@@ -416,13 +501,23 @@ fun DetailScreen(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            if (state.error != null) {
-                Text(
-                    text = state.error!!,
-                    color = Qz.Amber,
-                    style = UltraCamTypography.bodyMedium,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
+            val error = state.error
+            if (error != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = error,
+                        color = Qz.Amber,
+                        style = UltraCamTypography.bodyMedium,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .testTag("detail_error"),
+                    )
+                    DetailRetryAction(onRetry = onRetry)
+                }
             }
             Spacer(Modifier.height(Qz.Space.xs))
             Box(
@@ -430,13 +525,15 @@ fun DetailScreen(
                     .fillMaxWidth()
                     .height(48.dp)
                     .background(
-                        if (state.canReEdit) Qz.Ink else Qz.Ink.copy(alpha = 0.10f),
+                        if (canEdit) Qz.Ink else Qz.Ink.copy(alpha = 0.10f),
                         RoundedCornerShape(Qz.Radius.sm),
                     )
                     .clickable(
-                        enabled = state.canReEdit && !state.saving,
+                        enabled = canEdit && !state.saving,
                         role = Role.Button,
-                    ) { viewModel.saveAsNew() },
+                        onClick = onSaveAsNew,
+                    )
+                    .testTag("detail_save"),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -445,13 +542,80 @@ fun DetailScreen(
                     } else {
                         stringResource(R.string.detail_save_as_new)
                     },
-                    color = if (state.canReEdit) Qz.Void else Qz.InkQuiet,
+                    color = if (canEdit) Qz.Void else Qz.InkQuiet,
                     style = UltraCamTypography.labelLarge,
                 )
             }
             Spacer(Modifier.height(Qz.Space.lg))
         }
     }
+
+    if (confirmDelete) {
+        DeletePhotoDialog(
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                onDelete()
+            },
+        )
+    }
+}
+
+@Composable
+private fun DetailRetryAction(onRetry: () -> Unit) {
+    val label = stringResource(R.string.action_retry)
+    Mono(
+        text = label,
+        color = Qz.Ice,
+        modifier = Modifier
+            .minimumTouchTarget()
+            .clickable(role = Role.Button, onClick = onRetry)
+            .semantics { contentDescription = label }
+            .padding(horizontal = Qz.Space.sm)
+            .testTag("detail_retry"),
+    )
+}
+
+@Composable
+private fun DeletePhotoDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("detail_delete_dialog"),
+        containerColor = Qz.Elevated,
+        titleContentColor = Qz.Ink,
+        textContentColor = Qz.InkSupport,
+        title = {
+            Text(
+                text = stringResource(R.string.detail_delete_title),
+                style = UltraCamTypography.titleLarge,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.detail_delete_body),
+                style = UltraCamTypography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.testTag("detail_delete_confirm"),
+            ) {
+                Text(text = stringResource(R.string.detail_delete_confirm), color = Qz.Amber)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("detail_delete_cancel"),
+            ) {
+                Text(text = stringResource(R.string.action_cancel), color = Qz.InkSoft)
+            }
+        },
+    )
 }
 
 /**
@@ -462,6 +626,7 @@ fun DetailScreen(
 internal fun DetailStyleStrip(
     state: DetailUiState,
     onSelect: (com.ultracam.app.core.model.StylePreset) -> Unit,
+    enabled: Boolean = true,
 ) {
     val chinese = usesChineseResources(LocalConfiguration.current.locales[0].language)
     StyleStrip(
@@ -469,6 +634,9 @@ internal fun DetailStyleStrip(
         selectedId = state.selectedEntryId,
         chinese = chinese,
         onSelect = onSelect,
-        modifier = Modifier.padding(vertical = Qz.Space.xs),
+        modifier = Modifier
+            .padding(vertical = Qz.Space.xs)
+            .testTag("detail_style_strip"),
+        enabled = enabled,
     )
 }

@@ -623,7 +623,7 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 @Composable fun Mono(..., maxLines: Int = 1, overflow: TextOverflow = TextOverflow.Clip)
 @Composable fun CircleButton(onClick, label: String, ..., stateDescription: String? = null, enabled: Boolean = true, content)
 @Composable fun ShutterButton(onClick, label: String, modifier, enabled, recording)
-@Composable fun HairlineSlider(value, onValueChange, label: String, ...)
+@Composable fun HairlineSlider(value, onValueChange, label: String, modifier, activeColor, enabled: Boolean = true)
 ```
 
 `PermissionScreen` 首次进入只解释权限用途，用户点主按钮后才由 `app` 发起系统请求；拒绝与永久拒绝用
@@ -675,6 +675,44 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 界面 Composable 不直接调用 `CameraController`；`feature:capture` 的 `PreviewHost` 实现 `CameraPreviewHost` 并持有 `PreviewView`，ViewModel 通过 `CameraPreviewHost` 与 `CameraController` 交互。
 
 `feature/gallery` 的 `DetailViewModel.saveAsNew` 使用 `PhotoPersistence.saveAsNew`：先 `saveAsNewReference` 把新 captureId 指向同一 `originalSetId`，再发布新的 SDR 处理版与 sidecar，不复制原图。`DetailViewModel.delete` 与 `GalleryViewModel.delete` 都先解析 captureId，再调用 `CaptureStorage.deleteReference`；只删 MediaStore 行会让私有原图变成孤儿。
+
+相册的数据与缩略图是两条可替换端口，界面只消费状态：
+
+```kotlin
+interface GalleryDataSource {
+    suspend fun items(limit: Int = 400, knownCaptureIds: Map<String, String> = emptyMap()): List<GalleryItem>
+    suspend fun captureIdOf(uri: Uri): String?
+    suspend fun delete(uri: Uri): Int
+}
+class MediaStoreGalleryDataSource(gallery: MediaStoreGallery) : GalleryDataSource
+
+interface ThumbnailSource {
+    fun visibleKeys(items: List<GalleryItem>, firstVisible: Int, count: Int): Set<String>
+    suspend fun load(key: String): Bitmap?
+}
+class WindowThumbnailSource(prefetch: Int = 4, loader: suspend (String) -> Bitmap?) : ThumbnailSource
+
+class GalleryViewModel(gallery: GalleryDataSource, storage: CaptureStorage,
+                       thumbnailSource: ThumbnailSource, appContext: Context) : ViewModel() {
+    fun refresh(); fun onResume(); fun onVisibleRange(firstVisible: Int, visibleCount: Int)
+    fun delete(uri: Uri)
+}
+```
+
+`GalleryContent` 只把 LazyGrid 实际布局出来的 `firstVisibleItemIndex` 与
+`visibleItemsInfo.size` 交给 ViewModel；`WindowThumbnailSource` 在该区间上再加
+`prefetch` 个后续项。ViewModel 只为这些 key 启动加载，离开窗口的 job 会被取消，
+已完成的 Bitmap 留在缓存里复用，刷新时只保留仍在列表中的 key。`GalleryViewModel.refresh`
+在已有条目时保留列表（`loading` 只对空列表为真），`onResume()` 是导航返回相册的显式刷新入口；
+`GalleryScreen` 跳过首次 ON_RESUME，避免与构造时的首轮加载重复。
+`GalleryDataSource`/`ThumbnailSource` 的生产实现分别包住 `MediaStoreGallery` 与
+`loadThumbnail(Uri)`，仪器测试用内存实现验证刷新、重试与窗口加载。
+
+`DetailViewModel` 同样提供 `onResume()` 与 `retry()`：未编辑时返回详情会重新读取 sidecar 与原图，
+任何编辑过的风格/版式不会被自动刷新覆盖。详情页的删除、设置页的 LUT 移除都必须先弹确认对话框，
+取消路径不调用 ViewModel；只读详情把风格条、强度滑杆、版式分段、主画面切换与另存为一起禁用
+（`SliderRow`/`HairlineSlider` 新增 `enabled`，禁用时不挂手势、只保留 disabled 语义），
+查看、分享与删除仍然可用。相册与设置页共用「RAW/视频在系统相册、HEIF/HDR 取决于设备能力」的中英文说明。
 
 `CaptureUiState` 的录制投影与动作门控：
 

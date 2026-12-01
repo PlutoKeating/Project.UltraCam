@@ -11,10 +11,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -32,6 +36,7 @@ import com.ultracam.app.core.model.CapabilityLevel
 import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.SettingsSnapshot
 import com.ultracam.app.core.storage.AppSettings
+import com.ultracam.app.core.style.LutEntry
 import com.ultracam.app.ui.components.Hairline
 import com.ultracam.app.ui.components.Mono
 import com.ultracam.app.ui.components.ScreenHeader
@@ -98,6 +103,7 @@ internal fun SettingsContent(
     onBack: () -> Unit,
     onOpenCapabilities: () -> Unit,
 ) {
+    var pendingRemoval by remember { mutableStateOf<LutEntry?>(null) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -181,6 +187,15 @@ internal fun SettingsContent(
                 onCheckedChange = { enabled -> onChange { it.copy(ultraHdrPreferred = enabled) } },
             )
             Hairline()
+            Text(
+                text = stringResource(R.string.settings_formats_note),
+                color = Qz.InkSecondary,
+                style = UltraCamTypography.bodyMedium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Qz.Space.sm)
+                    .testTag("settings_formats_note"),
+            )
 
             Spacer(Modifier.height(Qz.Space.xl))
             SectionTitle(stringResource(R.string.settings_section_styles))
@@ -236,10 +251,11 @@ internal fun SettingsContent(
                         color = Qz.Amber,
                         modifier = Modifier
                             .minimumTouchTarget()
-                            .clickable(role = Role.Button) { onDeleteLut(entry.id) }
+                            .clickable(role = Role.Button) { pendingRemoval = entry }
                             .semantics {
                                 contentDescription = removeLabel
-                            },
+                            }
+                            .testTag("settings_lut_remove_${entry.id}"),
                     )
                 }
                 Hairline()
@@ -289,7 +305,7 @@ internal fun SettingsContent(
             Spacer(Modifier.height(Qz.Space.xl))
             Text(
                 text = stringResource(R.string.settings_about_body),
-                color = Qz.InkQuiet,
+                color = Qz.InkSecondary,
                 style = UltraCamTypography.bodyMedium,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -298,11 +314,66 @@ internal fun SettingsContent(
             Spacer(Modifier.height(Qz.Space.sm))
             Mono(
                 text = "ULTRACAM $versionName · AGPL-3.0",
-                color = Qz.InkQuiet,
+                color = Qz.InkSecondary,
             )
             Spacer(Modifier.height(Qz.Space.breath))
         }
     }
+
+    val removal = pendingRemoval
+    if (removal != null) {
+        LutRemovalDialog(
+            entry = removal,
+            onDismiss = { pendingRemoval = null },
+            onConfirm = {
+                pendingRemoval = null
+                onDeleteLut(removal.id)
+            },
+        )
+    }
+}
+
+@Composable
+private fun LutRemovalDialog(
+    entry: LutEntry,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("settings_lut_remove_dialog"),
+        containerColor = Qz.Elevated,
+        titleContentColor = Qz.Ink,
+        textContentColor = Qz.InkSupport,
+        title = {
+            Text(
+                text = stringResource(R.string.settings_lut_remove_title),
+                style = UltraCamTypography.titleLarge,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.settings_lut_remove_body, entry.displayName),
+                style = UltraCamTypography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.testTag("settings_lut_remove_confirm"),
+            ) {
+                Text(text = stringResource(R.string.settings_lut_remove_confirm), color = Qz.Amber)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("settings_lut_remove_cancel"),
+            ) {
+                Text(text = stringResource(R.string.action_cancel), color = Qz.InkSoft)
+            }
+        },
+    )
 }
 
 @Composable
