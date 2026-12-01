@@ -957,7 +957,14 @@ class CaptureViewModel(
         val host = host ?: return
         if (mutableState.value.sequentialStage != SequentialStage.AWAITING_FLIP) return
         viewModelScope.launch {
-            val capabilities = mutableState.value.capabilities ?: return@launch
+            val capabilities = mutableState.value.capabilities
+            if (capabilities == null) {
+                // 翻转必须有真实能力数据才能计算目标尺寸；不能静默留在 AWAITING_FLIP。
+                mutableState.value = mutableState.value.copy(
+                    error = CaptureError(CaptureErrorKind.LENS_SWITCH_FAILED),
+                )
+                return@launch
+            }
             mutableState.value = mutableState.value.copy(busyReason = BusyReason.SWITCHING_LENS)
             val target = if (mutableState.value.layout.primaryIsBack) LensRole.FRONT else LensRole.BACK
             watchdog.stop()
@@ -1085,7 +1092,14 @@ class CaptureViewModel(
     private suspend fun restoreSequentialLens() {
         val owner = owner ?: return
         val host = host ?: return
-        val capabilities = mutableState.value.capabilities ?: return
+        val capabilities = mutableState.value.capabilities
+        if (capabilities == null) {
+            // 恢复取景同样需要能力数据；静默返回会让页面停在翻转步骤且没有解释。
+            mutableState.value = mutableState.value.copy(
+                error = CaptureError(CaptureErrorKind.RESTORE_PREVIEW_FAILED),
+            )
+            return
+        }
         watchdog.stop()
         try {
             val role = if (mutableState.value.layout.primaryIsBack) LensRole.BACK else LensRole.FRONT

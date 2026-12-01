@@ -77,8 +77,24 @@ class CaptureTopBarLayoutTest {
         ),
     )
 
+    private val twoLensCapabilities = capabilities.copy(
+        cameras = capabilities.cameras + CameraSummary(
+            cameraId = "1",
+            lensFacing = "FRONT",
+            maxJpegSize = ImageSize(1920, 1080),
+            focalLengthsMm = listOf(26f),
+            hardwareLevel = "LIMITED",
+        ),
+    )
+
     private val sequentialState = CaptureUiState(
         capabilities = capabilities,
+        mode = CaptureMode.SEQUENTIAL,
+        hint = CaptureHint.SEQUENTIAL,
+    )
+
+    private val sequentialTwoLensState = CaptureUiState(
+        capabilities = twoLensCapabilities,
         mode = CaptureMode.SEQUENTIAL,
         hint = CaptureHint.SEQUENTIAL,
     )
@@ -91,7 +107,15 @@ class CaptureTopBarLayoutTest {
 
     @Test
     fun sequentialHeaderFitsAt320Dp() =
-        assertHeaderFits(320.dp, 1f, sequentialState, "4032×3024")
+        assertHeaderFits(320.dp, 1f, sequentialState, "4032×3024 / 1920×1440")
+
+    @Test
+    fun sequentialTwoLensHeaderFitsAt320Dp() =
+        assertHeaderFits(320.dp, 1f, sequentialTwoLensState, "4032×3024 / 1920×1080")
+
+    @Test
+    fun sequentialTwoLensHeaderFitsAt412DpFontScale1_3() =
+        assertHeaderFits(412.dp, 1.3f, sequentialTwoLensState, "4032×3024 / 1920×1080")
 
     @Test
     fun concurrentHeaderFitsAt320Dp() =
@@ -99,7 +123,7 @@ class CaptureTopBarLayoutTest {
 
     @Test
     fun sequentialHeaderFitsAt320DpFontScale1_3() =
-        assertHeaderFits(320.dp, 1.3f, sequentialState, "4032×3024")
+        assertHeaderFits(320.dp, 1.3f, sequentialState, "4032×3024 / 1920×1440")
 
     @Test
     fun concurrentHeaderFitsAt320DpFontScale1_3() =
@@ -107,7 +131,7 @@ class CaptureTopBarLayoutTest {
 
     @Test
     fun sequentialHeaderFitsAt360Dp() =
-        assertHeaderFits(360.dp, 1f, sequentialState, "4032×3024")
+        assertHeaderFits(360.dp, 1f, sequentialState, "4032×3024 / 1920×1440")
 
     @Test
     fun concurrentHeaderFitsAt360Dp() =
@@ -115,7 +139,7 @@ class CaptureTopBarLayoutTest {
 
     @Test
     fun sequentialHeaderFitsAt360DpFontScale1_3() =
-        assertHeaderFits(360.dp, 1.3f, sequentialState, "4032×3024")
+        assertHeaderFits(360.dp, 1.3f, sequentialState, "4032×3024 / 1920×1440")
 
     @Test
     fun concurrentHeaderFitsAt412DpFontScale1_3() =

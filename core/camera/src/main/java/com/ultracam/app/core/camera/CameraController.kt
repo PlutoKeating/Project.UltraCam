@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
-import android.util.Size
 import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2Interop
@@ -21,8 +20,6 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
-import androidx.camera.core.resolutionselector.ResolutionSelector
-import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.video.FallbackStrategy
@@ -173,8 +170,8 @@ class CameraController(
         val cameraProvider = session.provider()
         provider = cameraProvider
         cameraProvider.unbindAll()
-        // 尺寸由策略统一裁决：并发按 pair 与平台上限取小，单摄/顺序取传感器上限。
-        val resolution = CaptureResolutionPolicy.resolve(mode, pair, capabilities.cameras)
+        // 尺寸与画幅由策略统一裁决：并发等比例收进 1920×1440，单摄/顺序取传感器上限。
+        val resolution = photoResolution(mode, pair, capabilities)
 
         when (mode) {
             CaptureMode.CONCURRENT -> {
@@ -214,7 +211,7 @@ class CameraController(
         val cameraProvider = provider ?: session.provider().also { provider = it }
         cameraProvider.unbindAll()
         // 顺序拍摄的每一路都按各自传感器上限申请，不沿用上一路的尺寸。
-        val resolution = CaptureResolutionPolicy.resolve(CaptureMode.SEQUENTIAL, null, capabilities.cameras)
+        val resolution = photoResolution(CaptureMode.SEQUENTIAL, null, capabilities)
         bindSingle(cameraProvider, owner, host, role, resolution, ultraHdr)
     }
 
@@ -231,7 +228,7 @@ class CameraController(
             .build()
         val captureBuilder = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-            .setResolutionSelector(captureResolutionSelector(resolution.forRole(role)))
+            .setResolutionSelector(resolutionSelector(resolution, role))
             .setTargetRotation(Surface.ROTATION_0)
         if (ultraHdr) {
             // JPEG_R：保留相机原生 HDR 增益图。这一档不做应用侧调色，否则增益图会丢。
@@ -267,12 +264,12 @@ class CameraController(
         val pipPreview = Preview.Builder().setTargetRotation(Surface.ROTATION_0).build()
         val mainShot = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-            .setResolutionSelector(captureResolutionSelector(resolution.forRole(primary)))
+            .setResolutionSelector(resolutionSelector(resolution, primary))
             .setTargetRotation(Surface.ROTATION_0)
             .build()
         val pipShot = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-            .setResolutionSelector(captureResolutionSelector(resolution.forRole(secondary)))
+            .setResolutionSelector(resolutionSelector(resolution, secondary))
             .setTargetRotation(Surface.ROTATION_0)
             .build()
 
@@ -659,6 +656,38 @@ class CameraController(
         }
     }
 
+    /**
+     * 策略入参：单摄/顺序使用 CameraX 真正会绑定的物理相机 ID，避免多后置机型
+     * 按 facing 取到另一台镜头；并发上限仍以 pair 的声明为准。
+     */
+    private fun photoResolution(
+        mode: CaptureMode,
+        pair: ConcurrentPair?,
+        capabilities: CameraCapabilities,
+    ): CaptureResolution = CaptureResolutionPolicy.resolve(
+        mode = mode,
+        pair = pair,
+        cameras = capabilities.cameras,
+        backId = if (mode == CaptureMode.CONCURRENT) null else cameraIdFor(LensRole.BACK),
+        frontId = if (mode == CaptureMode.CONCURRENT) null else cameraIdFor(LensRole.FRONT),
+    )
+
+    private fun resolutionSelector(
+        resolution: CaptureResolution,
+        role: LensRole,
+    ) = photoResolutionSelector(resolution.forRole(role), resolution.aspectForRole(role))
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun cameraIdFor(role: LensRole): String? {
+        val infos = provider?.availableCameraInfos.orEmpty()
+        val match = selectorFor(role).filter(infos).firstOrNull() ?: return null
+        return try {
+            match.cameraId
+        } catch (throwable: Throwable) {
+            null
+        }
+    }
+
     private fun selectorFor(role: LensRole): CameraSelector = when (role) {
         LensRole.BACK -> CameraSelector.DEFAULT_BACK_CAMERA
         LensRole.FRONT -> CameraSelector.DEFAULT_FRONT_CAMERA
@@ -669,15 +698,6 @@ class CameraController(
 
     private fun primaryRoleOf(layout: CompositeLayout): LensRole =
         if (layout.primaryIsBack) LensRole.BACK else LensRole.FRONT
-
-    private fun captureResolutionSelector(target: ImageSize): ResolutionSelector = ResolutionSelector.Builder()
-        .setResolutionStrategy(
-            ResolutionStrategy(
-                Size(target.width, target.height),
-                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
-            ),
-        )
-        .build()
 
     companion object {
         private const val TAG = "UltraCam:Camera"
