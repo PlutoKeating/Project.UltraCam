@@ -484,7 +484,8 @@ private fun CaptureTopBar(
 private fun resolutionLabel(state: CaptureUiState): String {
     if (state.videoMode) return "FHD · 30"
     val capabilities = state.capabilities ?: return "—"
-    // 标签必须与真实绑定一致：并发是 min(1920×1440, pair)，单摄/顺序是传感器上限夹到 2560。
+    // 标签必须与真实绑定一致：并发等比例收进 1920×1440，单摄/顺序用传感器上限；
+    // 成片解码长边由 ImagePipeline 的 2560 上限约束。
     val resolution = CaptureResolutionPolicy.resolve(
         mode = state.mode,
         pair = capabilities.concurrentPair,

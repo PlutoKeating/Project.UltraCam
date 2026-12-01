@@ -1165,16 +1165,18 @@ git diff --check
 
 ### 17.1 范围
 
-- 新增 `core:model` 的 `CaptureResolution` / `CaptureResolutionPolicy`：并发每路
-  `min(1920×1440, 该路 pair max JPEG)`；单摄与顺序拍摄取对应 `CameraSummary.maxJpegSize`
-  （成片长边仍由 `ImagePipeline` 夹到 2560）；`CameraSummary` 缺失或 `maxJpegSize` 无效时
-  回退 1920×1440。
+- 新增 `core:model` 的 `CaptureResolution` / `CaptureResolutionPolicy`：并发每路按
+  `min(1920/w, 1440/h)` 等比例收进 1920×1440（16:9 保持 16:9）；单摄与顺序拍摄取对应
+  `CameraSummary.maxJpegSize`，成片解码长边由 `ImagePipeline` 的 2560 上限约束；
+  `CameraSummary` 缺失或 `maxJpegSize` 无效时回退 1920×1440。
 - `CameraController.openPhoto` / `bindLens` 接收 `CameraCapabilities`，用策略结果构造每路
   `ResolutionSelector`；顺序拍摄翻转后按新角色重算，不沿用上一路尺寸。
 - `CaptureScreen.resolutionLabel` 与绑定共用同一策略：并发标签从传感器全尺寸改为
   `1920×1440 / 1920×1080`（本机 fixture），单摄/顺序标签保持真实绑定尺寸。
-- 对应截图基线已按新标签重新生成（只有 3 张并发基线变化）；`CaptureTopBarLayoutTest`
-  的并发期望文案同步更新。
+- 对应截图基线已按新标签重新生成；`CaptureTopBarLayoutTest` 的并发期望文案同步更新。
+
+> 17.2/17.3 记录初次提交（`8a858c8..10f2e53`）的门控结果；其中的按轴 `min` 与
+> 232/201 计数已被第 18 节的修复轮取代。
 
 ### 17.2 RED → GREEN
 
