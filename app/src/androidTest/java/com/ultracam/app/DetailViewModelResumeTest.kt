@@ -161,6 +161,38 @@ class DetailViewModelResumeTest {
     }
 
     @Test
+    fun onResumeKeepsCaptureWhenMetadataLookupFails() {
+        val repository = FakeStyleRepository()
+        val published = publish()
+        try {
+            val viewModel = viewModel(repository)
+            viewModel.load(published.uri)
+            await(message = "initial preview did not load") {
+                viewModel.state.value.preview != null && !viewModel.state.value.loading
+            }
+            val preview = viewModel.state.value.preview
+            assertTrue(viewModel.state.value.canReEdit)
+
+            // 媒体行消失后 captureIdOf 解析不到；这次刷新不能把已有原图与可编辑能力清掉。
+            runBlocking { gallery.delete(published.uri) }
+            viewModel.onResume()
+            Thread.sleep(300)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+            assertTrue(
+                "a transient metadata miss must not orphan the loaded originals",
+                viewModel.state.value.canReEdit,
+            )
+            assertSame(preview, viewModel.state.value.preview)
+        } finally {
+            runBlocking {
+                runCatching { gallery.delete(published.uri) }
+                runCatching { storage.deleteReference(published.captureId) }
+            }
+        }
+    }
+
+    @Test
     fun retryRerendersCurrentStyleInsteadOfReloadingSidecar() {
         val repository = FakeStyleRepository(failLut = true)
         val published = publish(style = StyleParams(intensity = 0.85f))

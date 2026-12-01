@@ -144,7 +144,6 @@ class GalleryViewModel(
     }
     private var firstVisible = 0
     private var visibleCount = 0
-    private var hasAttempted = false
 
     init {
         refresh()
@@ -152,13 +151,11 @@ class GalleryViewModel(
 
     /** 导航返回相册时的显式刷新入口；首次加载失败后返回也会重新尝试。 */
     fun onResume() {
-        if (!hasAttempted) return
         refresh()
     }
 
     fun refresh() {
         if (refreshJob?.isActive == true) return
-        hasAttempted = true
         refreshJob = viewModelScope.launch {
             val current = mutableState.value
             mutableState.value = current.copy(loading = current.items.isEmpty(), error = null)

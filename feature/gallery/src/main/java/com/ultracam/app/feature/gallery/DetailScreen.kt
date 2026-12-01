@@ -90,6 +90,7 @@ data class DetailUiState(
     val saving: Boolean = false,
     val saved: Boolean = false,
     val error: String? = null,
+    val errorRetryable: Boolean = true,
     val removed: Boolean = false,
     val deleting: Boolean = false,
     val shareUri: Uri? = null,
@@ -214,11 +215,17 @@ class DetailViewModel(
                 val refreshedOriginals = refreshedCaptureId?.let { id ->
                     withContext(kotlinx.coroutines.Dispatchers.IO) { storage.loadOriginals(id) }
                 }
-                captureId = refreshedCaptureId
-                sidecar = refreshedSidecar
-                originals = refreshedOriginals
+                if (refreshedCaptureId != null) {
+                    captureId = refreshedCaptureId
+                    sidecar = refreshedSidecar
+                    originals = refreshedOriginals
+                }
                 mutableState.value = mutableState.value.copy(
-                    canReEdit = refreshedOriginals != null,
+                    canReEdit = if (refreshedCaptureId != null) {
+                        refreshedOriginals != null
+                    } else {
+                        mutableState.value.canReEdit
+                    },
                     shareUri = target,
                     styleEntries = StyleStripEntries.build(styleRepository),
                 )
@@ -255,12 +262,18 @@ class DetailViewModel(
 
     private fun setError(stage: DetailErrorStage, message: String) {
         errorStage = stage
-        mutableState.value = mutableState.value.copy(error = message)
+        mutableState.value = mutableState.value.copy(
+            error = message,
+            errorRetryable = stage != DetailErrorStage.DELETE,
+        )
     }
+
+    /** DELETE 阶段只允许关闭提示；删除必须重新经过确认对话框。 */
+    fun dismissError() = clearError()
 
     private fun clearError() {
         errorStage = null
-        mutableState.value = mutableState.value.copy(error = null)
+        mutableState.value = mutableState.value.copy(error = null, errorRetryable = true)
     }
 
     fun setPreset(entryId: String) {
@@ -445,6 +458,7 @@ fun DetailScreen(
         onShare = { viewModel.shareIntent()?.let { context.startActivity(it) } },
         onDelete = viewModel::delete,
         onRetry = viewModel::retry,
+        onDismissError = viewModel::dismissError,
         onSelectStyle = { viewModel.setPreset(it.id) },
         onIntensity = viewModel::setIntensity,
         onLayoutPreset = viewModel::setLayoutPreset,
@@ -461,6 +475,7 @@ internal fun DetailContent(
     onShare: () -> Unit,
     onDelete: () -> Unit,
     onRetry: () -> Unit,
+    onDismissError: () -> Unit,
     onSelectStyle: (com.ultracam.app.core.model.StylePreset) -> Unit,
     onIntensity: (Float) -> Unit,
     onLayoutPreset: (LayoutPreset) -> Unit,
@@ -609,20 +624,25 @@ internal fun DetailContent(
                             .semantics { liveRegion = LiveRegionMode.Polite }
                             .testTag("detail_error"),
                     )
-                    DetailRetryAction(onRetry = onRetry)
+                    if (state.errorRetryable) {
+                        DetailRetryAction(onRetry = onRetry)
+                    } else {
+                        DetailDismissAction(onDismiss = onDismissError)
+                    }
                 }
             }
             Spacer(Modifier.height(Qz.Space.xs))
+            val saveEnabled = canEdit && !state.saving && !state.deleting
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
                     .background(
-                        if (canEdit) Qz.Ink else Qz.Ink.copy(alpha = 0.10f),
+                        if (saveEnabled) Qz.Ink else Qz.Ink.copy(alpha = 0.10f),
                         RoundedCornerShape(Qz.Radius.sm),
                     )
                     .clickable(
-                        enabled = canEdit && !state.saving,
+                        enabled = saveEnabled,
                         role = Role.Button,
                         onClick = onSaveAsNew,
                     )
@@ -635,7 +655,7 @@ internal fun DetailContent(
                     } else {
                         stringResource(R.string.detail_save_as_new)
                     },
-                    color = if (canEdit) Qz.Void else Qz.InkQuiet,
+                    color = if (saveEnabled) Qz.Void else Qz.InkQuiet,
                     style = UltraCamTypography.labelLarge,
                 )
             }
@@ -667,6 +687,21 @@ private fun DetailRetryAction(onRetry: () -> Unit) {
             .semantics { contentDescription = label }
             .padding(horizontal = Qz.Space.sm)
             .testTag("detail_retry"),
+    )
+}
+
+@Composable
+private fun DetailDismissAction(onDismiss: () -> Unit) {
+    val label = stringResource(R.string.action_dismiss)
+    Mono(
+        text = label,
+        color = Qz.Ice,
+        modifier = Modifier
+            .minimumTouchTarget()
+            .clickable(role = Role.Button, onClick = onDismiss)
+            .semantics { contentDescription = label }
+            .padding(horizontal = Qz.Space.sm)
+            .testTag("detail_dismiss"),
     )
 }
 

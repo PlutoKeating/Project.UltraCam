@@ -944,8 +944,10 @@ git diff --check
 - 相册列表没有新增删除手势，删除仍只在详情页；这是本任务的有意边界。
 - 缩略图取消/缓存由内存 `ThumbnailSource` 验证；真实 MediaStore `loadThumbnail` 的耗时与
   Bitmap 内存峰值仍需真机观测。
-- `DetailViewModel.onResume()` 在无编辑时重新读取；若用户在分享面板停留期间外部删除了原图，
-  返回后会进入只读/载入失败态，而不是保留旧预览。
+- `DetailViewModel.onResume()` 只刷新 captureId/sidecar/原图元数据：预览、风格选择与保存提示保持不变，
+  文件未变化时不会重新渲染。媒体行短暂解析不到（`captureIdOf` 返回 null）时保留已加载的
+  captureId/originals 与 `canReEdit`，不会误把当前详情切成只读；只有刷新成功解析到 captureId 时才
+  按新元数据更新可编辑能力。
 
 ### 15.7 Fix round 1（2026-12-01）
 
@@ -1024,3 +1026,50 @@ git diff --check
   避免共享面板返回时覆盖正在编辑的画面。
 - `DetailViewModelResumeTest` 使用真实 MediaStore + 真实最小 JPEG 验证状态保留，但仍在 API 34
   模拟器上运行；真机 MediaStore 删除与分享返回仍需按第 15.5 节走查。
+
+### 15.8 Fix round 2（hygiene closure，2026-12-01）
+
+关闭 8f5dcce 复审的非阻断项；不改变已批准的行为方向。
+
+1. §15.6 的旧描述已改写：`DetailViewModel.onResume()` 只刷新元数据，保留预览/选择/保存提示，
+   文件未变化时不重新渲染；解析不到 captureId 的瞬时失败保留既有原图与 `canReEdit`。
+2. 删除 `GalleryViewModel.hasAttempted`。它在 `init { refresh() }` 里同步置真，守卫永远不会命中；
+   现在 `onResume()` 总是调用 `refresh()`，首次由 `SkipFirstResumeEffect` 跳过，
+   `galleryResumeRetriesAfterFailedInitialLoad` 继续通过。
+3. DELETE 阶段的详情错误改为 `action_dismiss`（`detail_dismiss`）关闭提示，不再显示
+   会误导的“Try again”；LOAD/RENDER/SAVE 仍走 `detail_retry`。
+4. `refreshMetadata()` 仅在解析到非空 captureId 时覆盖 captureId/sidecar/originals 与
+   `canReEdit`；瞬时解析失败保留已加载状态，后续删除不会丢私有原图。
+5. `CubeFormatException` 的原始 message 不追加到本地化文案：解析器错误可能中英混杂且不可控，
+   继续使用统一的 `settings_lut_parse_failed`，避免中文串进入英文界面。
+6. LRU 上限 24 与 3 列 × 5 行（15）+ 预取 4 相比留 5 个余量；行数会随字号/insets 变化，
+   而 `ThumbnailSource` 不暴露 prefetch，动态推导不划算，保留常量并在文档注明。
+7. 另存为按钮的视觉/可点击状态改为 `canEdit && !saving && !deleting`，与 `saveAsNew()`
+   的 early-return 一致。
+
+#### RED
+
+| 临时回退 | 失败用例 | 观察 |
+|---|---|---|
+| `saveEnabled` 去掉 `!deleting` | `deleteIsDisabledWhileDeleteIsInFlight` | `detail_save` 仍 enabled |
+| 错误行始终显示 retry | `deleteFailureOffersDismissInsteadOfRetry` | 找不到 `detail_dismiss` |
+| 元数据刷新无条件写 `canReEdit = refreshedOriginals != null` | `onResumeKeepsCaptureWhenMetadataLookupFails` | 媒体行消失后可编辑状态被清零 |
+
+全部回退在最终门控前恢复。
+
+#### GREEN
+
+| 项 | 结果 |
+|---|---|
+| `:app:connectedDebugAndroidTest` | **40/40**（新增瞬时元数据失败用例） |
+| `:feature:gallery:connectedDebugAndroidTest` | **10/10**（新增 dismiss 用例） |
+| `:feature:settings:connectedDebugAndroidTest` | **2/2** |
+| `:feature:capture:connectedDebugAndroidTest` | **22/22** |
+| `:feature:capabilities:connectedDebugAndroidTest` | **1/1** |
+| 截图 suite（capture/gallery/settings） | 各 **6/6** |
+| 根 `testDebugUnitTest` | **219/219** |
+| `lintDebug` | **0 errors / 11 warnings** |
+| `assembleDebug` | 通过 |
+| `python3 tools/typecheck.py` | exit 0，94 个 Kotlin 文件，185 个资源 |
+| `bash tools/jvm_tests.sh` | `OK (192 tests)` |
+| `git diff --check` | clean |

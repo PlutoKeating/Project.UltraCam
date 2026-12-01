@@ -38,6 +38,7 @@ class GallerySafetyTest {
         state: DetailUiState,
         onDelete: () -> Unit = {},
         onRetry: () -> Unit = {},
+        onDismissError: () -> Unit = {},
     ) {
         composeRule.setContent {
             UltraCamTheme {
@@ -47,6 +48,7 @@ class GallerySafetyTest {
                     onShare = {},
                     onDelete = onDelete,
                     onRetry = onRetry,
+                    onDismissError = onDismissError,
                     onSelectStyle = {},
                     onIntensity = {},
                     onLayoutPreset = {},
@@ -118,6 +120,25 @@ class GallerySafetyTest {
 
         composeRule.onNodeWithTag("detail_delete").assertIsNotEnabled()
         composeRule.onNodeWithTag("detail_delete").assertExists()
+        composeRule.onNodeWithTag("detail_save").assertIsNotEnabled()
+    }
+
+    @Test
+    fun deleteFailureOffersDismissInsteadOfRetry() {
+        val dismissals = AtomicInteger(0)
+        renderDetail(
+            state = DetailUiState(
+                loading = false,
+                canReEdit = true,
+                error = "删除失败",
+                errorRetryable = false,
+            ),
+            onDismissError = { dismissals.incrementAndGet() },
+        )
+
+        composeRule.onNodeWithTag("detail_dismiss").performClick()
+        assertEquals(1, dismissals.get())
+        composeRule.onNodeWithTag("detail_retry").assertDoesNotExist()
     }
 
     @Test
