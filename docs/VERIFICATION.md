@@ -966,7 +966,7 @@ git diff --check
 | `onResume()` 改回 `load(uri)` | `onResumeKeepsVisiblePreviewAndDoesNotRerender` | 渲染调用 1→2，预览被重建 |
 | `retry()` 改回总是 `load(uri)` | `retryRerendersCurrentStyleInsteadOfReloadingSidecar` | 强度被 sidecar 覆盖：`expected:<0.5> but was:<0.85>` |
 | `onResume()` 不调用 `refresh()` | `galleryResumeRetriesAfterFailedInitialLoad` | 初始失败后返回不再请求，5 秒超时 |
-| 去掉 `GalleryViewModel.delete` 的 in-flight 守卫 | `galleryDeleteIgnoresDuplicateCalls` | 第二次确认把删除调用数推到 2 |
+| 去掉详情删除的 in-flight 守卫 | 详情删除用例 | 删除进行中重复确认会再次调用删除 |
 | 缩略图任务不捕获 `load()` 异常 | `thumbnailLoadFailureDoesNotBreakOtherThumbnails` | `IllegalStateException: decode failed` 直接抛出 |
 
 全部回退在最终门控前恢复。
@@ -1016,7 +1016,7 @@ git diff --check
    删除失败只清提示（不绕过确认），载入失败才重新 `load`。
 6. 缩略图任务用 `CoroutineStart.LAZY` 先登记再启动，`finally` 只在仍是当前 job 时移除。
 7. `GalleryViewModel` 用 `hasAttempted` 而不是 `hasLoaded` 决定返回刷新，首次失败后也会重试。
-8. `GalleryViewModel.delete` 与 `DetailViewModel.delete` 都加 single-flight；详情删除按钮和
+8. `DetailViewModel.delete` 加 single-flight；详情删除按钮和
    对话框确认在 `deleting` 时禁用。
 9. `LutViewModel` 的导入/删除错误全部走本地化资源，删掉硬编码中文兜底。
 10. 新增共享 `SkipFirstResumeEffect`，相册与详情共用同一套首次/返回生命周期规则。

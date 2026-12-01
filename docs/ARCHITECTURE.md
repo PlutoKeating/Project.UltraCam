@@ -100,7 +100,7 @@ captures/references.json         （临时文件 + 原子替换）
 ```
 
 - 任一步失败都删除本次 pending/published 行与暂存目录；`commit` 因同名目录已存在而失败时只删新行，**旧照片原图不动**。发布与提交在 `NonCancellable` 中完成，取消仍继续向上传播。
-- 另存为不复制原图：新 captureId 只写自己的 `sidecar.json` 并通过引用账本指向同一 `originalSetId`。源集合若还没有账本记录（升级前数据/账本丢失），先补登源引用再登记副本，避免删除副本时把仍在相册里的源照片原图当孤儿。删除时先减引用，计数归零才删除原图目录；相册列表删除与详情删除走同一条路径，并与发布/恢复共用同一把 `photoMutex`。`newCaptureId` 在快门路径只用进程内计数、已发放集合与目录存在性判重，不解析账本 JSON。
+- 另存为不复制原图：新 captureId 只写自己的 `sidecar.json` 并通过引用账本指向同一 `originalSetId`。源集合若还没有账本记录（升级前数据/账本丢失），先补登源引用再登记副本，避免删除副本时把仍在相册里的源照片原图当孤儿。删除只在详情页发生：先删除 MediaStore 行，再减引用，计数归零才删除原图目录，并与发布/恢复共用同一把 `photoMutex`；相册栅格本身不提供删除入口。`newCaptureId` 在快门路径只用进程内计数、已发放集合与目录存在性判重，不解析账本 JSON。
 - 启动恢复由 `CapturePersistenceService.recoverCaptures()` 执行，只触碰 `Pictures/UltraCam` / `DCIM/UltraCam` 的直接子项与 `captures/`：
   1. 删除崩溃残留 pending 行，`delete` 返回 0 行按失败记录；pending 创建（含 HDR/RAW/HEIF）与恢复共用 `photoMutex`，不会删到正在写入的行；
   2. 已发布 + staged 原图 → 补提交、补账本；
