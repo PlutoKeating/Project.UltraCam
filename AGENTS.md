@@ -1,3 +1,62 @@
+# AGENTS.md — Project.UltraCam
+
+> 全局规范见 `.agents/AGENTS.md`。开工前先读它，再读本文件。
+
+## 这个仓库是什么
+
+原生 Android 相机 App（Kotlin + Compose + CameraX），一次快门把前后两路画面合成为一张画中画照片，再走自研曲线/LUT 风格管线。
+
+## 命令
+
+- 安装：`./gradlew assembleDebug` 产出 `app/build/outputs/apk/debug/app-debug.apk`，再 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。前置条件：`JAVA_HOME` 指向 JDK 17、Android SDK Platform 37.1、`ANDROID_HOME` 指向 SDK 根目录。
+- 验证：`./gradlew testDebugUnitTest lintDebug assembleDebug`；离线补充 `python3 tools/typecheck.py` 与 `bash tools/jvm_tests.sh`；Compose 截图校验 `./gradlew :feature:capture:testDebugScreenshotTestDefaultTestSuite :feature:gallery:testDebugScreenshotTestDefaultTestSuite :feature:settings:testDebugScreenshotTestDefaultTestSuite`。
+- 本地运行：装 Debug APK 后手动验收（首启授权 → 取景 → 顶栏「设备能力」页确认并发能力）；日志 `adb logcat -s UltraCam:CameraX:AndroidRuntime:E`。真机清单见 `docs/VERIFICATION.md`。
+
+## 目录
+
+新增顶层目录要写进这张表，并说明它装什么、什么时候清空。
+
+| 目录 | 装什么 | 生命周期 |
+|---|---|---|
+| `app/` | Application、权限入口、导航、`AppGraph` 组装 | 长期 |
+| `core/` | 7 个共享模块：`model`、`style`、`gallery`、`camera`、`render`、`storage`、`ui` | 长期 |
+| `feature/` | 4 个界面模块：`capture`、`gallery`、`settings`、`capabilities` | 长期 |
+| `design/` | Quetzalcoatl 设计系统快照（tokens、组件、字体、规范） | 长期 |
+| `docs/` | 架构、API、快速开始、设计、调研、验证记录与 CI 模板 | 长期 |
+| `gradle/` | wrapper 与 `libs.versions.toml` 版本目录 | 长期 |
+| `tools/` | 离线自检与生成脚本（typecheck、JVM 测试、资源生成、工具链） | 长期 |
+| `.agents/` | 规范正本副本，从 Project.Projects vendored，勿就地改 | 长期，升级时整份替换 |
+| `build/` | 根构建产物与报告；各模块同名目录同理 | 构建缓存，可随时清空，已 ignore |
+| `.gradle/` | Gradle 构建缓存 | 构建缓存，可随时清空，已 ignore |
+| `.kotlin/` | Kotlin 会话缓存 | 构建缓存，可随时清空，已 ignore |
+
+## 文档地图
+
+- 架构与降级阶梯：`docs/ARCHITECTURE.md`
+- 模块间接口契约：`docs/API.md`
+- 构建、安装与排障：`docs/QUICK_START.md`
+- 验证记录与真机验收清单：`docs/VERIFICATION.md`
+- 设计落地规则：`docs/DESIGN.md`；设计系统本体：`design/quetzalcoatl/`
+- 平台能力边界与社区方案盘点：`docs/RESEARCH.md`
+- CI 模板（未启用，需手动复制到 `.github/workflows/`）：`docs/ci/android.yml`
+- 全局规范与接入流程：`.agents/AGENTS.md`、`.agents/docs/`、`.agents/playbooks/`
+
+## 本地硬约束
+
+- AGP 9 已内建 Kotlin：不要再应用 `org.jetbrains.kotlin.android`，否则 Sync 直接失败；Compose 编译器插件 `org.jetbrains.kotlin.plugin.compose` 保留。
+- 只用仓库自带 wrapper（Gradle 9.9.3），不要用系统 Gradle。
+- 12 个模块统一 `compileSdk 37.1` / `minSdk 33`；CameraX 全部锁定 1.7.0，降级会缺 `ConcurrentCamera`。
+- 依赖方向 `feature/* → core/*`；跨模块 DTO 只进 `core:model`；`core/*` 不依赖 feature。
+- 照片的前后同框由应用侧合成：CameraX 官方合成模式只支持预览与视频，不支持静态拍照。
+- 提交只署本人 GitHub 账号，禁止任何 agent 作 co-author 或署名。
+
+## 谁能授权
+
+- 生产发布：待补（仓库没有生产/预发布分支与 Release 流程；`main` 推送需当下显式授权）
+- 改仓库可见性：仓库所有者 PlutoKeating 在 GitHub 仓库 Settings 操作，Agent 不执行
+
+---
+
 # AGENTS.md
 
 给专业 Agent 的开发规范。本文件约束所有由 AI Agent 执行的项目开发、整理、修复、文档和交付工作。
