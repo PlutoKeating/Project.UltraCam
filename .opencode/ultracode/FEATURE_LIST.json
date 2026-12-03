@@ -1,0 +1,99 @@
+{
+  "features": [
+    {
+      "id": "performance",
+      "category": "functional",
+      "description": "接续 LUT 预载、采样与后台 JPEG 拷贝",
+      "dependencies": [],
+      "ownedFiles": [
+        "core/style",
+        "feature/capture/src/main/java/com/ultracam/app/feature/capture/LutPreload.kt"
+      ],
+      "status": "in_progress",
+      "steps": [
+        "性能计划 Tasks 2–4 指定测试、集成路径与审查"
+      ],
+      "verification": "性能计划 Tasks 2–4 指定测试、集成路径与审查",
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "release-engineering",
+      "category": "functional",
+      "description": "签名配置、CI、发布资产与模拟器验收",
+      "dependencies": [],
+      "ownedFiles": [
+        "tools/release",
+        ".github/workflows/android.yml",
+        "app/build.gradle.kts"
+      ],
+      "status": "in_progress",
+      "steps": [
+        "Debug/Release 构建、签名验证、测试及截图"
+      ],
+      "verification": "Debug/Release 构建、签名验证、测试及截图",
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "camera-acceptance",
+      "category": "functional",
+      "description": "对照六份计划复核相机能力、真机样张与录像",
+      "dependencies": [],
+      "ownedFiles": [],
+      "status": "pending",
+      "steps": [
+        "并发及降级设备验收，有真机与成片证据"
+      ],
+      "verification": "并发及降级设备验收，有真机与成片证据",
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "release-delivery",
+      "category": "functional",
+      "description": "按授权交付发布资产",
+      "dependencies": [],
+      "ownedFiles": [],
+      "status": "pending",
+      "steps": [
+        "提交、校验值及获授权的发布证据"
+      ],
+      "verification": "提交、校验值及获授权的发布证据",
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "split-video",
+      "category": "functional",
+      "description": "保持画幅的双摄上下/左右分屏，预览与 MP4 同布局",
+      "dependencies": [],
+      "ownedFiles": [],
+      "status": "pending",
+      "steps": [
+        "设计与审查",
+        "实现、自动化验证、独立审查",
+        "真机验收"
+      ],
+      "verification": "真实端口集成测试与设备产物验证",
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "concurrent-formats",
+      "category": "functional",
+      "description": "按精确会话能力并发采集双路 DNG 或 JPEG_R，失败可解释回退",
+      "dependencies": [],
+      "ownedFiles": [],
+      "status": "pending",
+      "steps": [
+        "设计与审查",
+        "实现、自动化验证、独立审查",
+        "真机验收"
+      ],
+      "verification": "真实端口集成测试与设备产物验证",
+      "passes": false,
+      "evidence": null
+    }
+  ]
+}
