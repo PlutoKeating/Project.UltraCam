@@ -97,7 +97,7 @@
         "core/camera/ConcurrentStill",
         "ConcurrentFormatProbe.kt"
       ],
-      "status": "in_progress",
+      "status": "blocked",
       "steps": [
         "设计与审查",
         "实现、自动化验证、独立审查",
@@ -105,7 +105,8 @@
       ],
       "verification": "真实端口集成测试与设备产物验证",
       "passes": false,
-      "evidence": null
+      "evidence": null,
+      "blockedReason": "代码、宿主单测、编译与独立 review 已通过；但 feature 原验收要求设备产物。用户禁止本轮虚拟机且无支持并发 RAW/JPEG_R 的物理设备，需真机读回双路 DNG/JPEG_R 与 SDR 后才能 verify。"
     },
     {
       "id": "style-sampling",
