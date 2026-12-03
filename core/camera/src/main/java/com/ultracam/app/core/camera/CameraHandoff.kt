@@ -6,10 +6,6 @@ import androidx.lifecycle.Observer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 
-/** Suspends on pending device-close callbacks. Only real closure or caller cancellation can release it. */
-internal suspend fun awaitStillClose(fence: StillCloseRegistry = ConcurrentStillCloseFence.registry) =
-    fence.awaitPending()
-
 class CameraHandoff(private val session: CameraSession, private val controller: CameraController) {
     // Page identity lives with the process camera, not with an individual ViewModel instance.
     private val pages = CameraHandoffPages()

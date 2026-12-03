@@ -10,6 +10,10 @@ object ConcurrentStillCloseFence {
     suspend fun awaitClear(): Boolean = registry.awaitClear()
 }
 
+/** Suspends on pending device-close callbacks. Only real closure or caller cancellation can release it. */
+internal suspend fun awaitStillClose(fence: StillCloseRegistry = ConcurrentStillCloseFence.registry) =
+    fence.awaitPending()
+
 internal class StillCloseRegistry {
     private val pending = mutableSetOf<Deferred<Unit>>()
 
