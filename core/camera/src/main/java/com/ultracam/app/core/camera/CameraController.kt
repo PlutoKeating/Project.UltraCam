@@ -62,16 +62,6 @@ internal fun recordingQualitySelector(): QualitySelector = QualitySelector.from(
     Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD),
 )
 
-internal fun recordingFinalizedSignal(
-    file: File,
-    errorCode: Int,
-    processingFailureOrNull: () -> Throwable?,
-): RecordingSignal.Finalized = RecordingSignal.Finalized(
-    file = file,
-    errorCode = errorCode,
-    processingFailed = processingFailureOrNull() != null,
-)
-
 enum class PreviewSlot { MAIN, PIP, COMPOSITE }
 
 interface CameraPreviewHost {

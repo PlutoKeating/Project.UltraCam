@@ -14,3 +14,13 @@ sealed interface RecordingSignal {
         val processingFailed: Boolean = false,
     ) : RecordingSignal
 }
+
+internal fun recordingFinalizedSignal(
+    file: File,
+    errorCode: Int,
+    processingFailureOrNull: () -> Throwable?,
+): RecordingSignal.Finalized = RecordingSignal.Finalized(
+    file = file,
+    errorCode = errorCode,
+    processingFailed = processingFailureOrNull() != null,
+)
