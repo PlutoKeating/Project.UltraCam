@@ -4,12 +4,24 @@ import android.content.Context
 import com.ultracam.app.core.camera.CameraCapabilityProbe
 import com.ultracam.app.core.camera.CameraCapabilityState
 import com.ultracam.app.core.camera.CameraController
+import com.ultracam.app.core.camera.CameraHandoff
+import com.ultracam.app.core.camera.CameraPreviewHost
+import com.ultracam.app.core.camera.ConcurrentStillCapture
+import com.ultracam.app.core.camera.ConcurrentStillFormat
+import com.ultracam.app.core.camera.ConcurrentStillFrame
+import com.ultracam.app.core.camera.ConcurrentStillFramesReady
+import com.ultracam.app.core.camera.ConcurrentStillFramesSnapshot
+import com.ultracam.app.core.camera.ConcurrentStillResult
+import com.ultracam.app.core.camera.DualVideoProcessingFailure
 import com.ultracam.app.core.camera.CaptureSessionState
 import com.ultracam.app.core.camera.RawCapturer
 import com.ultracam.app.core.camera.RecordingSessionCoordinator
 import com.ultracam.app.core.camera.SessionWatchdog
 import com.ultracam.app.core.model.CameraCapabilities
 import com.ultracam.app.core.model.CameraSummary
+import com.ultracam.app.core.model.CapabilityLevel
+import com.ultracam.app.core.model.CaptureFormat
+import com.ultracam.app.core.model.FormatCapability
 import com.ultracam.app.core.model.CapturePairResult
 import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
@@ -30,16 +42,27 @@ import com.ultracam.app.core.storage.HeifExporter
 import com.ultracam.app.core.storage.MediaStoreGallery
 import com.ultracam.app.core.storage.PhotoPersistence
 import com.ultracam.app.core.style.StyleRepository
+import com.ultracam.app.core.style.CubeLut
+import com.ultracam.app.core.style.LutEntry
+import com.ultracam.app.core.ui.R
 import androidx.lifecycle.viewModelScope
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -75,6 +98,89 @@ class CaptureViewModelTest {
     }
 
     @Test
+    fun selectAndAdjustWhileBackgroundLutReadIsPaused() {
+        val h = harness()
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            val ui = Thread.currentThread()
+            every { h.styleRepository.importedLuts() } answers {
+                check(Thread.currentThread() !== ui) { "Index queried on the UI thread" }
+                listOf(LutEntry("a", "Film", 33, 0))
+            }
+            runBlocking { h.viewModel.refreshStyleEntries() }
+            coEvery { h.styleRepository.preload(any()) } coAnswers {
+                withContext(Dispatchers.IO) {
+                    reading.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                    mapOf("a" to CubeLut.identity(2))
+                }
+            }
+            h.viewModel.onVisibleStyleEntries(listOf("lut:a"))
+            assertTrue(reading.await(10, TimeUnit.SECONDS))
+            h.viewModel.setPreset("lut:a")
+            h.viewModel.setIntensity(0.3f)
+            assertEquals("a", h.viewModel.state.value.style.lutId)
+            assertEquals(0.3f, h.viewModel.state.value.style.intensity)
+            assertTrue(h.viewModel.state.value.loadedLuts.isEmpty())
+        } finally {
+            h.close()
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun scrollDropsOldLutsBeforeNewWindowCompletesWithoutChangingSelection() {
+        val h = harness()
+        try {
+            every { h.styleRepository.importedLuts() } returns (1..6).map { LutEntry("$it", "$it", 33, 0) }
+            runBlocking { h.viewModel.refreshStyleEntries() }
+            val lut = CubeLut.identity(2)
+            val next = CompletableDeferred<Map<String, CubeLut>>()
+            coEvery { h.styleRepository.preload(any()) } coAnswers {
+                val ids = firstArg<Set<String>>()
+                if ("5" in ids) next.await() else ids.associateWith { lut }
+            }
+            h.viewModel.setPreset("lut:1")
+            h.viewModel.onVisibleStyleEntries(listOf("lut:2", "lut:3"))
+            assertEquals(setOf("1", "2", "3", "4"), h.viewModel.state.value.loadedLuts.keys)
+            h.viewModel.onVisibleStyleEntries(listOf("lut:5"))
+            h.viewModel.setIntensity(0.4f)
+            verify(exactly = 1) { h.styleRepository.importedLuts() }
+            assertEquals(setOf("1"), h.viewModel.state.value.loadedLuts.keys)
+            assertEquals("lut:1", h.viewModel.state.value.selectedEntryId)
+            next.complete(mapOf("5" to lut, "6" to lut, "1" to lut))
+            assertEquals(setOf("1", "5", "6"), h.viewModel.state.value.loadedLuts.keys)
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun lateResultFromFirstVisitCannotReplaceSecondVisitToSameWindow() {
+        val h = harness()
+        try {
+            every { h.styleRepository.importedLuts() } returns listOf(LutEntry("a", "a", 33, 0))
+            runBlocking { h.viewModel.refreshStyleEntries() }
+            val pending = mutableListOf<Continuation<Map<String, CubeLut>>>()
+            coEvery { h.styleRepository.preload(setOf("a")) } coAnswers {
+                suspendCoroutine { pending += it }
+            }
+            h.viewModel.onVisibleStyleEntries(emptyList())
+            h.viewModel.setPreset("lut:a")
+            h.viewModel.setPreset(com.ultracam.app.core.model.StylePresets.NATURAL_ID)
+            h.viewModel.setPreset("lut:a")
+            assertEquals(2, pending.size)
+            val current = CubeLut.identity(2)
+            pending[1].resume(mapOf("a" to current))
+            pending[0].resume(mapOf("a" to CubeLut.identity(2)))
+            assertEquals(mapOf("a" to current), h.viewModel.state.value.loadedLuts)
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
     fun doubleShutterSubmitsOneCapture() {
         val harness = harness()
         val gate = CompletableDeferred<CapturePairResult>()
@@ -92,6 +198,591 @@ class CaptureViewModelTest {
         harness.close()
     }
 
+    @Test fun firstVideoProcessingFailureDegradesAndReopensBeforeAcknowledgementWithoutShutter() {
+        val h = harness()
+        every { h.handoff.current(any()) } returns true
+        val host = mockk<CameraPreviewHost>()
+        every { host.previewView(any()) } returns mockk(relaxed = true) { every { bitmap } returns null }
+        val owner = mockk<androidx.lifecycle.LifecycleOwner>()
+        h.viewModel.attach(host, owner)
+        coEvery { h.controller.openVideo(any(), any(), any()) } returns false
+        h.viewModel.setVideoMode(true)
+        val failure = DualVideoProcessingFailure(7L, IllegalStateException("first frame failed"))
+        every { h.controller.acknowledgeVideoProcessingFailure(failure) } answers {
+            assertEquals(com.ultracam.app.core.model.DegradeReason.FRAME_STALL, h.viewModel.state.value.degradeNote)
+            true
+        }
+
+        h.processingFailure.value = failure
+
+        assertEquals(com.ultracam.app.core.model.DegradeReason.FRAME_STALL, h.viewModel.state.value.degradeNote)
+        coVerify(exactly = 1) { h.controller.acknowledgeVideoProcessingFailure(failure) }
+        coVerify(exactly = 2) { h.controller.openVideo(owner, any(), any()) }
+        h.close()
+    }
+
+    @Test fun videoProcessingFailureIsNotHandledBeforeCapabilitiesLoad() {
+        val capabilitiesReady = CompletableDeferred<CameraCapabilities>()
+        val h = Harness(
+            capabilities(),
+            object : CameraCapabilityProbe {
+                override suspend fun probe(): CameraCapabilities = capabilitiesReady.await()
+                override suspend fun refresh(): CameraCapabilities = capabilitiesReady.await()
+            },
+        )
+        val failure = DualVideoProcessingFailure(8L, IllegalStateException("early frame failed"))
+
+        h.processingFailure.value = failure
+
+        assertNull(h.viewModel.state.value.capabilities)
+        assertNull(h.viewModel.state.value.degradeNote)
+        verify(exactly = 0) { h.controller.acknowledgeVideoProcessingFailure(any()) }
+        h.close()
+    }
+
+    @Test
+    fun submittedRawKeepsWorkingRoleWithoutSequentialReshoot() {
+        val h = advancedHarness(CaptureFormat.RAW)
+        val frame = ConcurrentStillFrame(LensRole.FRONT, "1", 19L, ImageSize(2, 2), byteArrayOf(11))
+        coEvery { h.still.capture(any(), ConcurrentStillFormat.RAW, any(), any()) } returns ConcurrentStillResult(
+            setOf(LensRole.BACK, LensRole.FRONT), mapOf(frame.role to frame),
+        )
+        h.viewModel.captureRaw()
+        coVerify(exactly = 1) { h.gallery.saveRaw(frame.bytes, any(), LensRole.FRONT, 19L) }
+        coVerify(exactly = 0) { h.rawCapturer.captureDngsLocked(any(), any(), any()) }
+        assertEquals(1, h.viewModel.state.value.savedNote?.rawFiles)
+        assertEquals(mapOf(LensRole.BACK to OriginalIssue.MISSING), h.viewModel.state.value.error?.originalIssues)
+        h.close()
+    }
+
+    @Test
+    fun unsubmittedHdrRestoresOrdinaryPreviewOnceThenUsesBothJpegShutters() {
+        val h = advancedHarness(CaptureFormat.ULTRA_HDR)
+        coEvery { h.still.capture(any(), ConcurrentStillFormat.JPEG_R, any(), any()) } returns ConcurrentStillResult(emptySet(), emptyMap())
+        coEvery { h.controller.captureBoth(any()) } returns CapturePairResult.Failed
+        h.viewModel.shutter()
+        coVerify(exactly = 1) { h.still.capture(any(), ConcurrentStillFormat.JPEG_R, any(), any()) }
+        coVerify(exactly = 1) { h.controller.captureBoth(any()) }
+        // Initial attach plus fallback; finally must not rebind a third time.
+        coVerify(exactly = 2) { h.controller.openPhoto(any(), any(), any(), any(), any(), any(), false) }
+        assertEquals(HdrNotice.CAMERA_REJECTED, h.viewModel.state.value.hdrNote)
+        h.close()
+    }
+
+    @Test fun submittedHdrOriginalWriteFailureStillPublishesOnlyOneCompositeWithoutReshooting() {
+        val h = advancedHarness(CaptureFormat.ULTRA_HDR)
+        val frames = LensRole.entries.associateWith { role ->
+            ConcurrentStillFrame(role, role.name, 24L, ImageSize(8, 8), byteArrayOf(role.ordinal.toByte()))
+        }
+        coEvery { h.still.capture(any(), ConcurrentStillFormat.JPEG_R, any(), any()) } returns ConcurrentStillResult(frames.keys, frames)
+        coEvery { h.pipeline.inspect(any()) } returns com.ultracam.app.core.render.HdrInspection(true, 8, 8)
+        coEvery { h.gallery.saveHdrOriginal(any(), any(), LensRole.BACK) } throws java.io.IOException()
+        val output = com.ultracam.app.core.render.RenderOutput(byteArrayOf(33), 8, 8, mockk(relaxed = true))
+        coEvery { h.pipeline.render(any<com.ultracam.app.core.model.RawCapturePair>(), any(), any(), any(), anyNullable()) } returns output
+        h.viewModel.shutter()
+        coVerify(exactly = 1) { h.still.capture(any(), ConcurrentStillFormat.JPEG_R, any(), any()) }
+        coVerify(exactly = 1) { h.gallery.saveHdrOriginal(frames.getValue(LensRole.FRONT).bytes, any(), LensRole.FRONT) }
+        coVerify(exactly = 1) { h.persistence.savePhoto(output.jpeg, any(), output.sidecar, any()) }
+        coVerify(exactly = 0) { h.controller.captureBoth(any()) }
+        assertEquals(mapOf(LensRole.BACK to OriginalIssue.SAVE_FAILED), h.viewModel.state.value.error?.originalIssues)
+        h.close()
+    }
+
+    private fun advancedHarness(format: CaptureFormat): Harness {
+        val h = harness(capabilities().copy(formats = mapOf(format to FormatCapability(CapabilityLevel.VERIFIED, "QUERY_VERIFIED"))))
+        h.settingsState.value = SettingsSnapshot(ultraHdrPreferred = format == CaptureFormat.ULTRA_HDR)
+        every { h.handoff.current(any()) } returns true
+        coEvery { h.handoff.take<Any?>(any(), any()) } coAnswers { secondArg<suspend () -> Any?>().invoke() }
+        coEvery { h.controller.openPhoto(any(), any(), any(), any(), any(), any(), any()) } returns CaptureMode.CONCURRENT
+        val host = mockk<CameraPreviewHost>()
+        every { host.previewView(any()) } returns mockk(relaxed = true) { every { bitmap } returns null }
+        h.viewModel.attach(host, mockk(relaxed = true))
+        return h
+    }
+
+    @Test fun stagedPairRebindsSecondaryToReturningPageBeforeUnlockingSecondShutter() {
+        val h = harness(sequentialCapabilities())
+        val first = Shot(byteArrayOf(1), ImageSize(2, 2), LensRole.BACK)
+        val second = Shot(byteArrayOf(2), ImageSize(2, 2), LensRole.FRONT)
+        every { h.handoff.current(any()) } returns true
+        val host = mockk<CameraPreviewHost>()
+        every { host.previewView(any()) } returns mockk(relaxed = true) { every { bitmap } returns null }
+        coEvery { h.controller.openPhoto(any(), any(), any(), anyNullable(), any(), any(), any()) } returns CaptureMode.SEQUENTIAL
+        h.viewModel.attach(host, mockk(relaxed = true))
+        coEvery { h.controller.captureOne(any()) } returnsMany listOf(first, second)
+        h.viewModel.shutter()
+        h.viewModel.requestFlip()
+        assertEquals(SequentialStage.AWAITING_SECOND_SHUTTER, h.viewModel.state.value.sequentialStage)
+        h.viewModel.detach()
+        val newOwner = mockk<androidx.lifecycle.LifecycleOwner>()
+        val ready = CompletableDeferred<Unit>()
+        coEvery { h.controller.bindLens(newOwner, host, LensRole.FRONT, any(), any()) } coAnswers { ready.await() }
+        h.viewModel.attach(host, newOwner)
+        assertFalse(h.viewModel.state.value.shutterEnabled)
+        h.viewModel.shutter()
+        coVerify(exactly = 1) { h.controller.captureOne(any()) }
+        ready.complete(Unit)
+        assertTrue(h.viewModel.state.value.shutterEnabled)
+        h.viewModel.shutter()
+        coVerify(exactly = 1) { h.pipeline.render(match<com.ultracam.app.core.model.RawCapturePair> {
+            it.primary === first && it.secondary === second
+        }, any(), any(), any(), anyNullable()) }
+        h.close()
+    }
+
+    @Test fun stopDuringFlipRebindsSecondaryWithCurrentOwnerBeforeUnlockingShutter() {
+        val h = harness(sequentialCapabilities())
+        val first = Shot(byteArrayOf(1), ImageSize(2, 2), LensRole.BACK)
+        every { h.handoff.current(any()) } returns true
+        val host = mockk<CameraPreviewHost>()
+        every { host.previewView(any()) } returns mockk(relaxed = true) { every { bitmap } returns null }
+        coEvery { h.controller.openPhoto(any(), any(), any(), anyNullable(), any(), any(), any()) } returns CaptureMode.SEQUENTIAL
+        val oldOwner = mockk<androidx.lifecycle.LifecycleOwner>()
+        h.viewModel.attach(host, oldOwner)
+        coEvery { h.controller.captureOne(any()) } returns first
+        h.viewModel.shutter()
+
+        val oldBinding = CompletableDeferred<Unit>()
+        coEvery { h.controller.bindLens(oldOwner, host, LensRole.FRONT, any(), any()) } coAnswers {
+            oldBinding.await()
+        }
+        h.viewModel.requestFlip()
+        assertFalse(h.viewModel.state.value.shutterEnabled)
+        h.viewModel.detach(host, oldOwner)
+
+        val currentOwner = mockk<androidx.lifecycle.LifecycleOwner>()
+        val currentBinding = CompletableDeferred<Unit>()
+        coEvery { h.controller.bindLens(currentOwner, host, LensRole.FRONT, any(), any()) } coAnswers {
+            currentBinding.await()
+        }
+        h.viewModel.attach(host, currentOwner)
+
+        assertFalse(h.viewModel.state.value.shutterEnabled)
+        coVerify(exactly = 1) { h.controller.bindLens(currentOwner, host, LensRole.FRONT, any(), any()) }
+        currentBinding.complete(Unit)
+        assertEquals(SequentialStage.AWAITING_SECOND_SHUTTER, h.viewModel.state.value.sequentialStage)
+        assertTrue(h.viewModel.state.value.shutterEnabled)
+        h.close()
+    }
+
+    @Test fun detachDuringEachRawSavePublishesBothDeliveredFramesWithoutRestoringOldOwner() {
+        for (paused in LensRole.entries) {
+            val h = advancedHarness(CaptureFormat.RAW)
+            val frames = LensRole.entries.associateWith { ConcurrentStillFrame(it, it.name, 32L, ImageSize(2, 2), byteArrayOf(7)) }
+            coEvery { h.still.capture(any(), any(), any(), any()) } returns ConcurrentStillResult(frames.keys, frames)
+            val ready = CompletableDeferred<Unit>()
+            val saved = mutableListOf<LensRole>()
+            coEvery { h.gallery.saveRaw(any(), any(), any(), any()) } coAnswers {
+                val role = thirdArg<LensRole>()
+                if (role == paused) ready.await()
+                saved += role
+                mockk()
+            }
+            h.viewModel.captureRaw()
+            h.viewModel.detach()
+            ready.complete(Unit)
+            assertEquals(LensRole.entries, saved)
+            coVerify(exactly = 1) { h.still.capture(any(), any(), any(), any()) }
+            coVerify(exactly = 1) { h.controller.openPhoto(any(), any(), any(), any(), any(), any(), any()) }
+            h.close()
+        }
+    }
+
+    @Test fun framesReadyRawSettlementSurvivesDetachAndViewModelCancellation() {
+        val h = advancedHarness(CaptureFormat.RAW)
+        val frames = LensRole.entries.associateWith {
+            ConcurrentStillFrame(it, it.name, 41L, ImageSize(2, 2), byteArrayOf(it.ordinal.toByte()))
+        }
+        val snapshot = mockk<ConcurrentStillFramesSnapshot>()
+        every { snapshot.frames } returns frames
+        every { snapshot.submittedRoles } returns frames.keys
+        every { snapshot.failures } returns emptyMap()
+        coEvery { h.still.capture(any(), ConcurrentStillFormat.RAW, any(), any()) } coAnswers {
+            arg<ConcurrentStillFramesReady>(3).onFramesReady(snapshot)
+            kotlinx.coroutines.awaitCancellation()
+        }
+        val firstSave = CompletableDeferred<Unit>()
+        coEvery { h.gallery.saveRaw(any(), any(), LensRole.BACK, any()) } coAnswers {
+            firstSave.await()
+            mockk()
+        }
+
+        h.viewModel.captureRaw()
+        h.viewModel.detach()
+        h.close()
+        firstSave.complete(Unit)
+
+        for (role in LensRole.entries) {
+            coVerify(exactly = 1) { h.gallery.saveRaw(frames.getValue(role).bytes, any(), role, 41L) }
+        }
+        coVerify(exactly = 0) { h.rawCapturer.captureDngsLocked(any(), any(), any()) }
+    }
+
+    @Test fun framesReadySingleRawSavesOnceWithoutFallbackOrFinalReturn() {
+        val h = advancedHarness(CaptureFormat.RAW)
+        val back = ConcurrentStillFrame(LensRole.BACK, "0", 43L, ImageSize(2, 2), byteArrayOf(4))
+        val snapshot = mockk<ConcurrentStillFramesSnapshot>()
+        every { snapshot.frames } returns mapOf(LensRole.BACK to back)
+        every { snapshot.submittedRoles } returns LensRole.entries.toSet()
+        every { snapshot.failures } returns emptyMap()
+        coEvery { h.still.capture(any(), ConcurrentStillFormat.RAW, any(), any()) } coAnswers {
+            arg<ConcurrentStillFramesReady>(3).onFramesReady(snapshot)
+            kotlinx.coroutines.awaitCancellation()
+        }
+
+        h.viewModel.captureRaw()
+        h.viewModel.detach()
+
+        coVerify(exactly = 1) { h.gallery.saveRaw(back.bytes, any(), LensRole.BACK, 43L) }
+        coVerify(exactly = 0) { h.gallery.saveRaw(any(), any(), LensRole.FRONT, any()) }
+        coVerify(exactly = 0) { h.rawCapturer.captureDngsLocked(any(), any(), any()) }
+        assertEquals(mapOf(LensRole.FRONT to OriginalIssue.MISSING), h.viewModel.state.value.error?.originalIssues)
+        h.close()
+    }
+
+    @Test fun framesReadyAndFinalReturnSettleRawExactlyOnce() {
+        val h = advancedHarness(CaptureFormat.RAW)
+        val frames = LensRole.entries.associateWith {
+            ConcurrentStillFrame(it, it.name, 45L, ImageSize(2, 2), byteArrayOf(it.ordinal.toByte()))
+        }
+        val snapshot = mockk<ConcurrentStillFramesSnapshot>()
+        every { snapshot.frames } returns frames
+        every { snapshot.submittedRoles } returns frames.keys
+        every { snapshot.failures } returns emptyMap()
+        coEvery { h.still.capture(any(), ConcurrentStillFormat.RAW, any(), any()) } coAnswers {
+            arg<ConcurrentStillFramesReady>(3).onFramesReady(snapshot)
+            ConcurrentStillResult(frames.keys, frames)
+        }
+
+        h.viewModel.captureRaw()
+
+        for (role in LensRole.entries) {
+            coVerify(exactly = 1) { h.gallery.saveRaw(frames.getValue(role).bytes, any(), role, 45L) }
+        }
+        coVerify(exactly = 0) { h.rawCapturer.captureDngsLocked(any(), any(), any()) }
+        h.close()
+    }
+
+    @Test fun sequentialFallbackSaveFailureRetainsBackAndReportsFrontWriteFailure() {
+        val h = advancedHarness(CaptureFormat.RAW)
+        coEvery { h.still.capture(any(), any(), any(), any()) } returns ConcurrentStillResult(emptySet(), emptyMap())
+        coEvery { h.rawCapturer.captureDngsLocked(any(), any(), any()) } coAnswers {
+            val save = thirdArg<suspend (com.ultracam.app.core.model.RawCaptureResult) -> Unit>()
+            firstArg<List<com.ultracam.app.core.model.RawCameraTarget>>().map { target ->
+                com.ultracam.app.core.model.RawCaptureResult(byteArrayOf(7), target.cameraId, target.role, 7L, ImageSize(2, 2)).also { save(it) }
+            }
+        }
+        coEvery { h.gallery.saveRaw(any(), any(), LensRole.FRONT, any()) } throws java.io.IOException()
+        h.viewModel.captureRaw()
+        val state = h.viewModel.state.value
+        assertEquals(mapOf(LensRole.FRONT to OriginalIssue.SAVE_FAILED), state.error?.originalIssues)
+        assertEquals(true, state.error?.rawSequentialFallback)
+        assertEquals(1, state.error?.rawSavedCount)
+        assertEquals(1, state.savedNote?.rawFiles)
+        assertTrue(state.savedNote!!.kinds.contains(SavedNoteKind.RAW_SEQUENTIAL_FALLBACK))
+        coVerify(exactly = 1) { h.still.capture(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { h.rawCapturer.captureDngsLocked(any(), any(), any()) }
+        coVerify(exactly = 1) { h.gallery.saveRaw(any(), any(), LensRole.BACK, any()) }
+        h.close()
+    }
+
+    @Test fun sequentialFallbackCaptureFailureKeepsSavedCountAndFallbackExplanation() {
+        val h = advancedHarness(CaptureFormat.RAW)
+        coEvery { h.still.capture(any(), any(), any(), any()) } returns ConcurrentStillResult(emptySet(), emptyMap())
+        coEvery { h.rawCapturer.captureDngsLocked(any(), any(), any()) } coAnswers {
+            val targets = firstArg<List<com.ultracam.app.core.model.RawCameraTarget>>()
+            val save = thirdArg<suspend (com.ultracam.app.core.model.RawCaptureResult) -> Unit>()
+            val back = com.ultracam.app.core.model.RawCaptureResult(
+                byteArrayOf(7), targets[0].cameraId, targets[0].role, 7L, ImageSize(2, 2),
+            )
+            save(back)
+            throw com.ultracam.app.core.camera.RawCaptureBatchFailure(
+                captured = listOf(back),
+                failedTarget = targets[1],
+                stage = com.ultracam.app.core.camera.RawCaptureFailureStage.CAPTURE,
+                cause = java.io.IOException("front capture failed"),
+            )
+        }
+
+        h.viewModel.captureRaw()
+
+        val state = h.viewModel.state.value
+        assertEquals(CaptureErrorKind.RAW_PARTIAL_FAILED, state.error?.kind)
+        assertEquals(LensRole.FRONT, state.error?.rawRole)
+        assertEquals(1, state.error?.rawSavedCount)
+        assertTrue(state.error!!.rawSequentialFallback)
+        assertEquals(1, state.savedNote?.rawFiles)
+        assertTrue(state.savedNote!!.kinds.contains(SavedNoteKind.RAW_SEQUENTIAL_FALLBACK))
+        coVerify(exactly = 1) { h.gallery.saveRaw(any(), any(), LensRole.BACK, any()) }
+        h.close()
+    }
+
+    @Test fun rawPartialMessagesIncludeFallbackSaveFailureAndOtherRoleCaptureFailure() {
+        val error = CaptureError(
+            kind = CaptureErrorKind.RAW_PARTIAL_FAILED,
+            rawSavedCount = 0,
+            rawRole = LensRole.FRONT,
+            originalIssues = mapOf(LensRole.BACK to OriginalIssue.SAVE_FAILED),
+            rawSequentialFallback = true,
+        )
+
+        val messages = rawPartialMessageResources(error)
+
+        assertEquals(
+            listOf(
+                R.string.capture_raw_fallback_saved_count,
+                R.string.capture_original_save_failed,
+                R.string.capture_error_raw_partial,
+            ),
+            messages.map { it.resourceId },
+        )
+        assertEquals(LensRole.BACK, messages[1].role)
+        assertEquals(LensRole.FRONT, messages[2].role)
+    }
+
+    @Test fun sequentialFallbackPreservesSaveIssueWhenOtherRoleCaptureFails() {
+        val h = advancedHarness(CaptureFormat.RAW)
+        coEvery { h.still.capture(any(), any(), any(), any()) } returns ConcurrentStillResult(emptySet(), emptyMap())
+        coEvery { h.gallery.saveRaw(any(), any(), LensRole.BACK, any()) } throws java.io.IOException("back save failed")
+        coEvery { h.rawCapturer.captureDngsLocked(any(), any(), any()) } coAnswers {
+            val targets = firstArg<List<com.ultracam.app.core.model.RawCameraTarget>>()
+            val save = thirdArg<suspend (com.ultracam.app.core.model.RawCaptureResult) -> Unit>()
+            val back = com.ultracam.app.core.model.RawCaptureResult(
+                byteArrayOf(7), targets[0].cameraId, targets[0].role, 7L, ImageSize(2, 2),
+            )
+            save(back)
+            throw com.ultracam.app.core.camera.RawCaptureBatchFailure(
+                captured = emptyList(),
+                failedTarget = targets[1],
+                stage = com.ultracam.app.core.camera.RawCaptureFailureStage.CAPTURE,
+                cause = java.io.IOException("front capture failed"),
+            )
+        }
+
+        h.viewModel.captureRaw()
+
+        val error = h.viewModel.state.value.error!!
+        assertEquals(CaptureErrorKind.RAW_PARTIAL_FAILED, error.kind)
+        assertEquals(mapOf(LensRole.BACK to OriginalIssue.SAVE_FAILED), error.originalIssues)
+        assertEquals(LensRole.FRONT, error.rawRole)
+        assertTrue(error.rawSequentialFallback)
+        assertEquals(
+            listOf(
+                R.string.capture_raw_fallback_saved_count,
+                R.string.capture_original_save_failed,
+                R.string.capture_error_raw_partial,
+            ),
+            rawPartialMessageResources(error).map { it.resourceId },
+        )
+        h.close()
+    }
+
+    @Test fun unconfirmedClosePreventsRawFallbackAndBindsOnlyCurrentOwnerAfterClose() {
+        val h = advancedHarness(CaptureFormat.RAW)
+        val closed = CompletableDeferred<Unit>()
+        coEvery { h.handoff.awaitReady() } coAnswers { closed.await() }
+        coEvery { h.still.capture(any(), any(), any(), any()) } returns ConcurrentStillResult(emptySet(), emptyMap(), closeConfirmed = false)
+        h.viewModel.captureRaw()
+        assertEquals(CaptureErrorKind.CAMERA_RELEASE_TIMEOUT, h.viewModel.state.value.error?.kind)
+        assertEquals(
+            R.string.capture_error_camera_release_timeout,
+            captureErrorResourceId(checkNotNull(h.viewModel.state.value.error)),
+        )
+        coVerify(exactly = 0) { h.gallery.saveRaw(any(), any(), any(), any()) }
+        h.viewModel.detach()
+        val host = mockk<CameraPreviewHost>()
+        val owner = mockk<androidx.lifecycle.LifecycleOwner>()
+        every { host.previewView(any()) } returns mockk(relaxed = true) { every { bitmap } returns null }
+        h.viewModel.attach(host, owner)
+        coVerify(exactly = 1) { h.controller.openPhoto(any(), any(), any(), any(), any(), any(), false) }
+        coVerify(exactly = 0) { h.rawCapturer.captureDngsLocked(any(), any(), any()) }
+        assertFalse(h.viewModel.state.value.shutterEnabled)
+        closed.complete(Unit)
+        coVerify(exactly = 2) { h.controller.openPhoto(any(), any(), any(), any(), any(), any(), false) }
+        coVerify(exactly = 1) { h.controller.openPhoto(owner, host, any(), any(), any(), any(), false) }
+        assertTrue(h.viewModel.state.value.shutterEnabled)
+        h.close()
+    }
+
+    @Test fun unconfirmedClosePreventsHdrFallbackSettlementAndReopenUntilFence() {
+        val h = advancedHarness(CaptureFormat.ULTRA_HDR)
+        val closed = CompletableDeferred<Unit>()
+        coEvery { h.handoff.awaitReady() } coAnswers { closed.await() }
+        coEvery { h.still.capture(any(), ConcurrentStillFormat.JPEG_R, any(), any()) } returns
+            ConcurrentStillResult(emptySet(), emptyMap(), closeConfirmed = false)
+
+        h.viewModel.shutter()
+
+        assertEquals(CaptureErrorKind.CAMERA_RELEASE_TIMEOUT, h.viewModel.state.value.error?.kind)
+        assertEquals(
+            R.string.capture_error_camera_release_timeout,
+            captureErrorResourceId(checkNotNull(h.viewModel.state.value.error)),
+        )
+        coVerify(exactly = 0) { h.gallery.saveHdrOriginal(any(), any(), any()) }
+        coVerify(exactly = 0) { h.persistence.savePhoto(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { h.controller.captureBoth(any()) }
+        assertFalse(h.viewModel.state.value.shutterEnabled)
+        coVerify(exactly = 1) { h.controller.openPhoto(any(), any(), any(), any(), any(), any(), false) }
+
+        closed.complete(Unit)
+
+        coVerify(exactly = 2) { h.controller.openPhoto(any(), any(), any(), any(), any(), any(), false) }
+        assertTrue(h.viewModel.state.value.shutterEnabled)
+        h.close()
+    }
+
+    @Test fun hdrSettlementSurvivesDetachDuringEitherOriginalEvenWithUnconfirmedClose() {
+        for (paused in LensRole.entries) {
+            val h = advancedHarness(CaptureFormat.ULTRA_HDR)
+            val frames = LensRole.entries.associateWith { ConcurrentStillFrame(it, it.name, 16L, ImageSize(2, 2), byteArrayOf(8)) }
+            coEvery { h.still.capture(any(), any(), any(), any()) } returns ConcurrentStillResult(frames.keys, frames, closeConfirmed = false)
+            coEvery { h.pipeline.inspect(any()) } returns com.ultracam.app.core.render.HdrInspection(true, 2, 2)
+            val ready = CompletableDeferred<Unit>()
+            val saved = mutableListOf<LensRole>()
+            coEvery { h.gallery.saveHdrOriginal(any(), any(), any()) } coAnswers {
+                val role = thirdArg<LensRole>()
+                if (role == paused) ready.await()
+                saved += role
+                mockk()
+            }
+            h.viewModel.shutter()
+            h.viewModel.detach()
+            ready.complete(Unit)
+            assertEquals(LensRole.entries, saved)
+            coVerify(exactly = 1) { h.still.capture(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { h.controller.captureBoth(any()) }
+            coVerify(exactly = 1) { h.persistence.savePhoto(any(), any(), any(), any()) }
+            coVerify(exactly = 1) { h.controller.openPhoto(any(), any(), any(), any(), any(), any(), false) }
+            h.close()
+        }
+    }
+
+    @Test fun framesReadyHdrSettlementSurvivesPageJobCancellationAndDoesNotRestoreOldOwner() {
+        val h = advancedHarness(CaptureFormat.ULTRA_HDR)
+        val frames = LensRole.entries.associateWith {
+            ConcurrentStillFrame(it, it.name, 51L, ImageSize(2, 2), byteArrayOf(it.ordinal.toByte()))
+        }
+        val snapshot = mockk<ConcurrentStillFramesSnapshot>()
+        every { snapshot.frames } returns frames
+        every { snapshot.submittedRoles } returns frames.keys
+        every { snapshot.failures } returns emptyMap()
+        coEvery { h.still.capture(any(), ConcurrentStillFormat.JPEG_R, any(), any()) } coAnswers {
+            arg<ConcurrentStillFramesReady>(3).onFramesReady(snapshot)
+            kotlinx.coroutines.awaitCancellation()
+        }
+        coEvery { h.pipeline.inspect(any()) } returns com.ultracam.app.core.render.HdrInspection(true, 2, 2)
+        val firstSave = CompletableDeferred<Unit>()
+        val saved = mutableListOf<LensRole>()
+        coEvery { h.gallery.saveHdrOriginal(any(), any(), any()) } coAnswers {
+            val role = thirdArg<LensRole>()
+            if (role == LensRole.BACK) firstSave.await()
+            saved += role
+            mockk()
+        }
+        val output = com.ultracam.app.core.render.RenderOutput(byteArrayOf(9), 2, 2, mockk(relaxed = true))
+        coEvery { h.pipeline.render(any<com.ultracam.app.core.model.RawCapturePair>(), any(), any(), any(), anyNullable()) } returns output
+
+        h.viewModel.shutter()
+        h.viewModel.detach()
+        h.close()
+        firstSave.complete(Unit)
+
+        assertEquals(LensRole.entries, saved)
+        coVerify(exactly = 1) { h.persistence.savePhoto(output.jpeg, any(), output.sidecar, any()) }
+        coVerify(exactly = 1) { h.controller.openPhoto(any(), any(), any(), any(), any(), any(), false) }
+    }
+
+    @Test fun framesReadyHdrInspectionFailureStillSavesOtherRoleAndSingleSdrAfterCallerCancel() {
+        val h = advancedHarness(CaptureFormat.ULTRA_HDR)
+        val frames = LensRole.entries.associateWith {
+            ConcurrentStillFrame(it, it.name, 57L, ImageSize(2, 2), byteArrayOf(it.ordinal.toByte()))
+        }
+        val snapshot = mockk<ConcurrentStillFramesSnapshot>()
+        every { snapshot.frames } returns frames
+        every { snapshot.submittedRoles } returns frames.keys
+        every { snapshot.failures } returns emptyMap()
+        coEvery { h.still.capture(any(), ConcurrentStillFormat.JPEG_R, any(), any()) } coAnswers {
+            arg<ConcurrentStillFramesReady>(3).onFramesReady(snapshot)
+            kotlinx.coroutines.awaitCancellation()
+        }
+        coEvery { h.pipeline.inspect(frames.getValue(LensRole.BACK).bytes) } throws java.io.IOException("inspect failed")
+        coEvery { h.pipeline.inspect(frames.getValue(LensRole.FRONT).bytes) } returns
+            com.ultracam.app.core.render.HdrInspection(true, 2, 2)
+        val saveReady = CompletableDeferred<Unit>()
+        coEvery { h.gallery.saveHdrOriginal(any(), any(), LensRole.FRONT) } coAnswers {
+            saveReady.await()
+            mockk()
+        }
+        val output = com.ultracam.app.core.render.RenderOutput(byteArrayOf(12), 2, 2, mockk(relaxed = true))
+        coEvery { h.pipeline.render(match<com.ultracam.app.core.model.RawCapturePair> {
+            it.primary.role == LensRole.FRONT && it.secondary == null
+        }, any(), any(), any(), anyNullable()) } returns output
+
+        h.viewModel.shutter()
+        h.viewModel.detach()
+        saveReady.complete(Unit)
+
+        coVerify(exactly = 0) { h.gallery.saveHdrOriginal(any(), any(), LensRole.BACK) }
+        coVerify(exactly = 1) { h.gallery.saveHdrOriginal(frames.getValue(LensRole.FRONT).bytes, any(), LensRole.FRONT) }
+        coVerify(exactly = 1) { h.persistence.savePhoto(output.jpeg, any(), output.sidecar, any()) }
+        coVerify(exactly = 0) { h.controller.captureBoth(any()) }
+        assertEquals(
+            mapOf(LensRole.BACK to OriginalIssue.INSPECT_FAILED),
+            h.viewModel.state.value.error?.originalIssues,
+        )
+        h.close()
+    }
+
+    @Test fun framesReadyAndFinalReturnSettleHdrExactlyOnce() {
+        val h = advancedHarness(CaptureFormat.ULTRA_HDR)
+        val frames = LensRole.entries.associateWith {
+            ConcurrentStillFrame(it, it.name, 61L, ImageSize(2, 2), byteArrayOf(it.ordinal.toByte()))
+        }
+        val snapshot = mockk<ConcurrentStillFramesSnapshot>()
+        every { snapshot.frames } returns frames
+        every { snapshot.submittedRoles } returns frames.keys
+        every { snapshot.failures } returns emptyMap()
+        coEvery { h.still.capture(any(), ConcurrentStillFormat.JPEG_R, any(), any()) } coAnswers {
+            arg<ConcurrentStillFramesReady>(3).onFramesReady(snapshot)
+            ConcurrentStillResult(frames.keys, frames)
+        }
+        coEvery { h.pipeline.inspect(any()) } returns com.ultracam.app.core.render.HdrInspection(true, 2, 2)
+        val output = com.ultracam.app.core.render.RenderOutput(byteArrayOf(10), 2, 2, mockk(relaxed = true))
+        coEvery { h.pipeline.render(any<com.ultracam.app.core.model.RawCapturePair>(), any(), any(), any(), anyNullable()) } returns output
+
+        h.viewModel.shutter()
+
+        for (role in LensRole.entries) {
+            coVerify(exactly = 1) { h.gallery.saveHdrOriginal(frames.getValue(role).bytes, any(), role) }
+        }
+        coVerify(exactly = 1) { h.pipeline.render(any<com.ultracam.app.core.model.RawCapturePair>(), any(), any(), any(), anyNullable()) }
+        coVerify(exactly = 1) { h.persistence.savePhoto(output.jpeg, any(), output.sidecar, any()) }
+        h.close()
+    }
+
+    @Test fun returningWhileCancelledCamera2CleansUpDoesNotRebindOldPage() {
+        val h = advancedHarness(CaptureFormat.ULTRA_HDR)
+        val cleanup = CompletableDeferred<Unit>()
+        coEvery { h.still.capture(any(), ConcurrentStillFormat.JPEG_R, any(), any()) } coAnswers {
+            try { kotlinx.coroutines.awaitCancellation() }
+            finally { withContext(kotlinx.coroutines.NonCancellable) { cleanup.await() } }
+        }
+        h.viewModel.shutter()
+        assertTrue(h.viewModel.state.value.shutterPending)
+        h.viewModel.detach()
+        val replacement = mockk<androidx.lifecycle.LifecycleOwner>()
+        val host = mockk<CameraPreviewHost>()
+        every { host.previewView(any()) } returns mockk(relaxed = true) { every { bitmap } returns null }
+        h.viewModel.attach(host, replacement)
+        cleanup.complete(Unit)
+        coVerify(exactly = 2) { h.controller.openPhoto(any(), any(), any(), any(), any(), any(), false) }
+        coVerify(exactly = 1) { h.controller.openPhoto(replacement, host, any(), any(), any(), any(), false) }
+        coVerify(exactly = 0) { h.controller.captureBoth(any()) }
+        assertFalse(h.viewModel.state.value.busy)
+        assertFalse(h.viewModel.state.value.shutterPending)
+        h.close()
+    }
+
     @Test
     fun videoLayoutCommitRecordsExactlyOnce() {
         val harness = harness()
@@ -107,34 +798,32 @@ class CaptureViewModelTest {
     }
 
     @Test
-    fun unsupportedVideoLayoutIsNotRecorded() {
+    fun everyVideoLayoutIsSubmittedBeforeRecordingAndLockedDuringRecording() {
         val harness = harness()
         harness.viewModel.setVideoMode(true)
-        val initial = harness.recorder.layouts.size
-
-        harness.viewModel.setLayout(CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM))
-
-        assertEquals(initial, harness.recorder.layouts.size)
-        assertEquals(LayoutPreset.CORNER_PIP, harness.viewModel.state.value.layout.preset)
-        assertEquals(LayoutNotice.VIDEO_UNSUPPORTED, harness.viewModel.state.value.layoutNotice)
+        LayoutPreset.entries.forEach { harness.viewModel.setLayoutPreset(it) }
+        assertEquals(LayoutPreset.entries, harness.recorder.layouts.map { it.preset })
+        harness.coordinatorState.value = RecordingState(RecordingPhase.RECORDING, 0L, null, null)
+        harness.viewModel.setLayoutPreset(LayoutPreset.LEFT_RIGHT)
+        harness.viewModel.swapPrimary()
+        assertEquals(LayoutPreset.entries, harness.recorder.layouts.map { it.preset })
+        assertEquals(harness.recorder.layouts.last(), harness.viewModel.state.value.layout)
         harness.close()
     }
 
     @Test
-    fun unsupportedVideoLayoutRefusesRecordingUntilSupported() {
+    fun splitChosenInPhotoModeIsSentToRecordingEvenWhenPermissionPromptReturns() {
         val harness = harness()
         // 先在拍照模式选分屏，再切到视频：layout 保留，但合成模式无法表达它。
         harness.viewModel.setLayout(CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM))
         harness.viewModel.setVideoMode(true)
 
-        assertFalse(harness.viewModel.state.value.shutterEnabled)
-        harness.viewModel.shutter()
-        verify(exactly = 0) { harness.coordinator.launch(any(), any(), any(), any()) }
-        assertTrue(harness.recorder.layouts.isEmpty())
-        assertEquals(LayoutNotice.VIDEO_UNSUPPORTED, harness.viewModel.state.value.layoutNotice)
-
-        harness.viewModel.setLayout(CompositeLayout.DEFAULT.copy(preset = LayoutPreset.FULL_BLEND))
         assertTrue(harness.viewModel.state.value.shutterEnabled)
+        harness.viewModel.shutter()
+        harness.viewModel.onNotificationPermissionResult()
+        val layout = harness.viewModel.state.value.layout
+        verify(exactly = 1) { harness.coordinator.launch(any(), any(), layout, any()) }
+        assertEquals(listOf(layout), harness.recorder.layouts)
         harness.close()
     }
 
@@ -147,7 +836,6 @@ class CaptureViewModelTest {
         harness.viewModel.setLayout(CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM))
 
         assertEquals(LayoutPreset.TOP_BOTTOM, harness.viewModel.state.value.layout.preset)
-        assertNull(harness.viewModel.state.value.layoutNotice)
         assertTrue(harness.viewModel.state.value.shutterEnabled)
 
         harness.viewModel.shutter()
@@ -159,20 +847,20 @@ class CaptureViewModelTest {
     }
 
     @Test
-    fun dismissingDegradeNoteKeepsLayoutNotice() {
+    fun dismissingDegradeNoteKeepsSplitSelection() {
         val harness = harness()
         harness.viewModel.setLayout(CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM))
         harness.viewModel.setVideoMode(true)
-        assertEquals(LayoutNotice.VIDEO_UNSUPPORTED, harness.viewModel.state.value.layoutNotice)
+        val selected = harness.viewModel.state.value.layout
 
         harness.viewModel.clearDegradeNote()
 
-        assertEquals(LayoutNotice.VIDEO_UNSUPPORTED, harness.viewModel.state.value.layoutNotice)
+        assertEquals(selected, harness.viewModel.state.value.layout)
         harness.close()
     }
 
     @Test
-    fun layoutNoticeTracksComposedVideoProjection() {
+    fun splitLayoutSurvivesDualAndSingleSessionChanges() {
         val splitState = CaptureUiState(
             videoMode = true,
             dualVideoAllowed = false,
@@ -183,7 +871,7 @@ class CaptureViewModelTest {
                 videoMode = true,
             ),
         )
-        assertNull("single-camera video has no composition to refuse", splitState.layoutNotice)
+        assertFalse(splitState.composedVideo)
         assertTrue(splitState.shutterEnabled)
 
         val composed = splitState.applySessionState(
@@ -192,8 +880,8 @@ class CaptureViewModelTest {
                 videoMode = true,
             ),
         )
-        assertEquals(LayoutNotice.VIDEO_UNSUPPORTED, composed.layoutNotice)
-        assertFalse("a split composed video must disable the shutter", composed.shutterEnabled)
+        assertTrue(composed.composedVideo)
+        assertTrue(composed.shutterEnabled)
 
         val recovered = composed.applySessionState(
             CaptureSessionState(
@@ -201,19 +889,16 @@ class CaptureViewModelTest {
                 videoMode = false,
             ),
         )
-        assertNull("leaving composed video must clear the stale notice", recovered.layoutNotice)
+        assertEquals(LayoutPreset.TOP_BOTTOM, recovered.layout.preset)
         assertTrue(recovered.shutterEnabled)
     }
 
     @Test
-    fun settingsChangeReconcilesLayoutNotice() {
+    fun settingsChangePreservesSplitSelection() {
         val harness = harness()
         harness.viewModel.setLayout(CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM))
         harness.viewModel.setVideoMode(true)
-        assertEquals(
-            LayoutNotice.VIDEO_UNSUPPORTED,
-            harness.viewModel.state.value.layoutNotice,
-        )
+        assertTrue(harness.viewModel.state.value.composedVideo)
 
         // 关闭双摄后合成层消失：既有说明必须自动清除，快门恢复可用。
         harness.settingsState.value = SettingsSnapshot(dualCaptureEnabled = false)
@@ -221,7 +906,7 @@ class CaptureViewModelTest {
             CaptureMode.SINGLE_BACK,
             harness.viewModel.state.value.mode,
         )
-        assertNull(harness.viewModel.state.value.layoutNotice)
+        assertEquals(LayoutPreset.TOP_BOTTOM, harness.viewModel.state.value.layout.preset)
         assertTrue(harness.viewModel.state.value.shutterEnabled)
         harness.close()
     }
@@ -394,14 +1079,24 @@ class CaptureViewModelTest {
         }
     }
 
-    private class Harness(capabilities: CameraCapabilities) {
+    private class Harness(
+        capabilities: CameraCapabilities,
+        probe: CameraCapabilityProbe = FakeProbe(capabilities),
+    ) {
+        val handoff = mockk<CameraHandoff>(relaxed = true)
+        val still = mockk<ConcurrentStillCapture>(relaxed = true)
+        val gallery = mockk<MediaStoreGallery>(relaxed = true)
+        val persistence = mockk<PhotoPersistence>(relaxed = true)
+        val pipeline = mockk<ImagePipeline>(relaxed = true)
         val controller = mockk<CameraController>(relaxed = true)
+        val styleRepository = mockk<StyleRepository>(relaxed = true)
         val coordinator = mockk<RecordingSessionCoordinator>(relaxed = true)
         val rawCapturer = mockk<RawCapturer>(relaxed = true)
         val settingsState = MutableStateFlow(SettingsSnapshot())
         val coordinatorState = MutableStateFlow(
             RecordingState(RecordingPhase.IDLE, 0L, null, null),
         )
+        val processingFailure = MutableStateFlow<DualVideoProcessingFailure?>(null)
         val recorder = RecordingRecorder()
         val viewModel: CaptureViewModel
 
@@ -409,24 +1104,28 @@ class CaptureViewModelTest {
             val settings = mockk<AppSettings>(relaxed = true)
             every { settings.snapshot } returns settingsState
             every { coordinator.state } returns coordinatorState
-            val styleRepository = mockk<StyleRepository>(relaxed = true)
+            every { controller.videoProcessingFailure } returns processingFailure
+            every { controller.acknowledgeVideoProcessingFailure(any()) } returns true
             every { styleRepository.importedLuts() } returns emptyList()
             every { styleRepository.lut(any()) } returns null
+            coEvery { styleRepository.preload(any()) } returns emptyMap()
             val context = mockk<Context>(relaxed = true)
             every { context.getString(any<Int>()) } returns "recording failed"
 
             viewModel = CaptureViewModel(
-                probe = FakeProbe(capabilities),
+                probe = probe,
                 controller = controller,
                 watchdog = mockk<SessionWatchdog>(relaxed = true),
-                pipeline = mockk<ImagePipeline>(relaxed = true),
+                pipeline = pipeline,
                 styleRepository = styleRepository,
-                gallery = mockk<MediaStoreGallery>(relaxed = true),
-                persistence = mockk<PhotoPersistence>(relaxed = true),
+                gallery = gallery,
+                persistence = persistence,
                 storage = mockk<CaptureStorage>(relaxed = true),
                 settings = settings,
                 heifExporter = mockk<HeifExporter>(relaxed = true),
                 rawCapturer = rawCapturer,
+                handoff = handoff,
+                concurrentStill = still,
                 coordinator = coordinator,
                 appContext = context,
                 compositionRecorder = recorder,

@@ -15,8 +15,8 @@ enum class HdrOutputNote {
 
 /** Ultra HDR 会话被拒绝、必须回退 SDR 的原因码。 */
 enum class HdrGateReason {
-    /** 并发 JPEG_R 尚未接线，即使矩阵显示 VERIFIED 也不开放。 */
-    CONCURRENT_NOT_WIRED,
+    /** 整对 JPEG_R 输出尚未通过并发配置查询。 */
+    PAIR_UNSUPPORTED,
 
     /** 当前主画面镜头没有声明 JPEG_R。 */
     PRIMARY_ROLE_UNSUPPORTED,
@@ -83,7 +83,7 @@ object HdrOutputPolicy {
      * - 单摄固定后置，只要求后置自己的相机声明 JPEG_R；
      * - 顺序拍摄只要求主画面角色声明 JPEG_R；副画面未声明时单独降为 SDR，
      *   不影响主画面已经拿到的 HDR；
-     * - 并发 JPEG_R 尚未接线，任何矩阵等级都不开放；
+     * - 并发 JPEG_R 要求整对精确配置通过；
      * - RAW 与 HDR 是两次独立快门，视图层不会同时发起，故这里没有组合分支。
      */
     fun session(
@@ -106,7 +106,8 @@ object HdrOutputPolicy {
         val gate = when {
             !hdrRequested -> HdrGate.NotRequested
             capability == CapabilityLevel.UNSUPPORTED -> HdrGate.Blocked(HdrGateReason.FORMAT_UNSUPPORTED)
-            mode == CaptureMode.CONCURRENT -> HdrGate.Blocked(HdrGateReason.CONCURRENT_NOT_WIRED)
+            mode == CaptureMode.CONCURRENT -> if (capability == CapabilityLevel.VERIFIED) HdrGate.Allowed
+                else HdrGate.Blocked(HdrGateReason.PAIR_UNSUPPORTED)
             primaryRole !in declaredRoles -> HdrGate.Blocked(HdrGateReason.PRIMARY_ROLE_UNSUPPORTED)
             else -> HdrGate.Allowed
         }

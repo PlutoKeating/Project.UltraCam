@@ -3,6 +3,8 @@ package com.ultracam.app
 import android.content.Context
 import com.ultracam.app.core.camera.CameraCapabilityProbe
 import com.ultracam.app.core.camera.CameraController
+import com.ultracam.app.core.camera.CameraHandoff
+import com.ultracam.app.core.camera.ConcurrentStillCapturer
 import com.ultracam.app.core.camera.CameraSession
 import com.ultracam.app.core.camera.CameraXCapabilityProbe
 import com.ultracam.app.core.camera.RawCapturer
@@ -51,6 +53,8 @@ class AppGraph(context: Context) {
     val pipeline = ImagePipeline(styleRepository, gainmapInspector)
     val heifExporter = HeifExporter(appContext, captureStorage.photoMutex)
     val controller = CameraController(appContext, session)
+    val cameraHandoff = CameraHandoff(session, controller)
+    val concurrentStill = ConcurrentStillCapturer(appContext)
     val watchdog = SessionWatchdog()
     val rawCapturer = RawCapturer(appContext, session)
 

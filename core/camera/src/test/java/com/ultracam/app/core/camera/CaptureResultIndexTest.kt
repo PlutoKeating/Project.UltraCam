@@ -128,6 +128,7 @@ class CaptureResultIndexTest {
         error as RawCaptureBatchFailure
         assertEquals(listOf(captured), error.captured)
         assertEquals(front, error.failedTarget)
+        assertEquals(RawCaptureFailureStage.CAPTURE, error.stage)
         assertEquals("前置 RAW 失败", error.cause?.message)
     }
 
@@ -185,6 +186,7 @@ class CaptureResultIndexTest {
         assertEquals(1, error.captured.size)
         assertEquals(LensRole.BACK, error.captured.single().role)
         assertEquals(front, error.failedTarget)
+        assertEquals(RawCaptureFailureStage.SAVE, error.stage)
         assertEquals("第二路落库失败", error.cause?.message)
     }
 }

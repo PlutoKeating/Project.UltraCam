@@ -35,7 +35,13 @@
     <string name="capture_recording_active">Recording</string>
     <string name="capture_recording_saving">Saving recording</string>
     <string name="capture_recording_failed">Recording failed; the partial clip was kept</string>
-    <string name="layout_video_unsupported">Composited video supports corner and blend only; use stacked or side-by-side in photo mode.</string>
+    <string name="raw_mode_concurrent">RAW · Concurrent dual</string>
+    <string name="capture_raw_sequential_fallback">Captured sequentially</string>
+    <string name="capture_raw_fallback_saved_count">Switched to sequential capture; RAW files saved: %1$d</string>
+    <string name="capture_original_missing">%1$s: no usable frame</string>
+    <string name="capture_original_no_gain_map">%1$s: no gain map</string>
+    <string name="capture_original_save_failed">%1$s: original could not be saved</string>
+    <string name="capture_processed_failed">Processed photo could not be saved</string>
     <string name="recording_channel_name">Recording status</string>
     <string name="recording_notification_title">UltraCam is recording</string>
     <string name="recording_notification_text">Return to the viewfinder, or stop to save</string>
@@ -100,6 +106,8 @@
     <string name="capture_error_heif_export_failed">HEIF export failed; the JPEG is unaffected</string>
     <string name="capture_error_raw_unavailable">The back camera does not declare RAW output</string>
     <string name="capture_error_raw_partial">Saved %1$d RAW file(s); the %2$s capture failed</string>
+    <string name="capture_error_camera_release_timeout">The camera is still being released. Try again shortly.</string>
+    <string name="capture_original_inspect_failed">Could not inspect the %1$s original</string>
     <string name="capture_error_raw_failed">RAW capture failed</string>
     <string name="capture_error_recording_code">Recording could not finish (error %1$d); the partial clip was kept</string>
     <string name="capture_error_recording_timeout">Finishing the recording timed out; the partial clip was kept</string>
@@ -118,7 +126,7 @@
     <string name="capture_target_single">single camera</string>
 
     <string name="capture_hdr_format_unsupported">This device does not declare Ultra HDR output; using JPEG</string>
-    <string name="capture_hdr_concurrent_unwired">Concurrent Ultra HDR is not available yet; using JPEG</string>
+    <string name="capture_hdr_pair_unsupported">This camera pair does not support concurrent Ultra HDR; using JPEG</string>
     <string name="capture_hdr_primary_unsupported">The main lens does not support Ultra HDR; using JPEG</string>
     <string name="capture_hdr_secondary_unsupported">The second lens does not support Ultra HDR; the second frame uses JPEG</string>
     <string name="capture_hdr_camera_rejected">The camera rejected Ultra HDR; using JPEG</string>

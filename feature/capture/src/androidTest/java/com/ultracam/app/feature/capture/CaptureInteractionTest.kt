@@ -224,9 +224,11 @@ class CaptureInteractionTest {
         composeRule.onNodeWithContentDescription(context.getString(R.string.layout_top_bottom))
             .performClick()
         composeRule.waitForIdle()
-        assertEquals("unsupported layout must not be committed", 2, recorder.recorded.size)
-        composeRule.onNodeWithTag("capture_layout_notice")
-            .assertTextEquals(context.getString(R.string.layout_video_unsupported))
+        assertEquals(3, recorder.recorded.size)
+        assertEquals(LayoutPreset.TOP_BOTTOM, recorder.recorded.last().preset)
+        composeRule.onNodeWithContentDescription(context.getString(R.string.layout_left_right)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(LayoutPreset.LEFT_RIGHT, recorder.recorded.last().preset)
     }
 
     @Test
@@ -272,7 +274,6 @@ class CaptureInteractionTest {
             videoMode = true,
             dualVideoAllowed = false,
             layout = CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM),
-            layoutNotice = null,
         )
         render(state = { state })
 
@@ -281,17 +282,15 @@ class CaptureInteractionTest {
     }
 
     @Test
-    fun unsupportedVideoLayoutDisablesShutterAndExplains() {
+    fun dualVideoSplitSubmitsShutter() {
         val state = dualState.copy(
             videoMode = true,
             layout = CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM),
-            layoutNotice = LayoutNotice.VIDEO_UNSUPPORTED,
         )
-        render(state = { state })
-
-        composeRule.onNodeWithTag("capture_layout_notice")
-            .assertTextEquals(context.getString(R.string.layout_video_unsupported))
-        composeRule.onNodeWithTag("capture_shutter").assertIsNotEnabled()
+        var starts = 0
+        render(state = { state }, onShutter = { starts++ })
+        composeRule.onNodeWithTag("capture_shutter").assertIsEnabled().performClick()
+        composeRule.runOnIdle { assertEquals(1, starts) }
     }
 
     @Test

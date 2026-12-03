@@ -10,6 +10,12 @@ import androidx.lifecycle.viewModelScope
 import com.ultracam.app.core.camera.CameraCapabilityProbe
 import com.ultracam.app.core.camera.CameraCapabilityState
 import com.ultracam.app.core.camera.CameraController
+import com.ultracam.app.core.camera.CameraHandoff
+import com.ultracam.app.core.camera.ConcurrentStillCapture
+import com.ultracam.app.core.camera.ConcurrentStillFormat
+import com.ultracam.app.core.camera.ConcurrentStillFrame
+import com.ultracam.app.core.camera.ConcurrentStillFramesReady
+import com.ultracam.app.core.camera.RawCaptureMode
 import com.ultracam.app.core.camera.CameraPreviewHost
 import com.ultracam.app.core.camera.CaptureFailure
 import com.ultracam.app.core.camera.CaptureResultAggregator
@@ -18,6 +24,7 @@ import com.ultracam.app.core.camera.CaptureSessionState
 import com.ultracam.app.core.camera.FlashSetting
 import com.ultracam.app.core.camera.PreviewSlot
 import com.ultracam.app.core.camera.RawCaptureBatchFailure
+import com.ultracam.app.core.camera.RawCaptureFailureStage
 import com.ultracam.app.core.camera.RawCapturePlan
 import com.ultracam.app.core.camera.RawCapturePlanner
 import com.ultracam.app.core.camera.RawCapturer
@@ -35,7 +42,6 @@ import com.ultracam.app.core.model.DegradeReason
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.Negotiation
-import com.ultracam.app.core.model.RawCameraTarget
 import com.ultracam.app.core.model.RawCapturePair
 import com.ultracam.app.core.model.RecordingFailure
 import com.ultracam.app.core.model.RecordingPhase
@@ -61,13 +67,17 @@ import com.ultracam.app.core.storage.HeifExporter
 import com.ultracam.app.core.storage.MediaStoreGallery
 import com.ultracam.app.core.storage.PhotoPersistence
 import com.ultracam.app.core.style.StyleRepository
+import com.ultracam.app.core.style.CubeLut
 import com.ultracam.app.core.style.StyleComposer
 import com.ultracam.app.core.style.StyleStripEntries
 import com.ultracam.app.core.style.StyleLook
 import com.ultracam.app.core.style.StyleRasterizer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,9 +85,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class SequentialStage { IDLE, AWAITING_FLIP, AWAITING_SECOND_SHUTTER }
-
-/** 版式无法在视频合成里真实表达时的显式说明，由界面翻译成本地化文案。 */
-enum class LayoutNotice { VIDEO_UNSUPPORTED }
 
 /**
  * 忙碌遮罩的原因。界面按枚举选择 `core:ui` 资源，ViewModel 不持有用户可见字符串。
@@ -112,6 +119,9 @@ enum class CaptureErrorKind {
     RECORDING_FAILED,
     RECORDING_START_FAILED,
     CAPABILITY_PROBE_FAILED,
+    ORIGINALS_INCOMPLETE,
+    PROCESSED_SAVE_FAILED,
+    CAMERA_RELEASE_TIMEOUT,
 }
 
 data class CaptureError(
@@ -122,12 +132,14 @@ data class CaptureError(
     val rawRole: LensRole? = null,
     /** 录像失败的类型化原因；界面据此选择文案。 */
     val recordingFailure: RecordingFailure? = null,
+    val originalIssues: Map<LensRole, OriginalIssue> = emptyMap(),
+    val rawSequentialFallback: Boolean = false,
 )
 
 /** Ultra HDR 无法按请求启用时的明确原因，与普通会话降级分开。 */
 enum class HdrNotice {
     FORMAT_UNSUPPORTED,
-    CONCURRENT_NOT_WIRED,
+    PAIR_UNSUPPORTED,
     PRIMARY_ROLE_UNSUPPORTED,
     SECONDARY_ROLE_UNSUPPORTED,
     CAMERA_REJECTED,
@@ -135,6 +147,7 @@ enum class HdrNotice {
 
 /** 最近一次落盘的补充说明；尺寸与计数保持 locale 中立。 */
 enum class SavedNoteKind {
+    RAW_SEQUENTIAL_FALLBACK,
     HDR_ORIGINAL_KEPT,
     HDR_BOTH_KEPT,
     HDR_NO_GAIN_MAP,
@@ -174,8 +187,6 @@ data class CaptureUiState(
     val sequentialStage: SequentialStage = SequentialStage.IDLE,
     /** 快门已提交、结果尚未返回；同一帧内的重复点击必须被拒绝。 */
     val shutterPending: Boolean = false,
-    /** 版式无法在视频合成里真实表达时的说明；null 表示没有待说明的冲突。 */
-    val layoutNotice: LayoutNotice? = null,
     val degradeNote: DegradeReason? = null,
     /** Ultra HDR 无法启用时的明确原因；与会话降级分开，便于分别清除。 */
     val hdrNote: HdrNotice? = null,
@@ -184,6 +195,8 @@ data class CaptureUiState(
     val recordingSaved: Boolean = false,
     val error: CaptureError? = null,
     val thumbnails: Map<String, Bitmap> = emptyMap(),
+    /** 当前可见/预取窗口内已加载的 LUT；组合期只读这份状态，绝不读盘。 */
+    val loadedLuts: Map<String, CubeLut> = emptyMap(),
     val settings: SettingsSnapshot = SettingsSnapshot(),
     val styleEntries: List<com.ultracam.app.core.model.StylePreset> = StylePresets.ALL,
     val selectedEntryId: String = StylePresets.NATURAL_ID,
@@ -210,17 +223,12 @@ data class CaptureUiState(
     /** 只有双摄并发视频才真的存在 CameraX 合成层；单后置录像没有 composition。 */
     val composedVideo: Boolean get() = videoMode && dualVideoAllowed
 
-    /** 单摄视频不受合成版式限制；只有合成视频要求小窗/叠化。 */
-    val videoLayoutReady: Boolean get() =
-        !composedVideo || videoLayoutSupported(layout.preset)
-
     /**
      * 快门的真实可用性：视频录制中只保留「停止」；顺序拍摄等待翻转时禁用；
      * 照片拍摄在 pending 期间禁用，避免同一帧内重复提交。
      */
     val shutterEnabled: Boolean get() = when {
-        // 只有双摄合成视频才受版式限制；单后置录像没有 composition，分屏不会生效也不会阻塞开录。
-        videoMode -> (canShoot && videoLayoutReady) || recordingActive
+        videoMode -> canShoot || recordingActive
         sequentialStage == SequentialStage.AWAITING_FLIP -> false
         else -> canShoot && !shutterPending
     }
@@ -232,15 +240,11 @@ data class CaptureUiState(
     }
 
     /**
-     * 版式提交的纯决策。忙碌/录制中拒绝；视频里无法真实表达的版式只给出说明，
-     * 不悄悄把小窗当成提交结果。
+     * 版式提交的纯决策。忙碌/录制中拒绝。
      */
     fun withCommittedLayout(layout: CompositeLayout): CaptureUiState? {
         if (!actionEnabled) return null
-        if (composedVideo && !videoLayoutSupported(layout.preset)) {
-            return copy(layoutNotice = LayoutNotice.VIDEO_UNSUPPORTED)
-        }
-        return copy(layout = layout, layoutNotice = null)
+        return copy(layout = layout)
     }
 
     /**
@@ -252,7 +256,7 @@ data class CaptureUiState(
         recordComposition: (CompositeLayout) -> Unit,
     ): CaptureUiState? {
         val next = withCommittedLayout(layout) ?: return null
-        if (next.layoutNotice == null && next.composedVideo) {
+        if (next.composedVideo) {
             recordComposition(next.layout)
         }
         return next
@@ -260,7 +264,6 @@ data class CaptureUiState(
 
     /**
      * RAW 入口当前会执行的形态。`null` 表示能力未知或默认后置未声明 RAW。
-     * 双路只可能投影为 [com.ultracam.app.core.camera.RawCaptureMode.SEQUENTIAL_DUAL]。
      */
     val rawPlan: RawCapturePlan? get() = capabilities?.let {
         RawCapturePlanner.plan(it, settings.dualCaptureEnabled)
@@ -273,19 +276,6 @@ data class CaptureUiState(
         hint = session.hint,
         videoMode = session.videoMode,
         dualVideoAllowed = session.dualVideoAllowed,
-    ).reconcileLayoutNotice()
-
-    /**
-     * 版式说明只由当前真实能力推导：合成视频且版式无法表达时才提示，
-     * 单摄/顺序/照片一律清空。设置变化、能力刷新、降级与会话重开都经过这里，
-     * 因此不会留下过期说明，也不会出现快门禁用却没有原因。
-     */
-    fun reconcileLayoutNotice(): CaptureUiState = copy(
-        layoutNotice = if (composedVideo && !videoLayoutSupported(layout.preset)) {
-            LayoutNotice.VIDEO_UNSUPPORTED
-        } else {
-            null
-        },
     )
 }
 
@@ -321,6 +311,8 @@ class CaptureViewModel(
     private val settings: AppSettings,
     private val heifExporter: HeifExporter,
     private val rawCapturer: RawCapturer,
+    private val handoff: CameraHandoff,
+    private val concurrentStill: ConcurrentStillCapture,
     private val coordinator: RecordingSessionCoordinator,
     private val appContext: Context,
     /** 视频合成设置的提交端口；生产委托 CameraController，测试注入 fake。 */
@@ -333,6 +325,9 @@ class CaptureViewModel(
 
     private var host: CameraPreviewHost? = null
     private var owner: androidx.lifecycle.LifecycleOwner? = null
+    private var pageToken: Any? = null
+    private var opening: Job? = null
+    private var advancedJob: Job? = null
     private var sequentialPrimary: Shot? = null
     /** 本组顺序拍摄的第一张是否按 JPEG_R 拍下；翻转降级后仍需保留它的原片。 */
     private var sequentialPrimaryHdr = false
@@ -342,6 +337,9 @@ class CaptureViewModel(
     private var notificationPrompted = false
     private var thumbnailJob: Job? = null
     private var thumbnailGeneration = 0
+    private var lutPreloadJob: Job? = null
+    private var visibleStyleEntries = emptyList<String>()
+    private var lutPreloadWindow: List<String>? = null
     private var ultraHdrActive = false
     private var sessionState = CaptureSessionState(
         negotiation = Negotiation(
@@ -370,18 +368,13 @@ class CaptureViewModel(
                     }
 
                     snapshot.ultraHdrPreferred != previous.ultraHdrPreferred &&
-                        !sessionState.videoMode &&
-                        sessionState.mode != CaptureMode.CONCURRENT -> openSession()
+                        !sessionState.videoMode -> openSession()
                 }
             }
         }
         viewModelScope.launch {
             val capabilities = probe.probe()
             applyCapabilities(capabilities)
-            mutableState.value = mutableState.value.copy(
-                styleEntries = StyleStripEntries.build(styleRepository),
-                selectedEntryId = StyleStripEntries.entryIdOf(mutableState.value.style),
-            )
             // 探测完成时如果页面已经挂上取景，立刻开会话。
             if (host != null && owner != null) {
                 openSession()
@@ -436,12 +429,15 @@ class CaptureViewModel(
                             ),
                         )
                 }
-                if (wasActive && !active) {
+                if (wasActive && !active && handoff.current(pageToken)) {
                     // 终态后 Service 解绑相机；页面仍附着时用页面 owner 重开普通预览会话。
                     watchdog.stop()
                     openSession()
                 }
             }
+        }
+        viewModelScope.launch {
+            controller.videoProcessingFailure.collect(::handleVideoProcessingFailure)
         }
     }
 
@@ -459,9 +455,11 @@ class CaptureViewModel(
             ),
         )
         mutableState.value = mutableState.value.copy(capabilities = capabilities)
+        handleVideoProcessingFailure(controller.videoProcessingFailure.value)
     }
 
     fun attach(host: CameraPreviewHost, owner: androidx.lifecycle.LifecycleOwner) {
+        pageToken = Any().also { token -> handoff.attach(token) { opening?.cancel(); advancedJob?.cancel() } }
         this.host = host
         this.owner = owner
         // 回到页面只换 SurfaceProvider；录制会话属于 Service，不受页面影响。
@@ -469,19 +467,37 @@ class CaptureViewModel(
         controller.attachPreviewSurface(PreviewSlot.PIP, host.previewView(PreviewSlot.PIP))
         controller.attachPreviewSurface(PreviewSlot.COMPOSITE, host.previewView(PreviewSlot.COMPOSITE))
         viewModelScope.launch { coordinator.onPageAttached() }
-        if (!mutableState.value.recordingActive) openSession()
+        if (!mutableState.value.recordingActive) {
+            if (mutableState.value.sequentialStage == SequentialStage.IDLE) openSession()
+            else resumeStagedLens(host, owner)
+        }
     }
 
-    fun detach() {
+    fun detach(expectedHost: CameraPreviewHost? = host, expectedOwner: androidx.lifecycle.LifecycleOwner? = owner) {
+        if (host !== expectedHost || owner !== expectedOwner) return
+        val detached = pageToken ?: return
+        handoff.detach(detached)
+        pageToken = null
+        opening?.cancel()
+        advancedJob?.cancel()
+        if (advancedJob != null) {
+            advancedJob = null
+            mutableState.value = mutableState.value.copy(shutterPending = false, busyReason = null)
+        }
+        if (mutableState.value.sequentialStage != SequentialStage.IDLE) {
+            mutableState.value = mutableState.value.copy(busyReason = BusyReason.OPENING_CAMERA)
+        }
+        host = null
+        owner = null
+        if (!handoff.current(detached)) return
+        if (!mutableState.value.recordingActive) watchdog.stop()
         // 只摘 Surface，绝不 unbind/rebind，更不停 Service 里的录制。
         controller.detachPreviewSurface(PreviewSlot.MAIN)
         controller.detachPreviewSurface(PreviewSlot.PIP)
         controller.detachPreviewSurface(PreviewSlot.COMPOSITE)
-        host = null
-        owner = null
         viewModelScope.launch {
             coordinator.onPageDetached()
-            if (!mutableState.value.recordingActive) controller.release()
+            handoff.releaseDetached(detached) { pageToken == null && !mutableState.value.recordingActive }
         }
     }
 
@@ -490,9 +506,10 @@ class CaptureViewModel(
         if (mutableState.value.recordingActive) return
         // 顺序拍摄已有一帧在原图内存里：重绑会释放旧会话，第一张随之丢失。
         if (mutableState.value.sequentialStage != SequentialStage.IDLE) return
-        mutableState.value = mutableState.value.reconcileLayoutNotice()
+        if (advancedJob?.isActive == true) return
         val host = host ?: return
         val owner = owner ?: return
+        if (!handoff.current(pageToken)) return
         val capabilities = mutableState.value.capabilities ?: return
         val state = sessionState
         val layout = mutableState.value.layout
@@ -500,9 +517,12 @@ class CaptureViewModel(
         watchdog.stop()
         // 忙碌标记同步落下：会话未绑定完成前，用户不能切模式、动版式或开录。
         mutableState.value = mutableState.value.copy(busyReason = BusyReason.OPENING_CAMERA)
-        viewModelScope.launch {
+        opening?.cancel()
+        opening = viewModelScope.launch {
+            handoff.awaitReady()
+            if (this@CaptureViewModel.owner !== owner || !handoff.current(pageToken)) return@launch
             // HDR 按实际镜头角色准入：单摄只要求后置；顺序只要求主画面，
-            // 副画面缺失时单独降级；并发 JPEG_R 尚未接线，任何矩阵等级都不开放。
+            // 并发预览保持普通 JPEG，高级快门短时交接给 Camera2。
             val hdrSession = HdrOutputPolicy.session(
                 mode = state.mode,
                 hdrRequested = mutableState.value.settings.ultraHdrPreferred,
@@ -533,7 +553,7 @@ class CaptureViewModel(
             // 双摄录像被关掉或本会话已经降级时，只绑定单后置；录像本身仍然可用。
             val pair = if (state.dualVideoAllowed) capabilities.concurrentPair else null
             try {
-                bindSession(owner, host, state, pair, layout, capabilities, ultraHdrActive)
+                bindSession(owner, host, state, pair, layout, capabilities, ultraHdrActive && state.mode != CaptureMode.CONCURRENT)
             } catch (error: CaptureFailure) {
                 onSessionFailure(error, capabilities)
                 return@launch
@@ -549,6 +569,39 @@ class CaptureViewModel(
             watchdog.watch(controller.activeCameraInfos, ::onDegrade)
             mutableState.value = mutableState.value.copy(busyReason = null)
             refreshThumbnails()
+        }
+    }
+
+    /** A staged first frame lives in the ViewModel even though STOP released its physical lens. */
+    private fun resumeStagedLens(host: CameraPreviewHost, owner: androidx.lifecycle.LifecycleOwner) {
+        val token = pageToken ?: return
+        val capabilities = mutableState.value.capabilities ?: return
+        val primary = sequentialPrimary ?: return
+        val role = if (mutableState.value.sequentialStage == SequentialStage.AWAITING_SECOND_SHUTTER) {
+            if (primary.role == LensRole.BACK) LensRole.FRONT else LensRole.BACK
+        } else primary.role
+        mutableState.value = mutableState.value.copy(busyReason = BusyReason.OPENING_CAMERA)
+        watchdog.stop()
+        opening?.cancel()
+        opening = viewModelScope.launch {
+            try {
+                handoff.awaitReady()
+                if (pageToken !== token || !handoff.current(token)) return@launch
+                bindLensWithHdrFallback(owner, host, role, capabilities, sequentialHdr?.hdrFor(role) == true)
+                if (pageToken !== token || !handoff.current(token)) return@launch
+                watchdog.watch(controller.activeCameraInfos, ::onDegrade)
+                mutableState.value = mutableState.value.copy(busyReason = null)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) {
+                // Keep the first frame and offer the normal flip action again instead of shooting an unbound lens.
+                if (pageToken === token && this@CaptureViewModel.owner === owner && handoff.current(token)) {
+                    mutableState.value = mutableState.value.copy(
+                        busyReason = null,
+                        sequentialStage = SequentialStage.AWAITING_FLIP,
+                        error = CaptureError(CaptureErrorKind.RESTORE_PREVIEW_FAILED),
+                    )
+                }
+            }
         }
     }
 
@@ -616,7 +669,7 @@ class CaptureViewModel(
         HdrGate.NotRequested, HdrGate.Allowed -> null
         is HdrGate.Blocked -> when (gate.reason) {
             HdrGateReason.FORMAT_UNSUPPORTED -> HdrNotice.FORMAT_UNSUPPORTED
-            HdrGateReason.CONCURRENT_NOT_WIRED -> HdrNotice.CONCURRENT_NOT_WIRED
+            HdrGateReason.PAIR_UNSUPPORTED -> HdrNotice.PAIR_UNSUPPORTED
             HdrGateReason.PRIMARY_ROLE_UNSUPPORTED -> HdrNotice.PRIMARY_ROLE_UNSUPPORTED
         }
     }
@@ -648,17 +701,31 @@ class CaptureViewModel(
     }
 
     private fun onDegrade(reason: DegradeReason) {
-        val capabilities = mutableState.value.capabilities ?: return
-        if (sessionState.runtimeDegraded) return
+        degrade(reason)
+    }
+
+    private fun degrade(reason: DegradeReason): Boolean {
+        val capabilities = mutableState.value.capabilities ?: return false
+        if (sessionState.runtimeDegraded) return false
         watchdog.stop()
         applySessionState(CaptureSessionReducer.degrade(sessionState, reason, capabilities))
         mutableState.value = mutableState.value.copy(degradeNote = reason)
         if (mutableState.value.recordingActive) {
             // 录制中只走停止/Finalize，不在写入过程中重绑相机。
             viewModelScope.launch { coordinator.stop() }
-            return
+            return true
         }
         openSession()
+        return true
+    }
+
+    private fun handleVideoProcessingFailure(
+        failure: com.ultracam.app.core.camera.DualVideoProcessingFailure?,
+    ) {
+        if (failure == null || mutableState.value.capabilities == null) return
+        if (degrade(DegradeReason.FRAME_STALL)) {
+            controller.acknowledgeVideoProcessingFailure(failure)
+        }
     }
 
     fun setLayout(layout: CompositeLayout) {
@@ -673,10 +740,11 @@ class CaptureViewModel(
     fun setPreset(entryId: String) {
         if (!mutableState.value.actionEnabled) return
         val style = StyleStripEntries.paramsFor(entryId, mutableState.value.style)
-        mutableState.value = mutableState.value.copy(
-            style = style,
-            selectedEntryId = entryId,
-            styleEntries = StyleStripEntries.build(styleRepository),
+        preloadVisibleLuts(
+            mutableState.value.copy(
+                style = style,
+                selectedEntryId = entryId,
+            ),
         )
         refreshThumbnails()
     }
@@ -720,8 +788,6 @@ class CaptureViewModel(
         if (!mutableState.value.rebindEnabled) return
         val capabilities = mutableState.value.capabilities ?: return
         if (sessionState.videoMode == video) return
-        // applySessionState 会按新的 composedVideo 与版式重新推导说明，
-        // 照片里选的分屏进入合成视频时自然得到 VIDEO_UNSUPPORTED，离开时自动清除。
         applySessionState(
             CaptureSessionReducer.setVideoMode(
                 sessionState,
@@ -795,6 +861,10 @@ class CaptureViewModel(
 
     private fun startPhotoCapture() {
         val mode = mutableState.value.mode
+        if (mode == CaptureMode.CONCURRENT && ultraHdrActive) {
+            captureConcurrentHdr()
+            return
+        }
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(busyReason = BusyReason.CAPTURING)
             try {
@@ -855,6 +925,126 @@ class CaptureViewModel(
             else -> null
         }
         saveSingle(shot, note)
+    }
+
+    /** Run the whole shutter as a page-owned job. A replacement page opens its own preview. */
+    private fun launchAdvanced(reason: BusyReason, block: suspend (Any, () -> Unit) -> Unit) {
+        val token = pageToken ?: run {
+            mutableState.value = mutableState.value.copy(shutterPending = false, busyReason = null)
+            return
+        }
+        watchdog.stop()
+        mutableState.value = mutableState.value.copy(busyReason = reason, error = null, savedNote = null)
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            var restored = false
+            try {
+                block(token) { restored = true }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: RawCaptureBatchFailure) {
+                mutableState.value = mutableState.value.copy(
+                    error = if (failure.stage == RawCaptureFailureStage.SAVE) {
+                        CaptureError(
+                            kind = CaptureErrorKind.ORIGINALS_INCOMPLETE,
+                            rawSavedCount = failure.captured.size,
+                            originalIssues = mapOf(failure.failedTarget.role to OriginalIssue.SAVE_FAILED),
+                        )
+                    } else {
+                        CaptureError(
+                            CaptureErrorKind.RAW_PARTIAL_FAILED,
+                            failure.captured.size,
+                            failure.failedTarget.role,
+                        )
+                    },
+                )
+            } catch (_: Exception) {
+                mutableState.value = mutableState.value.copy(error = CaptureError(
+                    if (reason == BusyReason.RAW) CaptureErrorKind.RAW_FAILED else CaptureErrorKind.CAPTURE_FAILED,
+                ))
+            } finally {
+                if (pageToken === token && handoff.current(token)) {
+                    advancedJob = null
+                    mutableState.value = mutableState.value.copy(busyReason = null, shutterPending = false)
+                    if (!restored) openSession()
+                }
+            }
+        }
+        advancedJob = job
+        job.start()
+    }
+
+    private fun captureConcurrentHdr() = launchAdvanced(BusyReason.CAPTURING) { token, restored ->
+        val state = mutableState.value
+        val capabilities = checkNotNull(state.capabilities)
+        val pair = checkNotNull(capabilities.concurrentPair)
+        val captureTime = System.currentTimeMillis()
+        val settlement = DurableSettlement<Map<LensRole, ConcurrentStillFrame>>(
+            viewModelScope,
+            onFailure = {
+                mutableState.value = mutableState.value.copy(
+                    error = CaptureError(CaptureErrorKind.PROCESSED_SAVE_FAILED),
+                )
+            },
+        ) { frames -> settleConcurrentHdr(state, captureTime, frames) }
+        val result = handoff.take(token) {
+            concurrentStill.capture(
+                pair,
+                ConcurrentStillFormat.JPEG_R,
+                onFramesReady = ConcurrentStillFramesReady { snapshot -> settlement.launch(snapshot.frames) },
+            )
+        }
+        if (result.frames.isNotEmpty()) {
+            settlement.launchOrAwait(result.frames)
+            return@launchAdvanced
+        }
+        routeStill(result, onUnsubmitted = {
+            // Backend accepted neither request. Bind the ordinary dual JPEG preview once and reuse it.
+            if (pageToken !== token || !handoff.current(token)) return@routeStill
+            controller.openPhoto(checkNotNull(owner), checkNotNull(host), CaptureMode.CONCURRENT, pair, state.layout, capabilities, false)
+            if (pageToken !== token || !handoff.current(token)) return@routeStill
+            watchdog.watch(controller.activeCameraInfos, ::onDegrade)
+            restored()
+            ultraHdrActive = false
+            mutableState.value = mutableState.value.copy(hdrNote = HdrNotice.CAMERA_REJECTED)
+            finishPairResult(controller.captureBoth(state.flash))
+        }, onSubmitted = { frames ->
+            settlement.launchOrAwait(frames)
+        }, onCloseUnconfirmed = {
+            reportCameraReleaseTimeout()
+        })
+    }
+
+    private suspend fun settleConcurrentHdr(
+        state: CaptureUiState,
+        captureTime: Long,
+        frames: Map<LensRole, ConcurrentStillFrame>,
+    ) {
+        val batch = settleHdr(frames, pipeline::inspect) { frame ->
+            gallery.saveHdrOriginal(frame.bytes, captureTime, frame.role)
+        }
+        val issues = batch.issues
+        if (issues.isNotEmpty()) mutableState.value = mutableState.value.copy(error = CaptureError(
+            CaptureErrorKind.ORIGINALS_INCOMPLETE, originalIssues = issues,
+        ))
+        if (batch.shots.isEmpty()) return
+        val firstRole = if (state.layout.primaryIsBack) LensRole.BACK else LensRole.FRONT
+        val primary = batch.shots[firstRole] ?: batch.shots.values.single()
+        val secondary = batch.shots.values.firstOrNull { it.role != primary.role }
+        val kept = batch.shots.keys.count { it !in issues }
+        val notes = when (kept) {
+            2 -> listOf(SavedNoteKind.HDR_BOTH_KEPT)
+            1 -> listOf(SavedNoteKind.HDR_ORIGINAL_KEPT)
+            else -> emptyList()
+        }
+        try {
+            val rendered = pipeline.render(RawCapturePair(primary, secondary, captureTime), state.layout,
+                state.style, state.settings.mirrorFront, watermarkText())
+            persist(rendered, roleOriginalsOf(primary, secondary), notes)
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) {
+            mutableState.value = mutableState.value.copy(error = CaptureError(
+                CaptureErrorKind.PROCESSED_SAVE_FAILED, originalIssues = issues,
+            ))
+        }
     }
 
     private suspend fun saveSingle(
@@ -955,19 +1145,30 @@ class CaptureViewModel(
         if (!mutableState.value.actionEnabled) return
         val owner = owner ?: return
         val host = host ?: return
+        val token = pageToken ?: return
+        if (!handoff.current(token)) return
         if (mutableState.value.sequentialStage != SequentialStage.AWAITING_FLIP) return
-        viewModelScope.launch {
+        val primary = sequentialPrimary ?: return
+        val target = if (primary.role == LensRole.BACK) LensRole.FRONT else LensRole.BACK
+        // Record the requested lens before binding. If STOP cancels this owner mid-switch,
+        // the returning page resumes the second lens and keeps the shutter locked until ready.
+        mutableState.value = mutableState.value.copy(
+            sequentialStage = SequentialStage.AWAITING_SECOND_SHUTTER,
+            busyReason = BusyReason.SWITCHING_LENS,
+        )
+        watchdog.stop()
+        opening = viewModelScope.launch {
             val capabilities = mutableState.value.capabilities
             if (capabilities == null) {
-                // 翻转必须有真实能力数据才能计算目标尺寸；不能静默留在 AWAITING_FLIP。
-                mutableState.value = mutableState.value.copy(
-                    error = CaptureError(CaptureErrorKind.LENS_SWITCH_FAILED),
-                )
+                if (pageToken === token && handoff.current(token)) {
+                    mutableState.value = mutableState.value.copy(
+                        sequentialStage = SequentialStage.AWAITING_FLIP,
+                        busyReason = null,
+                        error = CaptureError(CaptureErrorKind.LENS_SWITCH_FAILED),
+                    )
+                }
                 return@launch
             }
-            mutableState.value = mutableState.value.copy(busyReason = BusyReason.SWITCHING_LENS)
-            val target = if (mutableState.value.layout.primaryIsBack) LensRole.FRONT else LensRole.BACK
-            watchdog.stop()
             try {
                 bindLensWithHdrFallback(
                     owner,
@@ -976,19 +1177,24 @@ class CaptureViewModel(
                     capabilities,
                     ultraHdr = sequentialHdr?.hdrFor(target) ?: false,
                 )
+                if (pageToken !== token || this@CaptureViewModel.owner !== owner || !handoff.current(token)) {
+                    return@launch
+                }
                 // 翻转后绑定的是新物理相机，看门狗必须重新观察。
                 watchdog.watch(controller.activeCameraInfos, ::onDegrade)
                 mutableState.value = mutableState.value.copy(
-                    sequentialStage = SequentialStage.AWAITING_SECOND_SHUTTER,
                     busyReason = null,
                 )
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                mutableState.value = mutableState.value.copy(
-                    error = CaptureError(CaptureErrorKind.LENS_SWITCH_FAILED),
-                    busyReason = null,
-                )
+                if (pageToken === token && this@CaptureViewModel.owner === owner && handoff.current(token)) {
+                    mutableState.value = mutableState.value.copy(
+                        sequentialStage = SequentialStage.AWAITING_FLIP,
+                        error = CaptureError(CaptureErrorKind.LENS_SWITCH_FAILED),
+                        busyReason = null,
+                    )
+                }
             }
         }
     }
@@ -1223,15 +1429,6 @@ class CaptureViewModel(
             viewModelScope.launch { coordinator.stop() }
             return
         }
-        if (mutableState.value.composedVideo &&
-            !videoLayoutSupported(mutableState.value.layout.preset)
-        ) {
-            // 合成模式无法真实表达当前版式：拒绝开录，并保留明确说明，而不是录成小窗。
-            mutableState.value = mutableState.value.copy(
-                layoutNotice = LayoutNotice.VIDEO_UNSUPPORTED,
-            )
-            return
-        }
         // 首次录像前问一次通知权限；拒绝也照样启动前台录像。
         if (!notificationPrompted) {
             notificationPrompted = true
@@ -1253,11 +1450,6 @@ class CaptureViewModel(
 
     private fun startRecordingInternal() {
         val state = mutableState.value
-        if (state.composedVideo && !videoLayoutSupported(state.layout.preset)) {
-            // 通知授权期间用户可能把版式改成不支持合成表达的分屏：同样拒绝开录。
-            mutableState.value = state.copy(layoutNotice = LayoutNotice.VIDEO_UNSUPPORTED)
-            return
-        }
         val pair = if (state.dualVideoAllowed) mutableState.value.capabilities?.concurrentPair else null
         val withAudio = ContextCompat.checkSelfPermission(
             appContext,
@@ -1278,66 +1470,138 @@ class CaptureViewModel(
     fun captureRaw() {
         // 顺序拍摄已有一帧在内存里：RAW 会独占并重绑会话，必须等这一组结束。
         if (!mutableState.value.rebindEnabled) return
-        // 忙碌标记同步落下，第二次点击不会再起一组 RAW。
-        mutableState.value = mutableState.value.copy(busyReason = BusyReason.RAW)
-        viewModelScope.launch {
-            try {
-                val capabilities = mutableState.value.capabilities ?: probe.probe()
-                val plan = RawCapturePlanner.plan(
-                    capabilities,
-                    mutableState.value.settings.dualCaptureEnabled,
-                ) ?: run {
-                    // 后置未声明 RAW 是能力结论，不是拍摄异常；直接给出可理解的原因。
+        val plan = mutableState.value.rawPlan ?: run {
+            mutableState.value = mutableState.value.copy(error = CaptureError(CaptureErrorKind.RAW_UNAVAILABLE))
+            return
+        }
+        launchAdvanced(BusyReason.RAW) { token, _ ->
+            val ids = plan.targets.associate { it.role to storage.newCaptureId() }
+            val concurrentSettlement = DurableSettlement<Map<LensRole, ConcurrentStillFrame>>(
+                viewModelScope,
+                onFailure = {
                     mutableState.value = mutableState.value.copy(
-                        error = CaptureError(CaptureErrorKind.RAW_UNAVAILABLE),
+                        error = CaptureError(CaptureErrorKind.RAW_FAILED),
                     )
-                    return@launch
+                },
+            ) { frames -> settleConcurrentRaw(ids, frames) }
+            var count = 0
+            var bytes = 0L
+            var sequentialFallback = false
+            var concurrentSettled = false
+            var captureFailure: RawCaptureBatchFailure? = null
+            val issues = mutableMapOf<LensRole, OriginalIssue>()
+            suspend fun save(role: LensRole, dng: ByteArray, timestamp: Long) {
+                gallery.saveRaw(dng, ids.getValue(role), role, timestamp)
+                count++
+                bytes += dng.size
+            }
+            handoff.take(token) {
+                suspend fun sequential() {
+                    try {
+                        rawCapturer.captureDngsLocked(plan.targets, ids) { frame ->
+                            withContext(NonCancellable) {
+                                if (!saveOriginal { save(frame.role, frame.dng, frame.timestampNanos) }) {
+                                    issues[frame.role] = OriginalIssue.SAVE_FAILED
+                                }
+                            }
+                        }
+                    } catch (failure: RawCaptureBatchFailure) {
+                        if (failure.stage == RawCaptureFailureStage.SAVE) {
+                            issues[failure.failedTarget.role] = OriginalIssue.SAVE_FAILED
+                        } else {
+                            captureFailure = failure
+                        }
+                    }
                 }
+                if (plan.mode != RawCaptureMode.CONCURRENT_DUAL) sequential()
+                else {
+                    val result = concurrentStill.capture(
+                        checkNotNull(currentPair()),
+                        ConcurrentStillFormat.RAW,
+                        ids,
+                        ConcurrentStillFramesReady { snapshot -> concurrentSettlement.launch(snapshot.frames) },
+                    )
+                    routeStill(result, onUnsubmitted = { sequentialFallback = true; sequential() }, onSubmitted = { frames ->
+                        concurrentSettlement.launchOrAwait(frames)
+                        concurrentSettled = true
+                    }, onCloseUnconfirmed = {
+                        reportCameraReleaseTimeout()
+                        concurrentSettled = true
+                    })
+                }
+            }
+            if (concurrentSettled) return@launchAdvanced
+            val failure = captureFailure
+            publishRawOutcome(
+                count = count,
+                bytes = bytes,
+                issues = issues,
+                captureFailure = failure,
+                sequentialFallback = sequentialFallback,
+            )
+        }
+    }
 
-                // 每一路成功就立刻落库；取消或第二路失败都不会丢掉已保存的 DNG。
-                val captureIds = mutableMapOf<RawCameraTarget, String>()
-                val saved = rawCapturer.captureDngs(
-                    targets = plan.targets,
-                    captureIdFor = { target ->
-                        storage.newCaptureId().also { captureIds[target] = it }
-                    },
-                    onCaptured = { result ->
-                        val captureId = captureIds.getValue(
-                            RawCameraTarget(result.cameraId, result.role),
-                        )
-                        gallery.saveRaw(
-                            dng = result.dng,
-                            captureId = captureId,
-                            role = result.role,
-                            timestampNanos = result.timestampNanos,
-                        )
-                    },
-                )
-                val totalKb = saved.sumOf { it.dng.size } / 1024
-                mutableState.value = mutableState.value.copy(
-                    savedNote = SavedNote(rawFiles = saved.size, rawTotalKb = totalKb.toLong()),
-                    recordingSaved = false,
-                )
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: RawCaptureBatchFailure) {
-                mutableState.value = mutableState.value.copy(
-                    error = CaptureError(
-                        kind = CaptureErrorKind.RAW_PARTIAL_FAILED,
-                        rawSavedCount = error.captured.size,
-                        rawRole = error.failedTarget.role,
-                    ),
-                )
-            } catch (error: Throwable) {
-                mutableState.value = mutableState.value.copy(
-                    error = CaptureError(CaptureErrorKind.RAW_FAILED),
-                )
-            } finally {
-                mutableState.value = mutableState.value.copy(busyReason = null)
-                // RAW 会独占会话，拍完重新绑定取景。
-                openSession()
+    private suspend fun settleConcurrentRaw(
+        ids: Map<LensRole, String>,
+        frames: Map<LensRole, ConcurrentStillFrame>,
+    ) {
+        var count = 0
+        var bytes = 0L
+        val issues = mutableMapOf<LensRole, OriginalIssue>()
+        for (role in ids.keys) {
+            val frame = frames[role]
+            if (frame == null) {
+                issues[role] = OriginalIssue.MISSING
+            } else if (saveOriginal {
+                gallery.saveRaw(frame.bytes, ids.getValue(role), role, frame.timestampNanos)
+            }) {
+                count++
+                bytes += frame.bytes.size
+            } else {
+                issues[role] = OriginalIssue.SAVE_FAILED
             }
         }
+        publishRawOutcome(count, bytes, issues, captureFailure = null, sequentialFallback = false)
+    }
+
+    private fun publishRawOutcome(
+        count: Int,
+        bytes: Long,
+        issues: Map<LensRole, OriginalIssue>,
+        captureFailure: RawCaptureBatchFailure?,
+        sequentialFallback: Boolean,
+    ) {
+        mutableState.value = mutableState.value.copy(
+            error = when {
+                captureFailure != null -> CaptureError(
+                    kind = CaptureErrorKind.RAW_PARTIAL_FAILED,
+                    rawSavedCount = count,
+                    rawRole = captureFailure.failedTarget.role,
+                    originalIssues = issues,
+                    rawSequentialFallback = sequentialFallback,
+                )
+                issues.isNotEmpty() -> CaptureError(
+                    CaptureErrorKind.ORIGINALS_INCOMPLETE,
+                    rawSavedCount = count,
+                    originalIssues = issues,
+                    rawSequentialFallback = sequentialFallback,
+                )
+                else -> null
+            },
+            savedNote = if (count == 0) null else SavedNote(
+                rawFiles = count,
+                rawTotalKb = bytes / 1024,
+                kinds = if (sequentialFallback) listOf(SavedNoteKind.RAW_SEQUENTIAL_FALLBACK) else emptyList(),
+            ),
+            recordingSaved = false,
+        )
+    }
+
+    private fun reportCameraReleaseTimeout() {
+        mutableState.value = mutableState.value.copy(
+            error = CaptureError(CaptureErrorKind.CAMERA_RELEASE_TIMEOUT),
+        )
     }
 
     // ------------------------------------------------------------------ 手动参数
@@ -1397,13 +1661,52 @@ class CaptureViewModel(
 
     // ------------------------------------------------------------------ 缩略图
 
+    /**
+     * 预加载当前可见/预取窗口内的 LUT。
+     *
+     * 读取与解析在 [StyleRepository.preload] 里切到 IO；这里只更新有界状态。
+     * 窗口未变化时直接返回，滑杆拖动等高频刷新不会重复派发。
+     */
+    private fun preloadVisibleLuts(snapshot: CaptureUiState) {
+        val window = LutPreloadWindow.idsOf(snapshot.styleEntries, snapshot.selectedEntryId, visibleStyleEntries)
+        if (window == lutPreloadWindow) {
+            mutableState.value = snapshot
+            return
+        }
+        lutPreloadWindow = window
+        lutPreloadJob?.cancel()
+        val bounded = snapshot.withPreloadedLuts(snapshot.loadedLuts, window)
+        mutableState.value = bounded
+        val missing = window.toSet() - bounded.loadedLuts.keys
+        if (missing.isEmpty()) return
+        lutPreloadJob = viewModelScope.launch {
+            val preloaded = styleRepository.preload(missing)
+            ensureActive() // 即使非协作式读取在 A → B → A 后返回，也不可覆盖当前状态。
+            val current = mutableState.value
+            mutableState.value = current.withPreloadedLuts(current.loadedLuts + preloaded, window)
+        }
+    }
+
+    fun onVisibleStyleEntries(ids: List<String>) {
+        visibleStyleEntries = ids
+        preloadVisibleLuts(mutableState.value)
+    }
+
+    /** 页面进入时刷新索引；风格选择、强度拖动只读当前状态中的条目。 */
+    internal suspend fun refreshStyleEntries() {
+        val entries = withContext(Dispatchers.IO) { StyleStripEntries.build(styleRepository) }
+        val current = mutableState.value
+        if (entries != current.styleEntries) {
+            preloadVisibleLuts(current.copy(styleEntries = entries))
+            refreshThumbnails()
+        }
+    }
+
     fun refreshThumbnails() {
         val view = host?.previewView(com.ultracam.app.core.camera.PreviewSlot.MAIN) ?: return
         val generation = ++thumbnailGeneration
         val style = mutableState.value.style
-        val entries = StyleStripEntries.build(styleRepository)
-        // 风格资产列表随刷新更新；选中项仍只由用户操作写入。
-        mutableState.value = mutableState.value.copy(styleEntries = entries)
+        val entries = mutableState.value.styleEntries
         // 拖动滑杆时刷新会高频触发：取消上一轮渲染，避免无界排队；generation 仍是最终裁决。
         thumbnailJob?.cancel()
         thumbnailJob = viewModelScope.launch {
@@ -1419,6 +1722,7 @@ class CaptureViewModel(
                 scaled.getPixels(pixels, 0, size, 0, 0, size, size)
                 scaled.recycle()
                 entries.associate { entry ->
+                    ensureActive()
                     val params = StyleStripEntries.paramsFor(entry.id, style)
                     val look: StyleLook = StyleComposer.compose(
                         params,
@@ -1472,7 +1776,7 @@ class CaptureViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        watchdog.stop()
+        pageToken?.let { token -> if (handoff.current(token)) { handoff.detach(token); watchdog.stop() } }
     }
 
     companion object {

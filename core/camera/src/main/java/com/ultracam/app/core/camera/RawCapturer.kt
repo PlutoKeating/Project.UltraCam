@@ -18,10 +18,12 @@ import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.ultracam.app.core.model.ImageSize
+import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.RAW_CAPTURE_ID_MARKER
 import com.ultracam.app.core.model.RAW_DESCRIPTION_PREFIX
 import com.ultracam.app.core.model.RawCameraTarget
@@ -41,14 +43,21 @@ import kotlinx.coroutines.withTimeout
  * 保存每一路的回调在 [RawCapturer.captureDngs] 内即时执行，因此取消或
  * 第二路失败都不会丢掉第一路的成功结果。
  */
+enum class RawCaptureFailureStage { CAPTURE, SAVE }
+
 class RawCaptureBatchFailure(
     val captured: List<RawCaptureResult>,
     val failedTarget: RawCameraTarget,
+    val stage: RawCaptureFailureStage,
     cause: Throwable? = null,
 ) : Exception(
-    "RAW 采集失败：${failedTarget.role}（已成功 ${captured.size} 路）",
+    "RAW ${stage.name.lowercase()} 失败：${failedTarget.role}（已成功 ${captured.size} 路）",
     cause,
 )
+
+internal fun rawResolutionSelector(): ResolutionSelector = ResolutionSelector.Builder()
+    .setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
+    .build()
 
 /**
  * 顺序执行 RAW 目标。失败只包住当前目标，前面已经成功的结果留在
@@ -67,7 +76,7 @@ internal suspend fun captureRawSequentially(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            throw RawCaptureBatchFailure(saved.toList(), target, error)
+            throw RawCaptureBatchFailure(saved.toList(), target, RawCaptureFailureStage.CAPTURE, error)
         }
         try {
             onCaptured?.invoke(result)
@@ -75,7 +84,7 @@ internal suspend fun captureRawSequentially(
             throw error
         } catch (error: Throwable) {
             // 第二路落库失败时，第一路已经保存；批次失败必须携带已保存的结果。
-            throw RawCaptureBatchFailure(saved.toList(), target, error)
+            throw RawCaptureBatchFailure(saved.toList(), target, RawCaptureFailureStage.SAVE, error)
         }
         results += result
         saved += result
@@ -104,6 +113,10 @@ class RawCapturer(
     internal var framePairObserver: ((imageTimestampNanos: Long, resultTimestampNanos: Long) -> Unit)? = null
 
     suspend fun captureDng(target: RawCameraTarget, captureId: String? = null): RawCaptureResult = session.withLease {
+        captureDngLocked(target, captureId)
+    }
+
+    private suspend fun captureDngLocked(target: RawCameraTarget, captureId: String?): RawCaptureResult {
         val provider = session.provider()
         provider.unbindAll()
         val owner = ResumedOwner()
@@ -113,10 +126,11 @@ class RawCapturer(
             throw CaptureFailure("无法读取相机 ${target.cameraId} 的特性", error, recoverable = true)
         } ?: throw CaptureFailure("无法读取相机 ${target.cameraId} 的特性", recoverable = true)
 
-        val rawSizes = characteristics
-            .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-            ?.getOutputSizes(ImageFormat.RAW_SENSOR)
-            .orEmpty()
+        val streamMap = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val rawSizes = rawOutputSizes(
+            regular = streamMap?.getOutputSizes(ImageFormat.RAW_SENSOR),
+            highResolution = streamMap?.getHighResolutionOutputSizes(ImageFormat.RAW_SENSOR),
+        )
         if (rawSizes.isEmpty()) {
             throw CaptureFailure("相机 ${target.cameraId} 不支持 RAW 输出", recoverable = true)
         }
@@ -124,6 +138,7 @@ class RawCapturer(
         val results = CaptureResultIndex<TotalCaptureResult>()
         val builder = ImageCapture.Builder()
             .setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW)
+            .setResolutionSelector(rawResolutionSelector())
             .setTargetRotation(Surface.ROTATION_0)
         Camera2Interop.Extender(builder).setSessionCaptureCallback(
             object : CameraCaptureSession.CaptureCallback() {
@@ -146,7 +161,7 @@ class RawCapturer(
         val imageCapture = builder.build()
         val selector = Camera2Interop.getCameraSelectorFromCameraId(target.cameraId)
 
-        try {
+        return try {
             provider.bindToLifecycle(owner, selector, imageCapture)
             withContext(Dispatchers.Default) {
                 val image = takeRaw(imageCapture)
@@ -206,6 +221,12 @@ class RawCapturer(
         capture = { target -> captureDng(target, captureIdFor(target)) },
         onCaptured = onCaptured,
     )
+
+    /** Caller holds CameraSession's lease across all targets (including any pre-submit fallback). */
+    suspend fun captureDngsLocked(
+        targets: List<RawCameraTarget>, captureIds: Map<LensRole, String>,
+        onCaptured: suspend (RawCaptureResult) -> Unit,
+    ) = captureRawSequentially(targets, { captureDngLocked(it, captureIds.getValue(it.role)) }, onCaptured)
 
     private suspend fun takeRaw(imageCapture: ImageCapture): ImageProxy = try {
         withTimeout(RAW_TIMEOUT_MS) {

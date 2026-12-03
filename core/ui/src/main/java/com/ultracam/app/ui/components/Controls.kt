@@ -18,12 +18,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -294,8 +297,17 @@ fun StyleStrip(
     modifier: Modifier = Modifier,
     thumbnails: Map<String, android.graphics.Bitmap> = emptyMap(),
     enabled: Boolean = true,
+    onVisibleEntries: ((List<String>) -> Unit)? = null,
 ) {
+    val listState = rememberLazyListState()
+    if (onVisibleEntries != null) {
+        LaunchedEffect(listState, onVisibleEntries) {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.key as String } }
+                .collect(onVisibleEntries)
+        }
+    }
     LazyRow(
+        state = listState,
         modifier = modifier
             .fillMaxWidth()
             .selectableGroup()

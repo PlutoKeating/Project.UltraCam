@@ -37,7 +37,13 @@
     <string name="capture_recording_active">正在录制</string>
     <string name="capture_recording_saving">正在保存录像</string>
     <string name="capture_recording_failed">录像失败，原始片段已保留</string>
-    <string name="layout_video_unsupported">合成录像只支持小窗与叠化；上下/左右分屏请在拍照模式使用。</string>
+    <string name="raw_mode_concurrent">RAW · 并发双摄</string>
+    <string name="capture_raw_sequential_fallback">已改用顺序拍摄</string>
+    <string name="capture_raw_fallback_saved_count">已改用顺序拍摄，已保存 %1$d 份 RAW</string>
+    <string name="capture_original_missing">%1$s：未取得可用画面</string>
+    <string name="capture_original_no_gain_map">%1$s：没有增益图</string>
+    <string name="capture_original_save_failed">%1$s：原片保存失败</string>
+    <string name="capture_processed_failed">处理版照片保存失败</string>
     <string name="recording_channel_name">录像状态</string>
     <string name="recording_notification_title">UltraCam 正在录像</string>
     <string name="recording_notification_text">返回取景继续，或点按结束并保存</string>
@@ -101,6 +107,8 @@
     <string name="capture_error_heif_export_failed">HEIF 导出失败，JPEG 不受影响</string>
     <string name="capture_error_raw_unavailable">本机后置相机没有声明 RAW 输出</string>
     <string name="capture_error_raw_partial">已保存 %1$d 路 RAW；%2$s拍摄失败</string>
+    <string name="capture_error_camera_release_timeout">相机仍在释放中，请稍后重试</string>
+    <string name="capture_original_inspect_failed">%1$s原片检查失败</string>
     <string name="capture_error_raw_failed">RAW 拍摄失败</string>
     <string name="capture_error_recording_code">录制未能完成（错误码 %1$d），原始片段已保留</string>
     <string name="capture_error_recording_timeout">结束录制超时，原始片段已保留</string>
@@ -119,7 +127,7 @@
     <string name="capture_target_single">单摄</string>
 
     <string name="capture_hdr_format_unsupported">本机没有声明 Ultra HDR 输出，已使用普通 JPEG</string>
-    <string name="capture_hdr_concurrent_unwired">并发 Ultra HDR 尚未开放，已使用普通 JPEG</string>
+    <string name="capture_hdr_pair_unsupported">该镜头组合不支持并发 Ultra HDR，已使用普通 JPEG</string>
     <string name="capture_hdr_primary_unsupported">当前主镜头不支持 Ultra HDR，已使用普通 JPEG</string>
     <string name="capture_hdr_secondary_unsupported">副画面镜头不支持 Ultra HDR，本次第二张使用普通 JPEG</string>
     <string name="capture_hdr_camera_rejected">相机拒绝了 Ultra HDR 格式，已改用普通 JPEG</string>

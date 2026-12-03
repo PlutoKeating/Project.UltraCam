@@ -1,7 +1,6 @@
 package com.ultracam.app.feature.capture
 
 import com.ultracam.app.core.model.CompositeLayout
-import com.ultracam.app.core.model.LayoutPreset
 
 /**
  * 视频合成设置的唯一提交端口。
@@ -12,13 +11,3 @@ import com.ultracam.app.core.model.LayoutPreset
 interface CompositionSettingsRecorder {
     suspend fun record(layout: CompositeLayout)
 }
-
-/**
- * CameraX 合成模式在当前实现里能真实表达的版式。
- *
- * 只有小窗与叠化能一一映射到 `CompositionSettings`；上下/左右分屏需要非等比裁切，
- * 当前合成模式做不到，界面必须给出文字说明而不是悄悄按小窗输出。单后置视频没有
- * composition，因此不受这个限制。
- */
-fun videoLayoutSupported(preset: LayoutPreset): Boolean =
-    preset == LayoutPreset.CORNER_PIP || preset == LayoutPreset.FULL_BLEND

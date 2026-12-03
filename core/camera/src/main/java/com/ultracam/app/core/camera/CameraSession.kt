@@ -27,7 +27,10 @@ class CameraSession(private val context: Context) {
 
     /** 串行租约；块内可以安全地再次调用 [provider]，不会被 provider 初始化锁挡住。 */
     suspend fun <T> withLease(block: suspend () -> T): T = lease.withLease {
-        withContext(Dispatchers.Main) { block() }
+        withContext(Dispatchers.Main) {
+            awaitStillClose()
+            block()
+        }
     }
 
     suspend fun provider(): ProcessCameraProvider {

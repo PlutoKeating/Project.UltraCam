@@ -62,6 +62,8 @@ fun UltraCamNavHost(graph: AppGraph) {
                             settings = graph.settings,
                             heifExporter = graph.heifExporter,
                             rawCapturer = graph.rawCapturer,
+                            handoff = graph.cameraHandoff,
+                            concurrentStill = graph.concurrentStill,
                             coordinator = graph.recordingCoordinator,
                             appContext = context.applicationContext,
                         )
@@ -70,7 +72,6 @@ fun UltraCamNavHost(graph: AppGraph) {
             )
             CaptureRoute(
                 viewModel = viewModel,
-                styleRepository = graph.styleRepository,
                 onOpenGallery = { navController.navigate(Routes.GALLERY) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 onOpenCapabilities = { navController.navigate(Routes.CAPABILITIES) },

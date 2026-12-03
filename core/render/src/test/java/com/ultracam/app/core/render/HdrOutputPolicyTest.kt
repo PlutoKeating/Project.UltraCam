@@ -14,7 +14,7 @@ import org.junit.Test
  * - 原片字节永不重写，风格/水印/镜像只作用于 SDR 处理版；
  * - 没有增益图时按普通 JPEG 处理并明确提示；
  * - HDR 按实际镜头角色放开：单摄只要求后置，顺序要求前后都声明 JPEG_R；
- * - 并发 JPEG_R 尚未接线，任何矩阵等级都不开放。
+ * - 并发 JPEG_R 仅在整对配置通过时开放。
  */
 class HdrOutputPolicyTest {
 
@@ -58,7 +58,7 @@ class HdrOutputPolicyTest {
     }
 
     @Test
-    fun `并发 HDR 尚未接线时任何矩阵等级都不开放`() {
+    fun `并发 HDR 仅在整对配置通过时开放`() {
         for (level in listOf(
             CapabilityLevel.DECLARED,
             CapabilityLevel.UNVERIFIED,
@@ -66,11 +66,9 @@ class HdrOutputPolicyTest {
         )) {
             val plan = session(CaptureMode.CONCURRENT, capability = level)
             assertEquals(
-                "并发 $level 也不能开放未接线的 JPEG_R",
-                HdrGate.Blocked(HdrGateReason.CONCURRENT_NOT_WIRED),
-                plan.gate,
+                level == CapabilityLevel.VERIFIED,
+                plan.hdrActive,
             )
-            assertFalse(plan.hdrActive)
         }
     }
 

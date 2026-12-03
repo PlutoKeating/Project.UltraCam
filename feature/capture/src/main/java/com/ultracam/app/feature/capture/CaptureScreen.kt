@@ -60,15 +60,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.camera.CameraPreviewHost
-import com.ultracam.app.core.camera.CapabilityPolicy
 import com.ultracam.app.core.camera.FlashSetting
 import com.ultracam.app.core.camera.PreviewSlot
 import com.ultracam.app.core.camera.RawCaptureMode
 import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
-import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.CaptureResolutionPolicy
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.DegradeReason
@@ -78,9 +77,7 @@ import com.ultracam.app.core.model.PipCorner
 import com.ultracam.app.core.model.RecordingFailure
 import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.render.PreviewGrade
-import com.ultracam.app.core.style.StyleComposer
 import com.ultracam.app.core.style.StyleLook
-import com.ultracam.app.core.style.StyleRepository
 import com.ultracam.app.ui.components.CircleButton
 import com.ultracam.app.ui.components.Glyph
 import com.ultracam.app.ui.components.GlyphIcon
@@ -115,7 +112,6 @@ class PreviewHost(private val hostContext: android.content.Context) : CameraPrev
 @Composable
 fun CaptureRoute(
     viewModel: CaptureViewModel,
-    styleRepository: StyleRepository,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenCapabilities: () -> Unit,
@@ -124,6 +120,11 @@ fun CaptureRoute(
     val context = LocalContext.current
     val host = remember(context) { PreviewHost(context) }
     val owner = LocalLifecycleOwner.current
+    androidx.compose.runtime.LaunchedEffect(viewModel, owner) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            viewModel.refreshStyleEntries()
+        }
+    }
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { viewModel.onNotificationPermissionResult() }
@@ -133,11 +134,16 @@ fun CaptureRoute(
             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        viewModel.attach(host, owner)
-    }
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose { viewModel.detach() }
+    androidx.compose.runtime.DisposableEffect(host, owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> viewModel.attach(host, owner)
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> viewModel.detach(host, owner)
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer); viewModel.detach(host, owner) }
     }
     androidx.compose.runtime.LaunchedEffect(state.savedNote, state.recordingSaved) {
         if (state.savedNote != null || state.recordingSaved) {
@@ -146,9 +152,9 @@ fun CaptureRoute(
         }
     }
 
-    val look: StyleLook = remember(state.style, state.settings.watermarkEnabled) {
-        val lut = styleRepository.lut(state.style.lutId)
-        StyleComposer.compose(state.style, lut)
+    // 取景 look 只消费 ViewModel 预加载进状态的有界 LUT；组合期不读盘。
+    val look: StyleLook = remember(state.style, state.loadedLuts) {
+        livePreviewLook(state)
     }
 
     CaptureContent(
@@ -158,6 +164,7 @@ fun CaptureRoute(
         onShutter = viewModel::shutter,
         onFlip = viewModel::requestFlip,
         onPreset = { preset -> viewModel.setPreset(preset.id) },
+        onVisibleStyleEntries = viewModel::onVisibleStyleEntries,
         onLayoutPreset = viewModel::setLayoutPreset,
         onLayoutChange = viewModel::setLayout,
         onFlash = viewModel::cycleFlash,
@@ -182,6 +189,40 @@ fun CaptureRoute(
 private fun Modifier.gated(enabled: Boolean, tag: String): Modifier = this
     .testTag(tag)
     .then(if (enabled) Modifier else Modifier.semantics { disabled() })
+
+internal data class RawPartialMessageResource(
+    val resourceId: Int,
+    val role: LensRole? = null,
+    val savedCount: Int = 0,
+)
+
+internal fun captureErrorResourceId(error: CaptureError): Int? = when (error.kind) {
+    CaptureErrorKind.CAMERA_RELEASE_TIMEOUT -> R.string.capture_error_camera_release_timeout
+    else -> null
+}
+
+/** Ordered resource projection for a RAW batch containing capture and persistence failures. */
+internal fun rawPartialMessageResources(error: CaptureError): List<RawPartialMessageResource> = buildList {
+    if (error.rawSequentialFallback) {
+        add(RawPartialMessageResource(R.string.capture_raw_fallback_saved_count, savedCount = error.rawSavedCount))
+    }
+    error.originalIssues.forEach { (role, issue) ->
+        add(RawPartialMessageResource(
+            resourceId = when (issue) {
+                OriginalIssue.MISSING -> R.string.capture_original_missing
+                OriginalIssue.NO_GAIN_MAP -> R.string.capture_original_no_gain_map
+                OriginalIssue.INSPECT_FAILED -> R.string.capture_original_inspect_failed
+                OriginalIssue.SAVE_FAILED -> R.string.capture_original_save_failed
+            },
+            role = role,
+        ))
+    }
+    add(RawPartialMessageResource(
+        resourceId = R.string.capture_error_raw_partial,
+        role = error.rawRole,
+        savedCount = error.rawSavedCount,
+    ))
+}
 
 /**
  * 无状态的拍摄页外壳：公开给仪器测试用可控 [CaptureUiState] 验证界面契约。
@@ -212,6 +253,7 @@ fun CaptureContent(
     onManualIso: (Float) -> Unit,
     onManualShutter: (Float) -> Unit,
     onManualFocus: (Float) -> Unit,
+    onVisibleStyleEntries: ((List<String>) -> Unit)? = null,
 ) {
     val enabled = state.actionEnabled
     CaptureContentFrame(
@@ -237,6 +279,7 @@ fun CaptureContent(
         onShutter = onShutter,
         onFlip = onFlip,
         onPreset = onPreset,
+        onVisibleStyleEntries = onVisibleStyleEntries,
         onLayoutPreset = onLayoutPreset,
         onLayoutChange = onLayoutChange,
         onFlash = onFlash,
@@ -285,6 +328,7 @@ internal fun CaptureContentFrame(
     onManualIso: (Float) -> Unit,
     onManualShutter: (Float) -> Unit,
     onManualFocus: (Float) -> Unit,
+    onVisibleStyleEntries: ((List<String>) -> Unit)? = null,
 ) {
     val enabled = state.actionEnabled
     val chinese = usesChineseResources(LocalConfiguration.current.locales[0].language)
@@ -339,6 +383,7 @@ internal fun CaptureContentFrame(
             chinese = chinese,
             onSelect = { preset -> if (enabled) onPreset(preset) },
             thumbnails = state.thumbnails,
+            onVisibleEntries = onVisibleStyleEntries,
             enabled = enabled,
             modifier = Modifier
                 .padding(vertical = Qz.Space.sm)
@@ -564,18 +609,6 @@ private fun StatusLine(
                 modifier = Modifier.testTag("capture_saved"),
             )
         }
-        state.layoutNotice?.let { notice ->
-            Mono(
-                text = layoutNoticeText(notice),
-                color = Qz.Amber,
-                size = Qz.TypeScale.mono,
-                maxLines = Int.MAX_VALUE,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .testTag("capture_layout_notice"),
-            )
-        }
         if (message != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -624,11 +657,6 @@ private fun recordingStatusLabel(phase: RecordingPhase): String? = when (phase) 
     RecordingPhase.RECORDING -> stringResource(R.string.capture_recording_active)
     RecordingPhase.FINALIZING -> stringResource(R.string.capture_recording_saving)
     RecordingPhase.IDLE, RecordingPhase.SAVED, RecordingPhase.FAILED -> null
-}
-
-@Composable
-private fun layoutNoticeText(notice: LayoutNotice): String = when (notice) {
-    LayoutNotice.VIDEO_UNSUPPORTED -> stringResource(R.string.layout_video_unsupported)
 }
 
 @Composable
@@ -850,10 +878,10 @@ private fun BottomControls(
         if (rawPlan != null && !state.videoMode) {
             Mono(
                 text = stringResource(
-                    if (rawPlan.mode == RawCaptureMode.SEQUENTIAL_DUAL) {
-                        R.string.raw_mode_dual
-                    } else {
-                        R.string.raw_mode_single
+                    when (rawPlan.mode) {
+                        RawCaptureMode.SEQUENTIAL_DUAL -> R.string.raw_mode_dual
+                        RawCaptureMode.CONCURRENT_DUAL -> R.string.raw_mode_concurrent
+                        RawCaptureMode.SINGLE_BACK -> R.string.raw_mode_single
                     },
                 ),
                 color = Qz.InkSupport,
@@ -887,8 +915,7 @@ private fun formatDuration(seconds: Int): String {
  * 录制/忙碌仍由外层 `enabled` 统一门控。
  */
 private fun rawFormatAllowed(state: CaptureUiState): Boolean {
-    val capabilities = state.capabilities ?: return true
-    return CapabilityPolicy.allowsSingleBackFormat(capabilities, CaptureFormat.RAW)
+    return state.capabilities == null || state.rawPlan != null
 }
 
 @Composable
@@ -1042,8 +1069,7 @@ private fun PhotoPreview(
 
 /**
  * 视频取景只有一条合成输出。小窗版式在画面上叠一个透明的拖动手势区，
- * 松手后一次性提交 CompositionSettings；分屏不在合成模式的真实支持范围内，
- * 由 [LayoutNotice] 给出文字说明，不按小窗静默输出。
+ * 松手后一次性提交版式；分屏与叠化由同一条视频输出显示。
  */
 @Composable
 private fun VideoPreview(
@@ -1275,6 +1301,20 @@ private fun busyLabel(reason: BusyReason): String = stringResource(
 /** 错误只按类型选资源；原始异常文本（core 日志）绝不进入界面。 */
 @Composable
 private fun captureErrorText(error: CaptureError): String = when (error.kind) {
+    CaptureErrorKind.ORIGINALS_INCOMPLETE, CaptureErrorKind.PROCESSED_SAVE_FAILED -> {
+        val messages = mutableListOf<String>()
+        if (error.rawSequentialFallback) messages += stringResource(R.string.capture_raw_fallback_saved_count, error.rawSavedCount)
+        if (error.kind == CaptureErrorKind.PROCESSED_SAVE_FAILED) messages += stringResource(R.string.capture_processed_failed)
+        error.originalIssues.forEach { (role, issue) ->
+            messages += stringResource(when (issue) {
+                OriginalIssue.MISSING -> R.string.capture_original_missing
+                OriginalIssue.NO_GAIN_MAP -> R.string.capture_original_no_gain_map
+                OriginalIssue.INSPECT_FAILED -> R.string.capture_original_inspect_failed
+                OriginalIssue.SAVE_FAILED -> R.string.capture_original_save_failed
+            }, lensLabel(role))
+        }
+        messages.joinToString(" · ")
+    }
     CaptureErrorKind.CAMERA_REJECTED_SESSION -> stringResource(R.string.capture_error_camera_rejected)
     CaptureErrorKind.CAMERA_UNAVAILABLE -> stringResource(R.string.capture_error_camera_unavailable)
     CaptureErrorKind.CAPTURE_FAILED -> stringResource(R.string.capture_error_capture_failed)
@@ -1285,12 +1325,21 @@ private fun captureErrorText(error: CaptureError): String = when (error.kind) {
     CaptureErrorKind.RESTORE_PREVIEW_FAILED -> stringResource(R.string.capture_error_restore_preview_failed)
     CaptureErrorKind.HEIF_EXPORT_FAILED -> stringResource(R.string.capture_error_heif_export_failed)
     CaptureErrorKind.RAW_UNAVAILABLE -> stringResource(R.string.capture_error_raw_unavailable)
-    CaptureErrorKind.RAW_PARTIAL_FAILED -> stringResource(
-        R.string.capture_error_raw_partial,
-        error.rawSavedCount,
-        lensLabel(error.rawRole),
-    )
+    CaptureErrorKind.RAW_PARTIAL_FAILED -> {
+        val messages = mutableListOf<String>()
+        for (message in rawPartialMessageResources(error)) {
+            messages += when (message.resourceId) {
+                R.string.capture_raw_fallback_saved_count ->
+                    stringResource(message.resourceId, message.savedCount)
+                R.string.capture_error_raw_partial ->
+                    stringResource(message.resourceId, message.savedCount, lensLabel(message.role))
+                else -> stringResource(message.resourceId, lensLabel(message.role))
+            }
+        }
+        messages.joinToString(" · ")
+    }
     CaptureErrorKind.RAW_FAILED -> stringResource(R.string.capture_error_raw_failed)
+    CaptureErrorKind.CAMERA_RELEASE_TIMEOUT -> stringResource(checkNotNull(captureErrorResourceId(error)))
     CaptureErrorKind.RECORDING_FAILED -> recordingFailureText(error.recordingFailure)
     CaptureErrorKind.RECORDING_START_FAILED -> stringResource(R.string.capture_error_recording_start)
     CaptureErrorKind.CAPABILITY_PROBE_FAILED -> stringResource(R.string.capture_error_capability_probe)
@@ -1334,7 +1383,7 @@ private fun degradeText(reason: DegradeReason, mode: CaptureMode): String {
 private fun hdrNoticeText(notice: HdrNotice): String = stringResource(
     when (notice) {
         HdrNotice.FORMAT_UNSUPPORTED -> R.string.capture_hdr_format_unsupported
-        HdrNotice.CONCURRENT_NOT_WIRED -> R.string.capture_hdr_concurrent_unwired
+        HdrNotice.PAIR_UNSUPPORTED -> R.string.capture_hdr_pair_unsupported
         HdrNotice.PRIMARY_ROLE_UNSUPPORTED -> R.string.capture_hdr_primary_unsupported
         HdrNotice.SECONDARY_ROLE_UNSUPPORTED -> R.string.capture_hdr_secondary_unsupported
         HdrNotice.CAMERA_REJECTED -> R.string.capture_hdr_camera_rejected
@@ -1347,6 +1396,7 @@ private fun savedNoteText(note: SavedNote): String {
     note.kinds.forEach { kind ->
         parts += stringResource(
             when (kind) {
+                SavedNoteKind.RAW_SEQUENTIAL_FALLBACK -> R.string.capture_raw_sequential_fallback
                 SavedNoteKind.HDR_ORIGINAL_KEPT -> R.string.capture_saved_hdr_original
                 SavedNoteKind.HDR_BOTH_KEPT -> R.string.capture_saved_hdr_both
                 SavedNoteKind.HDR_NO_GAIN_MAP -> R.string.capture_saved_hdr_no_gain_map

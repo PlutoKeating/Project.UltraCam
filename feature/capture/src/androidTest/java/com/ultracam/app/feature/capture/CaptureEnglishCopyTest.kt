@@ -96,10 +96,11 @@ class CaptureEnglishCopyTest {
         "saved raw" to base.copy(
             savedNote = SavedNote(rawFiles = 2, rawTotalKb = 512),
         ),
-        "layout notice" to base.copy(
-            videoMode = true,
-            dualVideoAllowed = true,
-            layoutNotice = LayoutNotice.VIDEO_UNSUPPORTED,
+        "original issues" to base.copy(
+            error = CaptureError(CaptureErrorKind.ORIGINALS_INCOMPLETE, originalIssues = mapOf(
+                com.ultracam.app.core.model.LensRole.BACK to OriginalIssue.SAVE_FAILED,
+                com.ultracam.app.core.model.LensRole.FRONT to OriginalIssue.NO_GAIN_MAP,
+            )),
         ),
         "recording failure" to base.copy(
             recording = RecordingState(RecordingPhase.FAILED, 0L, null, null),

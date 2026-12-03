@@ -10,16 +10,12 @@ import com.ultracam.app.core.model.FormatCapability
 import com.ultracam.app.core.model.ImageSize
 import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.RawCameraTarget
+import androidx.camera.core.resolutionselector.ResolutionSelector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * RAW 入口的模式裁决。并发双 RAW 只在精确门控为 VERIFIED 时才能开放；
- * 本实现不提供并发采集，双路走明确标注的顺序路径，因此
- * [RawCaptureMode] 里没有 CONCURRENT 这一档，结构上无法绕过矩阵。
- */
+/** Distinguish default-camera RAW from the exact verified pair's RAW configuration. */
 class RawCapturePlannerTest {
 
     private val back = RawCameraTarget("0", LensRole.BACK)
@@ -73,7 +69,7 @@ class RawCapturePlannerTest {
     }
 
     @Test
-    fun `并发 RAW 已精确验证时仍然使用顺序采集`() {
+    fun `并发 RAW 已精确验证时使用已验证的一对相机`() {
         val plan = RawCapturePlanner.plan(
             capabilities(
                 CapabilityLevel.VERIFIED,
@@ -82,8 +78,15 @@ class RawCapturePlannerTest {
             ),
             dualCaptureEnabled = true,
         )
-        assertEquals(RawCaptureMode.SEQUENTIAL_DUAL, plan?.mode)
-        assertTrue("顺序双 RAW 必须按后置、前置顺序采集", plan!!.targets.map { it.role } == listOf(LensRole.BACK, LensRole.FRONT))
+        assertEquals(RawCaptureMode.CONCURRENT_DUAL, plan?.mode)
+        assertEquals(listOf(back, front), plan?.targets)
+    }
+
+    @Test fun verifiedPairMayUseADifferentBackCameraFromDefault() {
+        val caps = capabilities(CapabilityLevel.VERIFIED, CapabilityReason.QUERY_VERIFIED,
+            pair = pair().copy(backId = "2")).copy(supportsRaw = false)
+        assertEquals(listOf(RawCameraTarget("2", LensRole.BACK), front), RawCapturePlanner.plan(caps, true)?.targets)
+        assertNull(RawCapturePlanner.plan(caps, false))
     }
 
     @Test
@@ -98,6 +101,27 @@ class RawCapturePlannerTest {
         )
         assertEquals(RawCaptureMode.SINGLE_BACK, plan?.mode)
         assertEquals(listOf(back), plan?.targets)
+    }
+
+    @Test
+    fun `仅高分辨率 RAW 尺寸仍可用于顺序降级`() {
+        val highResolutionOnly = ImageSize(8160, 6120)
+
+        assertEquals(
+            listOf(highResolutionOnly),
+            rawOutputSizes(
+                regular = null,
+                highResolution = arrayOf(highResolutionOnly),
+            ),
+        )
+    }
+
+    @Test
+    fun `RAW ImageCapture 明确优先高分辨率`() {
+        assertEquals(
+            ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE,
+            rawResolutionSelector().allowedResolutionMode,
+        )
     }
 
     private fun capabilities(
