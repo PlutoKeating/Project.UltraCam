@@ -17,8 +17,6 @@ import androidx.camera.core.ConcurrentCamera
 import androidx.camera.core.ConcurrentCamera.SingleCameraConfig
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.core.UseCaseGroup
@@ -40,26 +38,24 @@ import com.ultracam.app.core.model.CaptureResolution
 import com.ultracam.app.core.model.CaptureResolutionPolicy
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.ConcurrentPair
-import com.ultracam.app.core.model.ImageSize
 import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.PipCorner
 import com.ultracam.app.core.model.Shot
 import java.io.File
 import java.util.concurrent.Executor
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class FlashSetting { AUTO, ON, OFF }
 
@@ -86,8 +82,10 @@ class CaptureFailure(
 class CameraController(
     private val context: Context,
     private val session: CameraSession,
+    captureDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : RecordingCameraPort {
 
+    private val captureExecutor = captureDispatcher.asExecutor()
     private val mainExecutor: Executor = ContextCompat.getMainExecutor(context)
     private val manualController = ManualController(context)
 
@@ -343,58 +341,23 @@ class CameraController(
         return take(capture, mainRole)
     }
 
-    private suspend fun take(capture: ImageCapture, role: LensRole): Shot {
-        try {
-            return withTimeout(CAPTURE_TIMEOUT_MS) {
-            suspendCancellableCoroutine { continuation ->
-                capture.takePicture(
-                    mainExecutor,
-                    object : ImageCapture.OnImageCapturedCallback() {
-                        override fun onCaptureSuccess(image: ImageProxy) {
-                            try {
-                                val bytes = copyBytes(image)
-                                continuation.resume(
-                                    Shot(bytes, ImageSize(image.width, image.height), role),
-                                )
-                            } catch (error: Throwable) {
-                                continuation.resumeWithException(
-                                    CaptureFailure("读取图像失败：${error.message}", error, recoverable = true),
-                                )
-                            } finally {
-                                image.close()
-                            }
-                        }
+    private suspend fun take(capture: ImageCapture, role: LensRole): Shot = take(role, capture::takePicture)
 
-                        override fun onError(exception: ImageCaptureException) {
-                            continuation.resumeWithException(
-                                CaptureFailure(
-                                    "拍照失败（${exception.imageCaptureError}）：${exception.message}",
-                                    exception,
-                                    recoverable = true,
-                                ),
-                            )
-                        }
-                    },
-                )
-            }
-        }
+    internal suspend fun take(
+        role: LensRole,
+        takePicture: (Executor, ImageCapture.OnImageCapturedCallback) -> Unit,
+    ): Shot {
+        try {
+            return withTimeoutOrNull(CAPTURE_TIMEOUT_MS) {
+                awaitCaptureShot(role, captureExecutor, takePicture)
+            } ?: throw CaptureFailure("拍照超时", recoverable = true)
         } catch (error: CaptureFailure) {
             throw error
-        } catch (error: TimeoutCancellationException) {
-            // 单路超时属于这一路的失败，另一路已经拿到的帧必须保留。
-            throw CaptureFailure("拍照超时：${error.message}", error, recoverable = true)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
             throw CaptureFailure("拍照失败：${error.message}", error, recoverable = true)
         }
-    }
-
-    private fun copyBytes(image: ImageProxy): ByteArray {
-        val buffer = image.planes[0].buffer
-        val bytes = ByteArray(buffer.remaining())
-        buffer.get(bytes)
-        return bytes
     }
 
     // ---------------------------------------------------------------- 视频
