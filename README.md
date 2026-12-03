@@ -196,6 +196,7 @@ AOSP 相机逻辑、CameraX 等依赖均为 Apache-2.0，与 AGPL-3.0 兼容。�
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 平台能力边界、社区方案盘点、设备覆盖数据 |
 | [docs/API.md](docs/API.md) | 模块间接口契约 |
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | 验证记录：做了什么、怎么复现、哪些必须真机验 |
+| [docs/PRIVACY.md](docs/PRIVACY.md) | 相机、麦克风与通知权限；原片、成片和分享的数据去向 |
 | [design/quetzalcoatl/](design/quetzalcoatl/) | 设计系统快照（tokens、组件、图法、字体） |
 | [AGENTS.md](AGENTS.md) | 项目开发流程规范 |
 
