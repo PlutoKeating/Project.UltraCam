@@ -54,6 +54,8 @@ class DetailViewModelResumeTest {
             return null
         }
 
+        override suspend fun preload(ids: Set<String>): Map<String, CubeLut> = emptyMap()
+
         override fun importedLuts(): List<LutEntry> = emptyList()
 
         override suspend fun importCube(source: CubeSource): LutEntry = error("not used")

@@ -251,6 +251,8 @@ private class InMemoryStyleRepository : StyleRepository {
 
     override fun lut(id: String?): CubeLut? = null
 
+    override suspend fun preload(ids: Set<String>): Map<String, CubeLut> = emptyMap()
+
     override fun importedLuts(): List<LutEntry> = emptyList()
 
     override suspend fun importCube(source: CubeSource): LutEntry =

@@ -21,6 +21,14 @@ interface StyleRepository {
     /** 取查找表；id 为空或不存在时返回 null，调用方按「无 LUT」处理。 */
     fun lut(id: String?): CubeLut?
 
+    /**
+     * 预取并解析一批 LUT，返回 id → LUT 的映射。
+     *
+     * 实现必须在 IO 调度器上读取与解析；缺失、损坏或空 id 直接跳过，不抛异常，
+     * 语义与 [lut] 的「无 LUT」一致。界面只消费当前可见/预取窗口内的结果。
+     */
+    suspend fun preload(ids: Set<String>): Map<String, CubeLut>
+
     fun importedLuts(): List<LutEntry>
 
     /** 导入 .cube；失败抛 [CubeFormatException] 或 [java.io.IOException]。 */
