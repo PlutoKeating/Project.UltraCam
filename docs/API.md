@@ -300,18 +300,49 @@ object RawCapturePlanner { fun plan(capabilities, dualCaptureEnabled): RawCaptur
 enum class RawCaptureMode { SINGLE_BACK, SEQUENTIAL_DUAL, CONCURRENT_DUAL }
 
 enum class ConcurrentStillFormat { RAW, JPEG_R }
+data class ConcurrentStillFrame(val role: LensRole, val cameraId: String,
+                                val timestampNanos: Long, val size: ImageSize,
+                                val bytes: ByteArray)
+class ConcurrentStillFramesSnapshot internal constructor(
+    submittedRoles: Set<LensRole>, frames: Map<LensRole, ConcurrentStillFrame>,
+    failures: Map<LensRole, Exception>,
+) {
+    val submittedRoles: Set<LensRole>
+    val frames: Map<LensRole, ConcurrentStillFrame>
+    val failures: Map<LensRole, Exception>
+}
+fun interface ConcurrentStillFramesReady {
+    fun onFramesReady(snapshot: ConcurrentStillFramesSnapshot)
+    companion object { val IGNORE: ConcurrentStillFramesReady }
+}
 interface ConcurrentStillCapture {
     suspend fun capture(pair: ConcurrentPair, format: ConcurrentStillFormat,
-                        captureIds: Map<LensRole, String> = emptyMap()): ConcurrentStillResult
+                        captureIds: Map<LensRole, String> = emptyMap(),
+                        onFramesReady: ConcurrentStillFramesReady = ConcurrentStillFramesReady.IGNORE,
+    ): ConcurrentStillResult
 }
 data class ConcurrentStillResult(val submittedRoles: Set<LensRole>,
                                  val frames: Map<LensRole, ConcurrentStillFrame>,
-                                 val failures: Map<LensRole, Exception> = emptyMap())
+                                 val failures: Map<LensRole, Exception> = emptyMap(),
+                                 val closeConfirmed: Boolean = true) {
+    val canFallback: Boolean   // submittedRoles.isEmpty() && closeConfirmed
+}
+
+class CameraHandoff(session: CameraSession, controller: CameraController) {
+    fun attach(token: Any, invalidate: () -> Unit)
+    fun detach(token: Any)
+    fun current(token: Any?): Boolean
+    suspend fun awaitReady()
+    suspend fun releaseDetached(token: Any, stillDetached: () -> Boolean)
+    suspend fun <T> take(token: Any, capture: suspend () -> T): T
+}
 ```
 
 **RAW 双后端**：单后置和顺序双路使用 `RawCapturer`，按真实 ID 绑定，按同路 `SENSOR_TIMESTAMP` 将 ImageProxy 与 `TotalCaptureResult` 配对；不匹配不生成 DNG。顺序采集/保存失败时 `RawCaptureBatchFailure` 保留已落库结果与失败角色。
 
-并发使用 `ConcurrentStillCapturer`。`CameraHandoff.take` 在同一次租约中解绑并等待活动相机关闭，超时不抢占；后端复核实际输出面配置，依次打开两台、配置两端、提交请求，再按角色等待结果。它不保证两台同时曝光。`submittedRoles` 为空时才允许回退采集（RAW 顺序、HDR 普通 JPEG）；已有请求获准时按 `frames` 分别结算，不补拍失败路。操作结束仅由当前附着页面恢复预览。
+并发使用 `ConcurrentStillCapturer`。`CameraHandoff.take` 在同一次租约中解绑并等待活动相机关闭，超时不抢占；页面 token 保证只有当前附着页面能接管相机和恢复取景。后端复核实际输出面配置，依次打开两台、配置两端、提交请求，再按角色等待结果。它不保证两台同时曝光。
+
+`onFramesReady` 只在 `frames` 非空时同步调用，最多一次，并发生在设备关闭等待之前；快照已与相机回调解绑，消费方必须立即返回，并把持久化交给自己拥有的 job。`closeConfirmed` 是返回时的设备关闭状态；为 `false` 时关闭栅栏继续阻止下一次打开。只有 `canFallback == true`，即没有任何请求获准且设备已确认关闭，才允许 RAW 顺序或 HDR 普通 JPEG 回退。已有请求获准时按 `frames` 分别结算，不补拍失败路。操作结束仅由当前附着页面恢复预览。
 
 ```kotlin
 data class ManualRanges(isoMin, isoMax, shutterMinNanos, shutterMaxNanos, focusMaxDiopters, supported)
@@ -341,6 +372,7 @@ sealed interface RecordingFailure {                   // core:model；error 字�
     data class Camera(val errorCode: Int)
     data object FinalizeTimeout
     data object Persistence
+    data object Processing
 }
 data class RecordingState(val phase: RecordingPhase, val elapsedNanos: Long,
                           val outputFile: File?, val error: String?,
@@ -348,6 +380,7 @@ data class RecordingState(val phase: RecordingPhase, val elapsedNanos: Long,
 sealed interface RecordingSignal {
     data object Started
     data class Status(val elapsedNanos: Long)
+    data object ProcessingFailed
     data class Finalized(val file: File, val errorCode: Int)
 }
 sealed interface RecordingEvent {
@@ -356,7 +389,8 @@ sealed interface RecordingEvent {
     data object FinalizeTimedOut; data object PageDetached; data object PageAttached
 }
 data class RecordingMachine(val state: RecordingState, val partial: File?, val finalizeSeen: Boolean,
-                            val pageAttached: Boolean, val bufferedFinalize: RecordingSignal.Finalized?)
+                            val processingFailureSeen: Boolean, val pageAttached: Boolean,
+                            val bufferedFinalize: RecordingSignal.Finalized?)
 object RecordingStateReducer {
     fun initial(): RecordingMachine
     fun isTerminal(phase: RecordingPhase): Boolean
@@ -402,6 +436,8 @@ class RecordingSessionCoordinator(
 `active` 与采集 job 在同一次加锁内赋值，STARTING 期间的 `stop()` 只置 request，不直接调 `stopRecording()`；
 completion 在 coordinator 自己的 `scope` 中启动，调用方 job 被取消不打断收尾，清理走 `NonCancellable`。
 自发 Finalize 先于停止请求时暂存并在 `Stop` 时重放；20 秒等待超时进入 `FAILED` 且保留 `.partial`。
+双摄处理器失败先发 `ProcessingFailed` 并请求 CameraX 停止；只有真实 `Finalize` 才结束事件流。即使
+CameraX 随后返回错误码 0，状态仍以首个处理失败裁决为 `FAILED`，保留 `.partial` 且不发布到 MediaStore。
 所有终态（含 `SAVED`）先由 `finish()` 释放 wake lock / 通知 / 相机，再发布状态供页面用自己的 owner 重开预览。
 ACTION_STOP 到达时若已是终态则 `stopSelf()`，不让 FGS 空转。`outputFile` 在 `FAILED` 时绝不为空。
 
@@ -723,7 +759,7 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 
 ## app
 
-`AppGraph` 创建 `AppSettings`、`CameraSession`、`CameraXCapabilityProbe`、`FileStyleRepository`、`CaptureStorage`、`MediaStoreGallery`、`ImagePipeline`、`HeifExporter`、`CameraController`、`SessionWatchdog`、`RawCapturer`，以及录像链路的 `CaptureFileStore` / `CapturePersistenceService` / `VideoRecoveryInspector` / `AppRecordingNotificationFactory` / `RecordingSessionCoordinator` / `RecordingServiceLocatorImpl`。`CapturePersistenceService` 与 `CaptureStorage` 共用同一个 `CaptureReferenceLedger` 与同一个 `photoMutex`，发布、另存为、删除引用与启动恢复因此串行。`Application.onCreate` 安装 locator，并在两个独立的 IO scope 中执行录像恢复与照片恢复：结果分别放入 `recordingRecoveries: StateFlow<List<RecordingRecovery>>` 与 `captureRecovery: StateFlow<CaptureRecoveryReport>`；恢复失败只记录日志，不阻塞启动，`CancellationException` 继续向上抛出。导航留在 `app`，负责把这些进程级对象装配进 feature ViewModel。
+`AppGraph` 创建 `AppSettings`、`CameraSession`、`CameraXCapabilityProbe`、`FileStyleRepository`、`CaptureStorage`、`MediaStoreGallery`、`ImagePipeline`、`HeifExporter`、`CameraController`、`CameraHandoff`、`ConcurrentStillCapturer`、`SessionWatchdog`、`RawCapturer`，以及录像链路的 `CaptureFileStore` / `CapturePersistenceService` / `VideoRecoveryInspector` / `AppRecordingNotificationFactory` / `RecordingSessionCoordinator` / `RecordingServiceLocatorImpl`。`CameraHandoff` 与 `CameraController` 共用进程级 `CameraSession`；`ConcurrentStillCapturer` 是 Camera2 并发 RAW/JPEG_R 后端。`CapturePersistenceService` 与 `CaptureStorage` 共用同一个 `CaptureReferenceLedger` 与同一个 `photoMutex`，发布、另存为、删除引用与启动恢复因此串行。`Application.onCreate` 安装 locator，并在两个独立的 IO scope 中执行录像恢复与照片恢复：结果分别放入 `recordingRecoveries: StateFlow<List<RecordingRecovery>>` 与 `captureRecovery: StateFlow<CaptureRecoveryReport>`；恢复失败只记录日志，不阻塞启动，`CancellationException` 继续向上抛出。导航留在 `app`，负责把这些进程级对象装配进 feature ViewModel。
 
 `MainActivity` 是 edge-to-edge 与安全区域的唯一所有者：`enableEdgeToEdge` 使用透明系统栏与固定浅色图标，根 `Box` 只应用一次 `WindowInsets.safeDrawing`，feature 页面不得再自行加系统栏 padding。权限页与所有导航目标共享这同一份内缩，避免双重 padding。
 

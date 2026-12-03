@@ -205,14 +205,14 @@ data class StyleParams(
 | Ultra HDR JPEG_R | API 34+ 且角色声明 | API 34+、整对 JPEG_R 输出通过查询 | 主次按角色门控 | 逐路实测增益图后发布 HDR 原片；可解码基础图参与独立 SDR 输出 |
 | MP4 | 单后置，不合成 | 双摄绑定且效果 Surface 就绪 | 不支持顺序录像 | 两路合为一条视频，支持全部四种版式 |
 
-高级原片快门先停看门狗，在同一相机租约内解绑 CameraX 并有界等待旧相机关闭，再交给 Camera2。两台设备都打开后才配置会话，两边都配置好才提交请求，然后按角色等待结果。未提交任何请求时，RAW 可走顺序路径，HDR 可回普通双摄 JPEG。已有请求获准时不补拍：保留成功原片，分别报告缺帧、缺增益图或保存失败。HDR 仅返回一张可解码基础图时，SDR 只保存该路。取景由仍附着的当前页面恢复。
+高级原片快门先停看门狗，由 `CameraHandoff` 在同一相机租约内解绑 CameraX 并等待旧相机关闭，再交给 Camera2。两台设备都打开后才配置会话，两边都配置好才提交请求，然后按角色等待结果。`ConcurrentStillCapture.capture(..., onFramesReady)` 在设备关闭等待前最多交付一次非空、已解绑回调的帧快照，消费方用独立 job 持久化；关闭未确认时进程级栅栏继续阻止下一次打开。只有没有请求获准且关闭已确认（`canFallback`）时，RAW 才走顺序路径、HDR 才回普通双摄 JPEG。已有请求获准时不补拍：保留成功原片，分别报告缺帧、缺增益图或保存失败。HDR 仅返回一张可解码基础图时，SDR 只保存该路。页面 token 保证只由仍附着的当前页面恢复取景。
 
 ## 8. 线程与生命周期
 
 - 相机操作走 CameraX executor；CPU 像素运算走 `Dispatchers.Default`；编码在并发度 1 的受控池（避免大图 OOM）。
 - CameraX 静态 JPEG 回调使用可注入的调度器（默认 `Dispatchers.IO`）提供的 executor，在回调内复制字节并关闭 `ImageProxy`。即使请求取消后才收到图像，也会关闭而不复制。
 - 全部 bind/unbind 由 `CameraSession.withLease` 串行化并限定在 `Dispatchers.Main`；provider 初始化用独立 Mutex，避免租约内调用 `provider()` 自锁。`CameraController` 的 `openPhoto/openVideo/bindLens/release` 与 `RawCapturer.captureDng` 都在租约内执行，租约内调用 `releaseLocked()`，禁止嵌套。
-- `AppGraph` 持有进程级 `CameraSession`，后者独占 `ProcessCameraProvider`，**不放进 ViewModel**；feature ViewModel 只编排会话、设置与页面状态。
+- `AppGraph` 持有进程级 `CameraSession`、`CameraHandoff` 与 `ConcurrentStillCapturer`；`CameraSession` 独占 `ProcessCameraProvider`，这些对象**不放进 ViewModel**，feature ViewModel 只编排会话、设置与页面状态。
 - `unbindAll()` 是进程级操作，全局唯一 owner 是 `CameraSession` / `CameraController`。
 - 页面切换必须显式 `unbind()`；相机资源在离开页面时释放。
 - 录制期间是例外：相机归前台 Service 的 coordinator 所有，页面离开只摘 Surface；终态后才由仍附着的页面重开预览。页面上的计时器不存在，elapsed 只来自 coordinator 的 `RecordingState.elapsedNanos`。
@@ -231,6 +231,7 @@ data class StyleParams(
 - 根任务门控：先将 `JAVA_HOME` 指向 JDK 17，再执行 `./gradlew testDebugUnitTest lintDebug assembleDebug`；离线补充检查为 `python3 tools/typecheck.py` 与 `bash tools/jvm_tests.sh`。
 - `.github/workflows/android.yml` 在云端运行三个根任务和截图验证；签名密钥保留在维护者设备，发布脚本校验同一提交的 CI 结果、本机 APK 与摘要，再创建草稿。
 - 验证分层：Gradle 单元测试与 lint → Compose 截图基线（AGP 9.5 test suites，3 个页面 × 6 种宽度/字号/语言组合）→ 离线类型检查 / 纯 JVM 测试 → 仪器测试（Compose 界面契约、录像状态机、照片恢复与事务，API 34 模拟器为 smoke）→ 真机手动验收（HAL、格式、锁屏、通知栏、来电、低存储）。当前环境与结果见 [VERIFICATION.md](VERIFICATION.md)。模拟器只证明界面、状态投影与文件事务，不替代真机 HAL / 格式 / 稳定性结论。
+- 当前双摄输出证据按「实现接线、宿主 JVM、Android MP4、物理设备」分层记录；见 [VERIFICATION.md §20](VERIFICATION.md#20-当前验证状态)。
 
 ## 11. 路线图
 

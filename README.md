@@ -21,7 +21,7 @@
 它不是 Apple 产品的移植，也不包含 Apple 的任何私有参数或 LUT。
 
 > [!NOTE]
-> M1–M7 原型正在做发布验证。244 项 Gradle 测试、21 张截图、lint 0 error 与 Debug APK 是历史基线。本轮双摄录像和高级原片仍需真机读回验收。本仓库不含真机样张；构建见 [QUICK_START](docs/QUICK_START.md)，各批次结果见 [VERIFICATION](docs/VERIFICATION.md)。
+> M1–M7 原型正在做发布验证。四版式双摄录像与并发 RAW/HDR 已完成实现接线；现有本地报告记录录像几何和生命周期宿主 JVM 测试 8/8。Android MP4 测试源码本批次未执行，物理设备仍未验收。本仓库不含真机样张；构建见 [QUICK_START](docs/QUICK_START.md)，当前证据分层见 [VERIFICATION §20](docs/VERIFICATION.md#20-当前验证状态)。
 
 ## 为什么又造一个相机 App
 
@@ -223,6 +223,8 @@ The iPhone's Dual Capture is video-only, and OEM "dual view" modes are private t
 The repository contains 12 Gradle modules: one `app` assembly module, seven `core/*` modules, and four `feature/*` modules. Features depend on core modules; the app owns navigation and the explicit `AppGraph`.
 
 Dual video offers corner PiP, top/bottom split, left/right split and full-frame blend. Fixed rear/front inputs feed one layout processor for preview and MP4. Splits center-crop each view. Choose the layout and primary lens before recording; both stay locked through finalization. Rear-only video has no second layer.
+
+Current verification records 8/8 host JVM geometry and lifecycle tests. Android MP4 instrumentation sources exist but were not run in this batch, and physical-device decoding remains pending; see [VERIFICATION §20](docs/VERIFICATION.md#20-当前验证状态).
 
 Concurrent originals require a Camera2 query for the **pair** of camera IDs and outputs: RAW on Android 13+ within this app, JPEG_R on Android 14+. These are separate shutter actions. Before submission RAW can fall back to sequential or rear-only capture; HDR can fall back to ordinary dual JPEG. After submission the app keeps successful originals without reshooting a missing view. Only files with a gain map are published as HDR; the styled composite is SDR. Device validation requires reading back the originals and the MP4.
 
