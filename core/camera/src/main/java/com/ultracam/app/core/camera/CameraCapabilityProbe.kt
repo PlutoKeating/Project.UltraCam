@@ -41,8 +41,7 @@ interface CameraCapabilityProbe {
  * 并发前后摄是设备可选能力：只有 [ProcessCameraProvider.availableConcurrentCameraInfos]
  * 里真的存在「后置 + 前置」的组合，才认为本机支持同拍。
  *
- * 声明与验证严格分开：RAW/JPEG_R 的 HAL 声明只产生 DECLARED；只有 API 35+
- * 的精确会话查询或真实并发绑定才能把对应格式提升为 VERIFIED。
+ * 高级格式由 Camera2 整对精确会话查询验证；CameraX 的真实绑定只验证普通 JPEG。
  */
 @OptIn(ExperimentalCamera2Interop::class)
 class CameraXCapabilityProbe(
@@ -130,16 +129,8 @@ class CameraXCapabilityProbe(
             hasOutputSizes(pairFrontCharacteristics, ImageFormat.JPEG_R)
         val heifExport = heifExportAvailable()
 
-        val sessionQueryAvailable = pair != null && concurrentFormatProbe.queryAvailable(pair)
         val query = pair?.let { currentPair ->
-            if (sessionQueryAvailable) {
-                concurrentFormatProbe.query(
-                    currentPair,
-                    CapabilityPolicy.concurrentJpegSize(currentPair),
-                )
-            } else {
-                ConcurrentQueryResult.UNAVAILABLE
-            }
+            concurrentFormatProbe.query(currentPair, CapabilityPolicy.concurrentJpegSize(currentPair))
         } ?: ConcurrentQueryResult.UNAVAILABLE
         val evidence = CapabilityEvidence(
             sdkInt = Build.VERSION.SDK_INT,
@@ -151,7 +142,7 @@ class CameraXCapabilityProbe(
             frontMaxJpeg = pair?.frontMaxJpeg,
             concurrentRawSizesDeclared = concurrentRawDeclared,
             concurrentJpegRSizesDeclared = concurrentJpegRDeclared,
-            sessionQueryAvailable = sessionQueryAvailable,
+            sessionQueryAvailable = query.available,
             concurrentJpegAccepted = query.jpeg,
             concurrentRawAccepted = query.raw,
             concurrentUltraHdrAccepted = query.ultraHdr,
@@ -256,14 +247,13 @@ class CameraXCapabilityProbe(
     }
 
     private fun largest(map: StreamConfigurationMap, format: Int): ImageSize {
-        val sizes = map.getOutputSizes(format) ?: return ImageSize.UNKNOWN
-        val biggest = sizes.maxByOrNull { it.width.toLong() * it.height } ?: return ImageSize.UNKNOWN
+        val biggest = map.stillSizes(format).firstOrNull() ?: return ImageSize.UNKNOWN
         return ImageSize(biggest.width, biggest.height)
     }
 
     private fun hasOutputSizes(characteristics: CameraCharacteristics?, format: Int): Boolean {
         val map = characteristics?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return false
-        return !map.getOutputSizes(format).isNullOrEmpty()
+        return map.stillSizes(format).isNotEmpty()
     }
 
     private fun supportsRealtimeEffect(context: Context): Boolean {

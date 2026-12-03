@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * 探测阶段拿到的原始证据。纯数据、无 Android 类型，便于 JVM 表驱动测试。
  *
- * 所有 `declared` 字段只代表 HAL/编码器声明；`accepted` 字段只来自 API 35+
+ * 所有 `declared` 字段只代表 HAL/编码器声明；`accepted` 字段只来自整对
  * 精确会话查询（`null` 表示没有查询）。策略据此裁决 DECLARED/VERIFIED/
  * UNVERIFIED/UNSUPPORTED，绝不让声明冒充验证。
  */
@@ -47,7 +47,6 @@ data class CapabilityMatrix(
 /** 能力矩阵的纯裁决点：声明、精确查询与真实绑定在这里合成唯一可信度。 */
 object CapabilityPolicy {
 
-    const val SESSION_QUERY_MIN_SDK = 35
     private const val CONCURRENT_MAX_WIDTH = 1920
     private const val CONCURRENT_MAX_HEIGHT = 1440
 
@@ -71,7 +70,7 @@ object CapabilityPolicy {
 
     /**
      * 并发会话真实绑定成功后的提升：只把已声明的 JPEG 升为 VERIFIED。
-     * 并发 RAW/JPEG_R 仍必须由 API 35+ 精确查询证明，绑定成功不能代替格式验证。
+     * 并发 RAW/JPEG_R 仍必须由整对精确查询证明，绑定成功不能代替格式验证。
      */
     fun promoteConcurrentVerified(capabilities: CameraCapabilities): CameraCapabilities {
         val pair = capabilities.concurrentPair ?: return capabilities
@@ -109,6 +108,9 @@ object CapabilityPolicy {
     }
 
     private fun raw(evidence: CapabilityEvidence): FormatCapability = when {
+        evidence.concurrentPairDeclared && evidence.concurrentRawSizesDeclared && evidence.concurrentRawAccepted == true ->
+            cap(CapabilityLevel.VERIFIED, CapabilityReason.QUERY_VERIFIED)
+
         !evidence.rawSizesDeclared ->
             cap(CapabilityLevel.UNSUPPORTED, CapabilityReason.RAW_SIZES_MISSING)
 
@@ -118,14 +120,8 @@ object CapabilityPolicy {
         !evidence.concurrentRawSizesDeclared ->
             cap(CapabilityLevel.DECLARED, CapabilityReason.RAW_SINGLE_FRONT_MISSING)
 
-        evidence.sessionQueryAvailable && evidence.concurrentRawAccepted == true ->
-            cap(CapabilityLevel.VERIFIED, CapabilityReason.QUERY_VERIFIED)
-
         evidence.sessionQueryAvailable && evidence.concurrentRawAccepted == false ->
             cap(CapabilityLevel.UNVERIFIED, CapabilityReason.RAW_QUERY_REJECTED)
-
-        evidence.sdkInt < SESSION_QUERY_MIN_SDK ->
-            cap(CapabilityLevel.UNVERIFIED, CapabilityReason.QUERY_NEEDS_API_35)
 
         else ->
             cap(CapabilityLevel.UNVERIFIED, CapabilityReason.QUERY_VERSION_UNAVAILABLE)
@@ -134,6 +130,9 @@ object CapabilityPolicy {
     private fun ultraHdr(evidence: CapabilityEvidence): FormatCapability = when {
         evidence.sdkInt < 34 ->
             cap(CapabilityLevel.UNSUPPORTED, CapabilityReason.ULTRA_HDR_REQUIRES_ANDROID_14)
+
+        evidence.concurrentPairDeclared && evidence.concurrentJpegRSizesDeclared && evidence.concurrentUltraHdrAccepted == true ->
+            cap(CapabilityLevel.VERIFIED, CapabilityReason.QUERY_VERIFIED)
 
         !evidence.jpegRSizesDeclared ->
             cap(CapabilityLevel.UNSUPPORTED, CapabilityReason.ULTRA_HDR_SIZES_MISSING)
@@ -144,14 +143,8 @@ object CapabilityPolicy {
         !evidence.concurrentJpegRSizesDeclared ->
             cap(CapabilityLevel.DECLARED, CapabilityReason.ULTRA_HDR_SINGLE_FRONT_MISSING)
 
-        evidence.sessionQueryAvailable && evidence.concurrentUltraHdrAccepted == true ->
-            cap(CapabilityLevel.VERIFIED, CapabilityReason.QUERY_VERIFIED)
-
         evidence.sessionQueryAvailable && evidence.concurrentUltraHdrAccepted == false ->
             cap(CapabilityLevel.UNVERIFIED, CapabilityReason.ULTRA_HDR_QUERY_REJECTED)
-
-        evidence.sdkInt < SESSION_QUERY_MIN_SDK ->
-            cap(CapabilityLevel.UNVERIFIED, CapabilityReason.QUERY_NEEDS_API_35)
 
         else ->
             cap(CapabilityLevel.UNVERIFIED, CapabilityReason.QUERY_VERSION_UNAVAILABLE)
@@ -181,7 +174,11 @@ object CapabilityPolicy {
                 CaptureFormat.HEIF -> capabilities.supportsHeif
             }
         }
-        return capability.level != CapabilityLevel.UNSUPPORTED
+        return capability.level != CapabilityLevel.UNSUPPORTED && when (format) {
+            CaptureFormat.RAW -> capabilities.supportsRaw
+            CaptureFormat.ULTRA_HDR -> capabilities.supportsUltraHdr
+            else -> true
+        }
     }
 
     private fun concurrentJpegSizeOf(evidence: CapabilityEvidence): ImageSize? {

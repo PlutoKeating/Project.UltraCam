@@ -54,6 +54,16 @@ class CapabilityPolicyTest {
     )
 
     @Test
+    fun `pair query verifies actual ids even when default rear differs`() {
+        val verified = CapabilityPolicy.evaluate(evidence(sdkInt = 33, raw = false,
+            concurrentRaw = true, rawAccepted = true, queryAvailable = true))
+        assertEquals(CapabilityLevel.VERIFIED, verified.formats.getValue(CaptureFormat.RAW).level)
+        val hdr = CapabilityPolicy.evaluate(evidence(sdkInt = 34, jpegR = false,
+            concurrentJpegR = true, hdrAccepted = true, queryAvailable = true))
+        assertEquals(CapabilityLevel.VERIFIED, hdr.formats.getValue(CaptureFormat.ULTRA_HDR).level)
+    }
+
+    @Test
     fun `format matrix follows declared verified and unsupported evidence`() {
         val cases = listOf(
             LevelCase(
