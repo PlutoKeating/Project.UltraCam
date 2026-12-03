@@ -18,6 +18,14 @@ internal class StillCloseRegistry {
         closed.invokeOnCompletion { synchronized(pending) { pending.remove(closed) } }
     }
 
+    suspend fun awaitPending() {
+        while (true) {
+            val signals = synchronized(pending) { pending.toList() }
+            if (signals.isEmpty()) return
+            signals.awaitAll()
+        }
+    }
+
     suspend fun awaitClear(): Boolean {
         val signals = synchronized(pending) { pending.toList() }
         if (signals.isEmpty()) return true

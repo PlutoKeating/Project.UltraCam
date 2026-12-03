@@ -4,12 +4,11 @@ import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraState
 import androidx.lifecycle.Observer
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Deferred
 
-/** Each bounded wait suspends on pending device-close callbacks. A timeout never authorizes an open. */
-internal suspend fun awaitStillClose() {
-    while (!ConcurrentStillCloseFence.awaitClear()) kotlinx.coroutines.currentCoroutineContext().ensureActive()
-}
+/** Suspends on pending device-close callbacks. Only real closure or caller cancellation can release it. */
+internal suspend fun awaitStillClose(fence: StillCloseRegistry = ConcurrentStillCloseFence.registry) =
+    fence.awaitPending()
 
 class CameraHandoff(private val session: CameraSession, private val controller: CameraController) {
     // Page identity lives with the process camera, not with an individual ViewModel instance.
@@ -27,17 +26,18 @@ class CameraHandoff(private val session: CameraSession, private val controller: 
         check(current(token)) { "Capture page changed" }
         val cameras = controller.activeCameraInfos
         val expected = if (controller.mode == com.ultracam.app.core.model.CaptureMode.CONCURRENT) 2 else 1
-        afterCameraClose(cameras, expected, controller::releaseLocked, ::awaitClosed) {
+        afterCameraClose(cameras, expected, controller::releaseLocked, ::observeClosed) {
             check(current(token)) { "Capture page changed" }
             capture()
         }
     }
 
-    private suspend fun awaitClosed(camera: CameraInfo) {
+    private fun observeClosed(camera: CameraInfo): Deferred<Unit> {
         val closed = CompletableDeferred<Unit>()
         val state = camera.cameraState
         val observer = Observer<CameraState> { if (it.type == CameraState.Type.CLOSED) closed.complete(Unit) }
+        closed.invokeOnCompletion { state.removeObserver(observer) }
         state.observeForever(observer)
-        try { closed.await() } finally { state.removeObserver(observer) }
+        return closed
     }
 }
