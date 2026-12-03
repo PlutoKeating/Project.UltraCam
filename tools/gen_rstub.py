@@ -14,7 +14,7 @@ from xml.etree import ElementTree
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 RES = os.path.join(ROOT, "core/ui/src/main/res")
-OUT_DIR = "/tmp/kt/gen"
+OUT_DIR = os.path.join(os.environ.get("DSH_OUTPUT_DIR") or os.environ.get("DSH_TOOLCHAIN_DIR") or "/tmp/kt", "gen")
 R_OUT = os.path.join(OUT_DIR, "R.kt")
 BUILD_CONFIG_OUT = os.path.join(OUT_DIR, "BuildConfig.kt")
 

@@ -9,6 +9,7 @@
 
 用途：在没有 Android SDK 的环境里提前发现 API 误用、签名不匹配、import 缺失。
 它不替代真机构建，产出的 class 也无法直接装进手机。
+DSH_TOOLCHAIN_DIR 指定已有工具链与依赖缓存；DSH_OUTPUT_DIR 可将生成物及缓存增量单独放置。
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ import zipfile
 from dataclasses import dataclass, field
 from xml.etree import ElementTree
 
+import gen_rstub
+
 ANDROID_MIRRORS = [
     "https://maven.aliyun.com/repository/google",
     "https://dl.google.com/dl/android/maven2",
@@ -37,8 +40,8 @@ CENTRAL_MIRRORS = [
     "https://maven.aliyun.com/repository/google",
 ]
 
-CACHE = "/tmp/kt/cache"
-LIBS = "/tmp/kt/libs"
+KT = os.environ.get("DSH_TOOLCHAIN_DIR") or "/tmp/kt"
+OUTPUT = os.environ.get("DSH_OUTPUT_DIR") or KT
 
 ANDROID_ALL = ("org.robolectric", "android-all", "17-robolectric-16653203")
 
@@ -102,7 +105,7 @@ def log(message: str) -> None:
 
 def trace(message: str) -> None:
     if os.environ.get("TYPECHECK_TRACE"):
-        log(message)
+        print(message, file=sys.stderr, flush=True)
 
 
 def path_for(group: str, artifact: str, version: str, ext: str) -> str:
@@ -111,10 +114,12 @@ def path_for(group: str, artifact: str, version: str, ext: str) -> str:
 
 def fetch(group: str, artifact: str, version: str, ext: str) -> str | None:
     socket.setdefaulttimeout(20)
-    os.makedirs(CACHE, exist_ok=True)
-    local = os.path.join(CACHE, f"{group}-{artifact}-{version}.{ext}")
-    if os.path.exists(local) and os.path.getsize(local) > 0:
-        return local
+    name = f"{group}-{artifact}-{version}.{ext}"
+    for base in (KT, OUTPUT):
+        local = os.path.join(base, "cache", name)
+        if os.path.isfile(local) and os.path.getsize(local) > 0:
+            return local
+    os.makedirs(os.path.dirname(local), exist_ok=True)
     rel = path_for(group, artifact, version, ext)
     trace(f"  取 {group}:{artifact}:{version}.{ext}")
     mirrors = ANDROID_MIRRORS if group.startswith(("androidx.", "com.android.", "android.")) else CENTRAL_MIRRORS
@@ -123,12 +128,12 @@ def fetch(group: str, artifact: str, version: str, ext: str) -> str | None:
         try:
             with urllib.request.urlopen(url, timeout=15) as response:
                 data = response.read()
-            if data:
-                with open(local, "wb") as handle:
-                    handle.write(data)
-                return local
         except Exception:  # noqa: BLE001 - 换下一个镜像继续
             continue
+        if data:
+            with open(local, "wb") as handle:
+                handle.write(data)
+            return local
     return None
 
 
@@ -189,8 +194,11 @@ class Resolver:
             return
 
         if archive.endswith(".aar"):
-            target = os.path.join(LIBS, f"{group}-{artifact}-{version}")
-            classes = os.path.join(target, "classes.jar")
+            name = f"{group}-{artifact}-{version}"
+            target = os.path.join(OUTPUT, "libs", name)
+            classes = os.path.join(KT, "libs", name, "classes.jar")
+            if not os.path.exists(classes):
+                classes = os.path.join(target, "classes.jar")
             if not os.path.exists(classes):
                 os.makedirs(target, exist_ok=True)
                 with zipfile.ZipFile(archive) as bundle:
@@ -241,7 +249,6 @@ def build_classpath(roots: list[tuple], resolver: Resolver) -> None:
 
 def main() -> int:
     root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    os.makedirs(LIBS, exist_ok=True)
     resolver = Resolver()
     build_classpath(ROOTS, resolver)
     build_classpath(TEST_ROOTS, resolver)
@@ -280,23 +287,15 @@ def main() -> int:
                     sources.append(os.path.join(base, name))
     sources.sort()
 
-    r_stub = subprocess.run(
-        [sys.executable, os.path.join(root, "tools", "gen_rstub.py")],
-        capture_output=True,
-        text=True,
-    )
-    log((r_stub.stdout or "").strip())
-    if r_stub.returncode != 0:
-        log((r_stub.stderr or "").strip())
-        return 3
-    sources.extend(["/tmp/kt/gen/R.kt", "/tmp/kt/gen/BuildConfig.kt"])
+    gen_rstub.main()
+    sources.extend([gen_rstub.R_OUT, gen_rstub.BUILD_CONFIG_OUT])
 
-    out = "/tmp/kt/typecheck-out"
+    out = os.path.join(OUTPUT, "typecheck-out")
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out, exist_ok=True)
 
     toolchain = subprocess.run(
-        [sys.executable if False else "bash", os.path.join(root, "tools", "toolchain.sh")],
+        ["bash", os.path.join(root, "tools", "toolchain.sh")],
         capture_output=True,
         text=True,
     )
@@ -307,15 +306,14 @@ def main() -> int:
 
     compiler_cp = ":".join(
         [
-            "/tmp/kt/kotlin-compiler.jar",
-            "/tmp/kt/kotlin-stdlib.jar",
-            "/tmp/kt/coroutines.jar",
-            "/tmp/kt/json.jar",
-            "/tmp/kt/annotations.jar",
+            os.path.join(KT, name) for name in (
+                "kotlin-compiler.jar", "kotlin-stdlib.jar", "coroutines.jar", "json.jar", "annotations.jar",
+            )
         ]
     )
     command = [
         "java",
+        f"-Djava.io.tmpdir={out}",
         "-Xmx2g",
         "-cp",
         compiler_cp,
@@ -324,7 +322,7 @@ def main() -> int:
         "-jvm-target",
         "17",
         "-nowarn",
-        "-Xplugin=/tmp/kt/compose-plugin.jar",
+        f"-Xplugin={KT}/compose-plugin.jar",
         "-classpath",
         classpath,
         "-d",
