@@ -1296,3 +1296,11 @@ bash tools/jvm_tests.sh
 2. **宿主 JVM 证据**：`DualVideoGeometryTest` 2 项与 `DualVideoLifecycleTest` 6 项，共 **8/8**；覆盖分屏居中裁切/比例，以及首帧失败、EGL 初始化失败、资源释放、录制前处理器失败、迟到 Finalize 和处理失败后的真实 Finalize 收口。
 3. **最终宿主门控**：代码提交 `0d6df38` 从 `git archive HEAD` 解出的全新目录执行 `testDebugUnitTest lintDebug assembleDebug`、三组截图任务和 app/camera/capture 的 Android 测试源码编译，Gradle **644/644 tasks** 成功；JVM 单测 **338/338**，截图 capture **11/11**、gallery **9/9**、settings **6/6**，Lint **0 error**，`typecheck.py` 编译 110 个 Kotlin 文件。随后 `6bdf7ec` 只把同一个纯 Finalize 工厂从 Android 绑定文件迁到信号模块；该最终代码的 camera **120/120**、model **32/32**、`jvm_tests.sh` **250/250**，发布 workflow 静态检查与发布脚本测试 **4/4**。全程未启动设备、ADB、模拟器或虚拟机。
 4. **Android 与物理设备待验**：`DualVideoMp4Test`、`DualVideoCameraXDistributionTest` 等 Android 测试源码已编译但未执行，不能记录为通过；本批次未使用物理设备。四版式 MP4 解码、Preview 摘除后继续编码、旋转/镜像、音轨、锁屏/后台、CameraX/HAL 与双路 DNG/JPEG_R 仍按[第 5 节](#5-真机验收清单)和[第 9.3 节](#93-真机门控未执行不能由模拟器结果替代)验收。
+
+## 21. v1.0.0 发布草稿（2026-12-04）
+
+- 标签与资产提交：`v1.0.0` → `85849b6c94c476fb74831b721d41f0aad2afba7b`。
+- GitHub Actions：tag push run [`47146295485`](https://github.com/PlutoKeating/Project.UltraCam/actions/runs/47146295485)，`validation` 成功；云端没有发布密钥。
+- 本机签名 APK：`com.ultracam.app`、`versionName=1.0.0`、`versionCode=1`、minSdk 33、targetSdk 36；单一 RSA-2048 签名者，证书 SHA-256 `7D:49:6C:93:1A:E5:5C:1F:D5:FD:36:89:8F:F1:58:60:7E:95:C4:BE:FF:3E:1F:03:0D:66:D2:E8:A8:32:D5:E5`。
+- 资产：`UltraCam-1.0.0.apk`（36,440,518 bytes），SHA-256 `6fcbafb7df4e30b58ff124777953c4b3ac066e5007de2c11fe6697d04fc344b9`；另附 85-byte 校验文件。APK 内嵌 Git revision 与标签提交一致。
+- GitHub Release 状态：**Draft**、非 prerelease、非 latest，包含上述两个资产。物理设备门控完成并取得用户明确授权前不得公开。

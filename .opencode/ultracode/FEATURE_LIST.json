@@ -61,13 +61,18 @@
       "description": "按授权交付发布资产",
       "dependencies": [],
       "ownedFiles": [],
-      "status": "pending",
+      "status": "verified",
       "steps": [
         "提交、校验值及获授权的发布证据"
       ],
       "verification": "提交、校验值及获授权的发布证据",
-      "passes": false,
-      "evidence": null
+      "passes": true,
+      "evidence": {
+        "executedCommand": "tools/release/create_draft_release.sh --local-verified 47146295485 build/release-assets; gh release view v1.0.0",
+        "evidenceSummary": "GitHub v1.0.0 Draft Release 创建成功，isDraft=true、isPrerelease=false，含 36,440,518-byte APK 与 85-byte SHA-256 文件；未公开。",
+        "reviewerVerdict": "APPROVE",
+        "verifiedAt": "2026-12-03T16:16:01.839Z"
+      }
     },
     {
       "id": "split-video",
