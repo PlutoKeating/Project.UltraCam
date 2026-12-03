@@ -96,7 +96,11 @@ object RecordingStateReducer {
         }
 
     private fun onFinalized(machine: RecordingMachine, signal: RecordingSignal.Finalized): RecordingMachine {
-        if (machine.finalizeSeen || isTerminal(machine.state.phase)) return machine
+        if (
+            machine.finalizeSeen ||
+            machine.bufferedFinalize != null ||
+            isTerminal(machine.state.phase)
+        ) return machine
         return when (machine.state.phase) {
             RecordingPhase.FINALIZING -> applyFinalized(machine, signal)
             RecordingPhase.STARTING, RecordingPhase.RECORDING ->

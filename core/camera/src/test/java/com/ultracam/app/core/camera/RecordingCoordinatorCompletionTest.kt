@@ -8,21 +8,25 @@ import androidx.lifecycle.LifecycleOwner
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.PartialRecording
+import com.ultracam.app.core.model.RecordingFailure
 import com.ultracam.app.core.model.RecordingMetadata
 import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.model.RecordingRecovery
 import com.ultracam.app.core.model.RecordingState
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -50,7 +54,7 @@ class RecordingCoordinatorCompletionTest {
 
     private class FakeCamera(
         private val order: MutableList<String>,
-        private val onOpenVideo: (() -> Unit)? = null,
+        private val onOpenVideo: (suspend () -> Unit)? = null,
     ) : RecordingCameraPort {
         val signals = Channel<RecordingSignal>(Channel.UNLIMITED)
         var stopCalls = 0
@@ -79,6 +83,7 @@ class RecordingCoordinatorCompletionTest {
         }
 
         override suspend fun release() {
+            kotlinx.coroutines.yield()
             recordingActive = false
             order += "releaseCamera"
         }
@@ -118,9 +123,15 @@ class RecordingCoordinatorCompletionTest {
         private val order: MutableList<String>,
         private val partial: File,
         private val ready: File,
+        private val beforePartialReturn: suspend (PartialRecording) -> Unit = {},
     ) : RecordingPersistence {
-        override suspend fun newPartial(capturedAtMillis: Long, hasAudio: Boolean): PartialRecording =
-            PartialRecording("uc_2", partial)
+        var newPartialCalls = 0
+            private set
+
+        override suspend fun newPartial(capturedAtMillis: Long, hasAudio: Boolean): PartialRecording {
+            newPartialCalls++
+            return PartialRecording("uc_2", partial).also { beforePartialReturn(it) }
+        }
 
         override suspend fun finalizeReady(file: File): File {
             order += "finalizeReady"
@@ -142,9 +153,10 @@ class RecordingCoordinatorCompletionTest {
         camera: FakeCamera,
         wakeLock: FakeWakeLock,
         scope: CoroutineScope,
+        persistence: RecordingPersistence = FakePersistence(order, partial, ready),
     ): RecordingSessionCoordinator = RecordingSessionCoordinator(
         controller = camera,
-        persistence = FakePersistence(order, partial, ready),
+        persistence = persistence,
         notifications = FakeNotifications(order),
         wakeLock = wakeLock,
         inspector = null,
@@ -182,6 +194,110 @@ class RecordingCoordinatorCompletionTest {
         assertTrue(order.indexOf("hideNotification") < terminalIndex)
         assertTrue(order.indexOf("releaseCamera") < terminalIndex)
         assertFalse(camera.recordingActive)
+    }
+
+    @Test
+    fun `取消等待 openVideo 的 Service 保留 partial 并允许再次开录`() = runTest {
+        val order = mutableListOf<String>()
+        val gate = CompletableDeferred<Unit>()
+        val camera = FakeCamera(order) { gate.await() }
+        val wakeLock = FakeWakeLock(order)
+        val coordinator = newCoordinator(order, camera, wakeLock, backgroundScope)
+        backgroundScope.observeTerminal(coordinator, order, camera, wakeLock)
+        val service = launch { coordinator.start(FakeOwner()) }
+        runCurrent()
+        assertTrue(camera.recordingActive && wakeLock.held)
+        assertEquals(partial, coordinator.state.value.outputFile)
+
+        service.cancelAndJoin()
+        runCurrent()
+        assertEquals(RecordingPhase.FAILED, coordinator.state.value.phase)
+        assertEquals(partial, coordinator.state.value.outputFile)
+        assertFalse("finalizeReady" in order)
+        assertTrue("hideNotification" in order)
+        assertTerminalReleasedOnce(order, wakeLock, camera)
+
+        gate.complete(Unit)
+        assertTrue(coordinator.enqueue(null, CompositeLayout.DEFAULT, false))
+        coordinator.start(FakeOwner())
+        camera.signals.send(RecordingSignal.Started)
+        runCurrent()
+        assertEquals(RecordingPhase.RECORDING, coordinator.state.value.phase)
+    }
+
+    @Test
+    fun `信号流失败不伪造 Finalize 请求停止后超时保留 partial`() = runTest {
+        val order = mutableListOf<String>()
+        val camera = FakeCamera(order)
+        val wakeLock = FakeWakeLock(order)
+        val coordinator = newCoordinator(order, camera, wakeLock, backgroundScope)
+        coordinator.start(FakeOwner())
+        camera.signals.send(RecordingSignal.Started)
+        camera.signals.close(IllegalStateException("surface processing failed"))
+        runCurrent()
+        assertEquals(RecordingPhase.FINALIZING, coordinator.state.value.phase)
+        assertEquals(1, camera.stopCalls)
+        assertTrue(wakeLock.held)
+        advanceTimeBy(20_000)
+        runCurrent()
+        assertEquals(RecordingFailure.FinalizeTimeout, coordinator.state.value.failure)
+        assertEquals(partial, coordinator.state.value.outputFile)
+        assertFalse("finalizeReady" in order)
+        assertFalse(wakeLock.held)
+        assertFalse(camera.recordingActive)
+    }
+
+    @Test
+    fun `停止前重复 Finalize 只由首个错误裁决并允许再次开录`() = runTest {
+        val order = mutableListOf<String>()
+        val camera = FakeCamera(order)
+        val wakeLock = FakeWakeLock(order)
+        val coordinator = newCoordinator(order, camera, wakeLock, backgroundScope)
+        coordinator.start(FakeOwner())
+        camera.signals.send(RecordingSignal.Started)
+        runCurrent()
+
+        camera.signals.send(RecordingSignal.Finalized(partial, 7))
+        camera.signals.send(RecordingSignal.Finalized(partial, 0))
+        runCurrent()
+        coordinator.stop()
+        runCurrent()
+
+        assertEquals(RecordingPhase.FAILED, coordinator.state.value.phase)
+        assertEquals(RecordingFailure.Camera(7), coordinator.state.value.failure)
+        assertEquals(partial, coordinator.state.value.outputFile)
+        assertFalse("finalizeReady" in order)
+        assertTrue(coordinator.enqueue(null, CompositeLayout.DEFAULT, false))
+    }
+
+    @Test
+    fun `partial 创建后调用方取消仍记录唯一文件并进入 FAILED`() = runTest {
+        val order = mutableListOf<String>()
+        val partialCreated = CompletableDeferred<Unit>()
+        val allowReturn = CompletableDeferred<Unit>()
+        val persistence = FakePersistence(order, partial, ready) {
+            partialCreated.complete(Unit)
+            allowReturn.await()
+        }
+        val camera = FakeCamera(order)
+        val wakeLock = FakeWakeLock(order)
+        val coordinator = newCoordinator(order, camera, wakeLock, backgroundScope, persistence)
+        val service = launch { coordinator.start(FakeOwner()) }
+        runCurrent()
+        assertTrue(partialCreated.isCompleted)
+
+        service.cancel()
+        runCurrent()
+        allowReturn.complete(Unit)
+        service.join()
+        runCurrent()
+
+        assertEquals(1, persistence.newPartialCalls)
+        assertEquals(RecordingPhase.FAILED, coordinator.state.value.phase)
+        assertEquals(partial, coordinator.state.value.outputFile)
+        assertFalse(wakeLock.held)
+        assertFalse("openVideo" in order)
+        assertTrue(coordinator.enqueue(null, CompositeLayout.DEFAULT, false))
     }
 
     @Test

@@ -19,6 +19,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -122,9 +124,13 @@ class RecordingSessionCoordinator(
                 publish()
                 wakeLock.acquire()
                 notifications.update(machine.state)
-                val created = persistence.newPartial(capturedAtMillis, request.withAudio)
-                machine = RecordingStateReducer.reduce(machine, RecordingEvent.PartialReady(created.file))
-                publish()
+                val created = withContext(NonCancellable) {
+                    persistence.newPartial(capturedAtMillis, request.withAudio).also {
+                        machine = RecordingStateReducer.reduce(machine, RecordingEvent.PartialReady(it.file))
+                        publish()
+                    }
+                }
+                currentCoroutineContext().ensureActive()
                 // Service 是 LifecycleOwner；页面仍附着时 Controller 自动复用它的 SurfaceProvider。
                 controller.openVideo(owner, request.pair, request.layout)
                 val session = ActiveSession(created, capturedAtMillis, request, owner, finalize)
@@ -135,6 +141,7 @@ class RecordingSessionCoordinator(
                 StartResult(session, pendingCompletion)
             }
         } catch (error: CancellationException) {
+            failStart(error)
             throw error
         } catch (error: Throwable) {
             failStart(error)
@@ -158,15 +165,24 @@ class RecordingSessionCoordinator(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            mutex.withLock {
-                machine = RecordingStateReducer.reduce(machine, RecordingEvent.Stop)
-                machine = RecordingStateReducer.reduce(
-                    machine,
-                    RecordingEvent.PersistenceFailed(error.message ?: "开始录制失败"),
-                )
-            }
-            onFinalizedFromCollector(session, RecordingSignal.Finalized(session.partial.file, errorCode = 1))
+            stopAfterCollectorFailure(session)
         }
+    }
+
+    /** 处理器/信号流失败只请求 CameraX 停止；真正的 Finalize 仍须由 CameraX 发出。 */
+    private suspend fun stopAfterCollectorFailure(session: ActiveSession) {
+        val launchCompletion = mutex.withLock {
+            if (active !== session || RecordingStateReducer.isTerminal(machine.state.phase)) {
+                false
+            } else {
+                stopRequested = true
+                machine = RecordingStateReducer.reduce(machine, RecordingEvent.Stop)
+                publish()
+                notifications.update(machine.state)
+                if (completionLaunched) false else { completionLaunched = true; true }
+            }
+        }
+        if (launchCompletion) scope.launch { runCompletion(session) }
     }
 
     /**
@@ -313,7 +329,7 @@ class RecordingSessionCoordinator(
     }
 
     /** 绑定或创建 partial 失败：同样进入终态并释放资源，不留悬挂的 wake lock。 */
-    private suspend fun failStart(error: Throwable) {
+    private suspend fun failStart(error: Throwable) = withContext(NonCancellable) {
         mutex.withLock {
             if (machine.state.phase == RecordingPhase.STARTING) {
                 machine = RecordingStateReducer.reduce(machine, RecordingEvent.Stop)
