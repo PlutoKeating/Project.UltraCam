@@ -41,13 +41,14 @@
       "description": "对照六份计划复核相机能力、真机样张与录像",
       "dependencies": [],
       "ownedFiles": [],
-      "status": "pending",
+      "status": "blocked",
       "steps": [
         "并发及降级设备验收，有真机与成片证据"
       ],
       "verification": "并发及降级设备验收，有真机与成片证据",
       "passes": false,
-      "evidence": null
+      "evidence": null,
+      "blockedReason": "用户选择先完成本地开发。adb 仅连接 API 34 模拟器；需一台支持并发和一台仅支持降级的物理设备验证，模拟器不替代。"
     },
     {
       "id": "release-delivery",
