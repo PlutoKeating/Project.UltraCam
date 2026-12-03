@@ -3,6 +3,16 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val signingEnv = listOf("KEYSTORE_FILE", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+    .associateWith { providers.environmentVariable("ULTRACAM_$it").orNull }
+val missingSigningEnv = signingEnv.filterValues { it.isNullOrBlank() }.keys.map { "ULTRACAM_$it" }
+val checkReleaseSigningEnv by tasks.registering {
+    val missing = missingSigningEnv
+    doLast {
+        check(missing.isEmpty()) { "Missing Release signing configuration: ${missing.joinToString()}" }
+    }
+}
+
 android {
     namespace = "com.ultracam.app"
     compileSdk {
@@ -23,11 +33,22 @@ android {
         vectorDrawables.useSupportLibrary = true
     }
 
+    if (missingSigningEnv.isEmpty()) {
+        signingConfigs.create("release") {
+            storeFile = file(signingEnv.getValue("KEYSTORE_FILE")!!)
+            storeType = "PKCS12"
+            storePassword = signingEnv.getValue("KEYSTORE_PASSWORD")
+            keyAlias = signingEnv.getValue("KEY_ALIAS")
+            keyPassword = signingEnv.getValue("KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -50,6 +71,24 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    val output = variant.outputs.single()
+    val checkReleaseSource by tasks.registering(Exec::class) {
+        dependsOn(checkReleaseSigningEnv)
+        workingDir(rootDir)
+        val hasOverride = listOf("android.injected.version.code", "android.injected.version.name").any {
+            providers.gradleProperty(it).isPresent
+        }
+        doFirst {
+            check(!hasOverride) { "Release signing does not accept injected version overrides" }
+        }
+        commandLine("tools/release/check_release_source.sh", output.versionName.get(), output.versionCode.get())
+    }
+    tasks.matching { it.name in setOf("packageRelease", "signReleaseBundle", "packageReleaseUniversalApk") }.configureEach {
+        dependsOn(checkReleaseSource)
     }
 }
 

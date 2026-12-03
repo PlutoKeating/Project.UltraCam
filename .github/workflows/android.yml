@@ -1,0 +1,51 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+      - run: cmp .github/workflows/android.yml docs/ci/android.yml
+      - run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+      - name: Verify screenshot references
+        run: >-
+          ./gradlew :feature:capture:testDebugScreenshotTestDefaultTestSuite
+          :feature:gallery:testDebugScreenshotTestDefaultTestSuite
+          :feature:settings:testDebugScreenshotTestDefaultTestSuite
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ultracam-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-test-report
+          path: '**/build/reports/tests/testDebugUnitTest/'
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lint-report
+          path: '**/build/reports/lint-results-debug.*'
+          if-no-files-found: error

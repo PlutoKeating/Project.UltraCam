@@ -26,6 +26,8 @@
 | `gradle/` | wrapper 与 `libs.versions.toml` 版本目录 | 长期 |
 | `tools/` | 离线自检与生成脚本（typecheck、JVM 测试、资源生成、工具链） | 长期 |
 | `.agents/` | 规范正本副本，从 Project.Projects vendored，勿就地改 | 长期，升级时整份替换 |
+| `.github/` | 无发布密钥的 Android CI 工作流 | 长期 |
+| `.opencode/` | 本轮开发任务图与验证状态 | 随发布批次维护 |
 | `build/` | 根构建产物与报告；各模块同名目录同理 | 构建缓存，可随时清空，已 ignore |
 | `.gradle/` | Gradle 构建缓存 | 构建缓存，可随时清空，已 ignore |
 | `.kotlin/` | Kotlin 会话缓存 | 构建缓存，可随时清空，已 ignore |
@@ -38,7 +40,7 @@
 - 验证记录与真机验收清单：`docs/VERIFICATION.md`
 - 设计落地规则：`docs/DESIGN.md`；设计系统本体：`design/quetzalcoatl/`
 - 平台能力边界与社区方案盘点：`docs/RESEARCH.md`
-- CI 模板（未启用，需手动复制到 `.github/workflows/`）：`docs/ci/android.yml`
+- CI：`.github/workflows/android.yml`；文档镜像：`docs/ci/android.yml`；本机签名与草稿：`tools/release/README.md`
 - 全局规范与接入流程：`.agents/AGENTS.md`、`.agents/docs/`、`.agents/playbooks/`
 
 ## 本地硬约束

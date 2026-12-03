@@ -31,6 +31,8 @@ __pycache__/
 keystore.properties
 *.jks
 *.keystore
+*.p12
+*.pfx
 
 # Generated docs assets
 /docs/assets/local/
