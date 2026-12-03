@@ -223,6 +223,9 @@ data class CaptureUiState(
     /** 只有双摄并发视频才真的存在 CameraX 合成层；单后置录像没有 composition。 */
     val composedVideo: Boolean get() = videoMode && dualVideoAllowed
 
+    /** 照片始终可编排双路版式；视频仅在双摄合成输出存在时显示并接受版式。 */
+    val layoutControlsVisible: Boolean get() = !videoMode || composedVideo
+
     /**
      * 快门的真实可用性：视频录制中只保留「停止」；顺序拍摄等待翻转时禁用；
      * 照片拍摄在 pending 期间禁用，避免同一帧内重复提交。
@@ -243,7 +246,7 @@ data class CaptureUiState(
      * 版式提交的纯决策。忙碌/录制中拒绝。
      */
     fun withCommittedLayout(layout: CompositeLayout): CaptureUiState? {
-        if (!actionEnabled) return null
+        if (!actionEnabled || !layoutControlsVisible) return null
         return copy(layout = layout)
     }
 

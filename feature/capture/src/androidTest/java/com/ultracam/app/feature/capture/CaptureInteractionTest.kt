@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -195,6 +196,41 @@ class CaptureInteractionTest {
     }
 
     @Test
+    fun fullErrorStatusPrioritizesRecoveryAndBottomCaptureControls() {
+        val failed = dualState.copy(
+            error = CaptureError(
+                kind = CaptureErrorKind.RAW_PARTIAL_FAILED,
+                rawSavedCount = 0,
+                rawRole = com.ultracam.app.core.model.LensRole.FRONT,
+                originalIssues = mapOf(
+                    com.ultracam.app.core.model.LensRole.BACK to OriginalIssue.SAVE_FAILED,
+                ),
+                rawSequentialFallback = true,
+            ),
+        )
+        render(state = { failed })
+
+        composeRule.onNodeWithTag("capture_error_message").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_status_actions").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_style_strip").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_layout_row").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_mode_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_shutter").assertIsDisplayed()
+        val message = composeRule.onNodeWithTag("capture_error_message").fetchSemanticsNode().boundsInRoot
+        val actions = composeRule.onNodeWithTag("capture_status_actions").fetchSemanticsNode().boundsInRoot
+        val rootBottom = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue("status actions must follow the full message", actions.top >= message.bottom)
+        assertTrue(
+            "mode controls must remain inside the safe content area",
+            composeRule.onNodeWithTag("capture_mode_row").fetchSemanticsNode().boundsInRoot.bottom <= rootBottom,
+        )
+        assertTrue(
+            "shutter must remain inside the safe content area",
+            composeRule.onNodeWithTag("capture_shutter").fetchSemanticsNode().boundsInRoot.bottom <= rootBottom,
+        )
+    }
+
+    @Test
     fun videoGestureAndSupportedLayoutCommitCompositionOnce() {
         val recorder = RecordingCompositionSettingsRecorder()
         var state by mutableStateOf(
@@ -269,16 +305,32 @@ class CaptureInteractionTest {
     }
 
     @Test
-    fun singleCameraVideoSplitKeepsShutterEnabledAndNoNotice() {
+    fun singleCameraVideoHidesCompositionControlsAndKeepsShutterEnabled() {
         val state = dualState.copy(
             videoMode = true,
             dualVideoAllowed = false,
-            layout = CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM),
         )
         render(state = { state })
 
         composeRule.onNodeWithTag("capture_shutter").assertIsEnabled()
-        composeRule.onNodeWithTag("capture_layout_notice").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_layout_row").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_swap").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_video_pip_gesture").assertDoesNotExist()
+    }
+
+    @Test
+    fun photosAndDualVideoKeepCompositionControls() {
+        var state by mutableStateOf(dualState)
+        render(state = { state })
+
+        composeRule.onNodeWithTag("capture_layout_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_swap").assertIsDisplayed()
+
+        state = state.copy(videoMode = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("capture_layout_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_swap").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_video_pip_gesture").assertIsDisplayed()
     }
 
     @Test

@@ -128,6 +128,43 @@ class RecordingStateMachineTest {
     }
 
     @Test
+    fun `处理失败先发生时成功 Finalize 仍以处理失败终止`() {
+        var machine = RecordingStateReducer.reduce(
+            stoppingMachine(),
+            RecordingEvent.Signal(RecordingSignal.ProcessingFailed),
+        )
+        machine = RecordingStateReducer.reduce(
+            machine,
+            RecordingEvent.Signal(RecordingSignal.Finalized(partial, 0)),
+        )
+
+        assertEquals(RecordingPhase.FAILED, machine.state.phase)
+        assertSame(partial, machine.state.outputFile)
+        assertEquals(RecordingFailure.Processing, machine.state.failure)
+        assertTrue(machine.state.error!!.contains("处理"))
+    }
+
+    @Test
+    fun `首个处理失败不被重复信号或迟到的 CameraX 错误覆盖`() {
+        var machine = RecordingStateReducer.reduce(
+            stoppingMachine(),
+            RecordingEvent.Signal(RecordingSignal.ProcessingFailed),
+        )
+        machine = RecordingStateReducer.reduce(
+            machine,
+            RecordingEvent.Signal(RecordingSignal.ProcessingFailed),
+        )
+        machine = RecordingStateReducer.reduce(
+            machine,
+            RecordingEvent.Signal(RecordingSignal.Finalized(partial, 7)),
+        )
+
+        assertEquals(RecordingPhase.FAILED, machine.state.phase)
+        assertEquals(RecordingFailure.Processing, machine.state.failure)
+        assertTrue(machine.state.error!!.contains("处理"))
+    }
+
+    @Test
     fun `持久化失败进入 FAILED 且 outputFile 回到 partial`() {
         val finalized = RecordingStateReducer.reduce(
             stoppingMachine(),

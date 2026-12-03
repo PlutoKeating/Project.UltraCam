@@ -263,7 +263,7 @@ class RecordingSessionCoordinator(
         session: ActiveSession,
         finalized: RecordingSignal.Finalized,
     ) {
-        mutex.withLock {
+        val failed = mutex.withLock {
             val phase = machine.state.phase
             if (phase == RecordingPhase.STARTING || phase == RecordingPhase.RECORDING) {
                 // 自发 Finalize 早于 Stop：Stop 会重放暂存的信号（错误→FAILED，成功→FINALIZING）。
@@ -277,10 +277,11 @@ class RecordingSessionCoordinator(
             ) {
                 machine = RecordingStateReducer.reduce(machine, RecordingEvent.Signal(finalized))
             }
+            machine.state.phase == RecordingPhase.FAILED
         }
 
-        if (finalized.errorCode != 0) {
-            // reducer 已据 errorCode 进入 FAILED，outputFile 仍指向可恢复的 partial。
+        if (failed) {
+            // reducer 已按首个失败原因进入 FAILED，outputFile 仍指向可恢复的 partial。
             finishAndPublish()
             return
         }

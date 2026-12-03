@@ -497,6 +497,7 @@ class CameraController(
         val processingFailure = processor?.let { activeProcessor ->
             launch {
                 activeProcessor.awaitFailure()
+                trySend(RecordingSignal.ProcessingFailed)
                 recordings.requestStop(token) { it.stop() }
             }
         }

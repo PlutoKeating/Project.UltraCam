@@ -377,25 +377,29 @@ internal fun CaptureContentFrame(
             )
         }
         Hairline()
-        StyleStrip(
-            presets = state.styleEntries,
-            selectedId = state.selectedEntryId,
-            chinese = chinese,
-            onSelect = { preset -> if (enabled) onPreset(preset) },
-            thumbnails = state.thumbnails,
-            onVisibleEntries = onVisibleStyleEntries,
-            enabled = enabled,
-            modifier = Modifier
-                .padding(vertical = Qz.Space.sm)
-                .testTag("capture_style_strip"),
-        )
-        LayoutRow(
-            layout = state.layout,
-            onPreset = { preset -> if (enabled) onLayoutPreset(preset) },
-            onSwap = { if (state.rebindEnabled) onSwap() },
-            enabled = enabled,
-            swapEnabled = state.rebindEnabled,
-        )
+        if (state.error == null) {
+            StyleStrip(
+                presets = state.styleEntries,
+                selectedId = state.selectedEntryId,
+                chinese = chinese,
+                onSelect = { preset -> if (enabled) onPreset(preset) },
+                thumbnails = state.thumbnails,
+                onVisibleEntries = onVisibleStyleEntries,
+                enabled = enabled,
+                modifier = Modifier
+                    .padding(vertical = Qz.Space.sm)
+                    .testTag("capture_style_strip"),
+            )
+            if (state.layoutControlsVisible) {
+                LayoutRow(
+                    layout = state.layout,
+                    onPreset = { preset -> if (enabled) onLayoutPreset(preset) },
+                    onSwap = { if (state.rebindEnabled) onSwap() },
+                    enabled = enabled,
+                    swapEnabled = state.rebindEnabled,
+                )
+            }
+        }
         BottomControls(
             state = state,
             enabled = enabled,
@@ -610,21 +614,23 @@ private fun StatusLine(
             )
         }
         if (message != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Text(
+                text = message,
+                color = Qz.Amber,
+                style = UltraCamTypography.bodyMedium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = Qz.Space.xxs),
+                    .padding(top = Qz.Space.xxs)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("capture_error_message"),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("capture_status_actions"),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = message,
-                    color = Qz.Amber,
-                    style = UltraCamTypography.bodyMedium,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { liveRegion = LiveRegionMode.Polite }
-                        .testTag("capture_error_message"),
-                )
                 if (error != null) {
                     Mono(
                         text = stringResource(R.string.action_retry),
@@ -1086,7 +1092,7 @@ private fun VideoPreview(
             .testTag("capture_preview_video"),
     ) {
         PreviewSlotView(host, PreviewSlot.COMPOSITE, Modifier.fillMaxSize(), look)
-        if (layout.preset != LayoutPreset.CORNER_PIP) return@Box
+        if (!state.composedVideo || layout.preset != LayoutPreset.CORNER_PIP) return@Box
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             var dragOffset by remember(layout.preset) { mutableStateOf(Offset.Zero) }
@@ -1346,11 +1352,21 @@ private fun captureErrorText(error: CaptureError): String = when (error.kind) {
 }
 
 @Composable
-private fun recordingFailureText(failure: RecordingFailure?): String = when (failure) {
-    is RecordingFailure.Camera -> stringResource(R.string.capture_error_recording_code, failure.errorCode)
-    RecordingFailure.FinalizeTimeout -> stringResource(R.string.capture_error_recording_timeout)
-    RecordingFailure.Persistence -> stringResource(R.string.capture_error_recording_storage)
-    null -> stringResource(R.string.capture_recording_failed)
+private fun recordingFailureText(failure: RecordingFailure?): String {
+    val resourceId = recordingFailureResourceId(failure)
+    return if (failure is RecordingFailure.Camera) {
+        stringResource(resourceId, failure.errorCode)
+    } else {
+        stringResource(resourceId)
+    }
+}
+
+internal fun recordingFailureResourceId(failure: RecordingFailure?): Int = when (failure) {
+    is RecordingFailure.Camera -> R.string.capture_error_recording_code
+    RecordingFailure.Processing -> R.string.capture_error_recording_processing
+    RecordingFailure.FinalizeTimeout -> R.string.capture_error_recording_timeout
+    RecordingFailure.Persistence -> R.string.capture_error_recording_storage
+    null -> R.string.capture_recording_failed
 }
 
 @Composable

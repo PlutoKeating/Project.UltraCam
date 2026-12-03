@@ -29,7 +29,7 @@
     <string name="capture_mode_dual">前后同拍 · 双流</string>
     <string name="capture_mode_sequential">顺序拍摄 · 两次快门</string>
     <string name="capture_mode_single">单摄 · 仅后置</string>
-    <string name="capture_mode_video">录制 · 合成输出</string>
+    <string name="capture_mode_video">录像</string>
     <string name="capture_saved">已保存</string>
     <string name="capture_saved_to_gallery">已保存到相册</string>
     <string name="capture_silent">无声录制</string>
@@ -111,6 +111,7 @@
     <string name="capture_original_inspect_failed">%1$s原片检查失败</string>
     <string name="capture_error_raw_failed">RAW 拍摄失败</string>
     <string name="capture_error_recording_code">录制未能完成（错误码 %1$d），原始片段已保留</string>
+    <string name="capture_error_recording_processing">双摄视频处理失败，原始片段已保留</string>
     <string name="capture_error_recording_timeout">结束录制超时，原始片段已保留</string>
     <string name="capture_error_recording_storage">录像保存失败，原始片段已保留</string>
     <string name="capture_error_recording_start">无法开始录制</string>

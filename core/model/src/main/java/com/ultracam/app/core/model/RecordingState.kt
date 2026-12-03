@@ -13,6 +13,9 @@ sealed interface RecordingFailure {
     /** CameraX Finalize 以非 0 错误码结束。 */
     data class Camera(val errorCode: Int) : RecordingFailure
 
+    /** 双摄视频画面处理器失败；CameraX 的真实 Finalize 可能仍返回成功。 */
+    data object Processing : RecordingFailure
+
     /** 等待 Finalize 超时，`.partial` 已保留。 */
     data object FinalizeTimeout : RecordingFailure
 

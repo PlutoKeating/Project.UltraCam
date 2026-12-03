@@ -31,6 +31,7 @@ import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.Negotiation
 import com.ultracam.app.core.model.ImageSize
 import com.ultracam.app.core.model.LayoutPreset
+import com.ultracam.app.core.model.RecordingFailure
 import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.model.RecordingState
 import com.ultracam.app.core.model.Shot
@@ -540,6 +541,26 @@ class CaptureViewModelTest {
         assertEquals(LensRole.FRONT, messages[2].role)
     }
 
+    @Test fun recordingFailuresProjectToLocalizedResources() {
+        assertEquals(
+            R.string.capture_error_recording_code,
+            recordingFailureResourceId(RecordingFailure.Camera(7)),
+        )
+        assertEquals(
+            R.string.capture_error_recording_processing,
+            recordingFailureResourceId(RecordingFailure.Processing),
+        )
+        assertEquals(
+            R.string.capture_error_recording_timeout,
+            recordingFailureResourceId(RecordingFailure.FinalizeTimeout),
+        )
+        assertEquals(
+            R.string.capture_error_recording_storage,
+            recordingFailureResourceId(RecordingFailure.Persistence),
+        )
+        assertEquals(R.string.capture_recording_failed, recordingFailureResourceId(null))
+    }
+
     @Test fun sequentialFallbackPreservesSaveIssueWhenOtherRoleCaptureFails() {
         val h = advancedHarness(CaptureFormat.RAW)
         coEvery { h.still.capture(any(), any(), any(), any()) } returns ConcurrentStillResult(emptySet(), emptyMap())
@@ -828,14 +849,14 @@ class CaptureViewModelTest {
     }
 
     @Test
-    fun singleCameraVideoAllowsSplitAndStartsRecording() {
+    fun singleCameraVideoRejectsLayoutChangesAndStartsRecording() {
         val harness = harness(singleBackCapabilities())
         harness.viewModel.setVideoMode(true)
         assertFalse(harness.viewModel.state.value.composedVideo)
 
         harness.viewModel.setLayout(CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM))
 
-        assertEquals(LayoutPreset.TOP_BOTTOM, harness.viewModel.state.value.layout.preset)
+        assertEquals(LayoutPreset.CORNER_PIP, harness.viewModel.state.value.layout.preset)
         assertTrue(harness.viewModel.state.value.shutterEnabled)
 
         harness.viewModel.shutter()
@@ -844,6 +865,18 @@ class CaptureViewModelTest {
         verify(exactly = 1) { harness.coordinator.launch(any(), any(), any(), any()) }
         assertTrue("single-camera video has no composition to record", harness.recorder.layouts.isEmpty())
         harness.close()
+    }
+
+    @Test
+    fun layoutAvailabilityKeepsPhotosAndDualVideoEditableButRejectsSingleVideo() {
+        val split = CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM)
+        val photo = CaptureUiState(videoMode = false, dualVideoAllowed = false)
+        val dualVideo = CaptureUiState(videoMode = true, dualVideoAllowed = true)
+        val singleVideo = CaptureUiState(videoMode = true, dualVideoAllowed = false)
+
+        assertEquals(split, photo.withCommittedLayout(split)?.layout)
+        assertEquals(split, dualVideo.withCommittedLayout(split)?.layout)
+        assertNull(singleVideo.withCommittedLayout(split))
     }
 
     @Test

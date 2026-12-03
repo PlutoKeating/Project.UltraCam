@@ -27,7 +27,7 @@
     <string name="capture_mode_dual">Dual stream</string>
     <string name="capture_mode_sequential">Sequential · two shutters</string>
     <string name="capture_mode_single">Single camera · back only</string>
-    <string name="capture_mode_video">Recording · composited</string>
+    <string name="capture_mode_video">Recording</string>
     <string name="capture_saved">Saved</string>
     <string name="capture_saved_to_gallery">Saved to gallery</string>
     <string name="capture_silent">Silent recording</string>
@@ -110,6 +110,7 @@
     <string name="capture_original_inspect_failed">Could not inspect the %1$s original</string>
     <string name="capture_error_raw_failed">RAW capture failed</string>
     <string name="capture_error_recording_code">Recording could not finish (error %1$d); the partial clip was kept</string>
+    <string name="capture_error_recording_processing">Dual-camera video processing failed; the partial clip was kept</string>
     <string name="capture_error_recording_timeout">Finishing the recording timed out; the partial clip was kept</string>
     <string name="capture_error_recording_storage">Could not save the recording; the partial clip was kept</string>
     <string name="capture_error_recording_start">Could not start recording</string>

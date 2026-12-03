@@ -14,6 +14,7 @@ import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.ImageSize
+import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTheme
 
@@ -51,6 +52,28 @@ private val concurrentState = CaptureUiState(
     capabilities = previewCapabilities,
     mode = CaptureMode.CONCURRENT,
     hint = CaptureHint.DUAL_READY,
+)
+
+private val singleVideoState = CaptureUiState(
+    capabilities = previewCapabilities.copy(hasFront = false, concurrentPair = null),
+    mode = CaptureMode.SINGLE_BACK,
+    hint = CaptureHint.SINGLE_ONLY,
+    videoMode = true,
+    dualVideoAllowed = false,
+)
+
+private val cameraReleaseTimeoutState = concurrentState.copy(
+    error = CaptureError(CaptureErrorKind.CAMERA_RELEASE_TIMEOUT),
+)
+
+private val rawMixedErrorState = concurrentState.copy(
+    error = CaptureError(
+        kind = CaptureErrorKind.RAW_PARTIAL_FAILED,
+        rawSavedCount = 0,
+        rawRole = LensRole.FRONT,
+        originalIssues = mapOf(LensRole.BACK to OriginalIssue.SAVE_FAILED),
+        rawSequentialFallback = true,
+    ),
 )
 
 @Composable
@@ -167,3 +190,68 @@ fun capture412ZhFont100Preview() = CapturePreview(sequentialState)
 )
 @Composable
 fun capture412EnFont130Preview() = CapturePreview(concurrentState)
+
+@PreviewTest
+@Preview(
+    name = "320dp zh font 1.3 camera release status",
+    widthDp = 320,
+    heightDp = 640,
+    fontScale = 1.3f,
+    locale = "zh-rCN",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun capture320ZhFont130CameraReleaseStatusPreview() = CapturePreview(cameraReleaseTimeoutState)
+
+@PreviewTest
+@Preview(
+    name = "320dp en font 1.3 camera release status",
+    widthDp = 320,
+    heightDp = 640,
+    fontScale = 1.3f,
+    locale = "en",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun capture320EnFont130CameraReleaseStatusPreview() = CapturePreview(cameraReleaseTimeoutState)
+
+@PreviewTest
+@Preview(
+    name = "320dp zh font 1.3 raw mixed status",
+    widthDp = 320,
+    heightDp = 640,
+    fontScale = 1.3f,
+    locale = "zh-rCN",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun capture320ZhFont130RawMixedStatusPreview() = CapturePreview(rawMixedErrorState)
+
+@PreviewTest
+@Preview(
+    name = "320dp en font 1.3 raw mixed status",
+    widthDp = 320,
+    heightDp = 640,
+    fontScale = 1.3f,
+    locale = "en",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun capture320EnFont130RawMixedStatusPreview() = CapturePreview(rawMixedErrorState)
+
+@PreviewTest
+@Preview(
+    name = "320dp en font 1.3 single rear video",
+    widthDp = 320,
+    heightDp = 640,
+    fontScale = 1.3f,
+    locale = "en",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun capture320EnFont130SingleRearVideoPreview() = CapturePreview(singleVideoState)

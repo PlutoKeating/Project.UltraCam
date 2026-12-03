@@ -26,6 +26,8 @@ data class RecordingMachine(
     val state: RecordingState = RecordingState(RecordingPhase.IDLE, 0L, null, null),
     val partial: File? = null,
     val finalizeSeen: Boolean = false,
+    /** Finalize 前收到的双摄处理失败；终态必须保留这个首因。 */
+    val processingFailureSeen: Boolean = false,
     val pageAttached: Boolean = false,
     /**
      * 早于停止请求到达的 Finalize（存储满、相机错误等自发结束）。暂存而不改 phase，
@@ -62,6 +64,7 @@ object RecordingStateReducer {
             state = RecordingState(RecordingPhase.STARTING, 0L, null, null),
             partial = null,
             finalizeSeen = false,
+            processingFailureSeen = false,
             bufferedFinalize = null,
         )
     }
@@ -92,8 +95,24 @@ object RecordingStateReducer {
                 machine
             }
 
+            RecordingSignal.ProcessingFailed -> onProcessingFailed(machine)
             is RecordingSignal.Finalized -> onFinalized(machine, signal)
         }
+
+    private fun onProcessingFailed(machine: RecordingMachine): RecordingMachine {
+        if (
+            machine.processingFailureSeen ||
+            machine.finalizeSeen ||
+            machine.bufferedFinalize != null ||
+            isTerminal(machine.state.phase)
+        ) return machine
+        return when (machine.state.phase) {
+            RecordingPhase.STARTING, RecordingPhase.RECORDING, RecordingPhase.FINALIZING ->
+                machine.copy(processingFailureSeen = true)
+
+            else -> machine
+        }
+    }
 
     private fun onFinalized(machine: RecordingMachine, signal: RecordingSignal.Finalized): RecordingMachine {
         if (
@@ -117,7 +136,12 @@ object RecordingStateReducer {
     ): RecordingMachine {
         val partial = machine.partial ?: signal.file
         val state = machine.state.copy(outputFile = signal.file)
-        return if (signal.errorCode != 0) {
+        return if (machine.processingFailureSeen) {
+            processingFailed(machine, state, partial).copy(
+                finalizeSeen = true,
+                bufferedFinalize = null,
+            )
+        } else if (signal.errorCode != 0) {
             machine.copy(
                 state = state.copy(
                     phase = RecordingPhase.FAILED,
@@ -168,6 +192,9 @@ object RecordingStateReducer {
 
     private fun onPersistenceFailed(machine: RecordingMachine, error: String): RecordingMachine {
         if (machine.state.phase != RecordingPhase.FINALIZING) return machine
+        if (machine.processingFailureSeen) {
+            return processingFailed(machine, machine.state, machine.partial)
+        }
         return machine.copy(
             state = machine.state.copy(
                 phase = RecordingPhase.FAILED,
@@ -180,6 +207,9 @@ object RecordingStateReducer {
 
     private fun onFinalizeTimedOut(machine: RecordingMachine): RecordingMachine {
         if (machine.state.phase != RecordingPhase.FINALIZING) return machine
+        if (machine.processingFailureSeen) {
+            return processingFailed(machine, machine.state, machine.partial)
+        }
         return machine.copy(
             state = machine.state.copy(
                 phase = RecordingPhase.FAILED,
@@ -189,4 +219,18 @@ object RecordingStateReducer {
             ),
         )
     }
+
+    private fun processingFailed(
+        machine: RecordingMachine,
+        state: RecordingState,
+        partial: File?,
+    ): RecordingMachine = machine.copy(
+        state = state.copy(
+            phase = RecordingPhase.FAILED,
+            outputFile = partial,
+            error = "双摄视频处理失败，原始片段已保留",
+            failure = RecordingFailure.Processing,
+        ),
+        partial = partial,
+    )
 }

@@ -271,6 +271,28 @@ class RecordingCoordinatorCompletionTest {
     }
 
     @Test
+    fun `双摄处理失败后成功 Finalize 仍失败且不持久化并允许再次开录`() = runTest {
+        val order = mutableListOf<String>()
+        val camera = FakeCamera(order)
+        val wakeLock = FakeWakeLock(order)
+        val coordinator = newCoordinator(order, camera, wakeLock, backgroundScope)
+        coordinator.start(FakeOwner())
+        camera.signals.send(RecordingSignal.Started)
+        runCurrent()
+
+        camera.signals.send(RecordingSignal.ProcessingFailed)
+        camera.signals.send(RecordingSignal.Finalized(partial, 0))
+        runCurrent()
+
+        assertEquals(RecordingPhase.FAILED, coordinator.state.value.phase)
+        assertEquals(partial, coordinator.state.value.outputFile)
+        assertEquals(RecordingFailure.Processing, coordinator.state.value.failure)
+        assertFalse("finalizeReady" in order)
+        assertFalse("publishReady" in order)
+        assertTrue(coordinator.enqueue(null, CompositeLayout.DEFAULT, false))
+    }
+
+    @Test
     fun `partial 创建后调用方取消仍记录唯一文件并进入 FAILED`() = runTest {
         val order = mutableListOf<String>()
         val partialCreated = CompletableDeferred<Unit>()

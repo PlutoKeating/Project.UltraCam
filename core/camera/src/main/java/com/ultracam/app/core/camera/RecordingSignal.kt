@@ -6,5 +6,7 @@ import java.io.File
 sealed interface RecordingSignal {
     data object Started : RecordingSignal
     data class Status(val elapsedNanos: Long) : RecordingSignal
+    /** 双摄画面处理器已失败；CameraX 仍必须发送真实 [Finalized] 才能结束会话。 */
+    data object ProcessingFailed : RecordingSignal
     data class Finalized(val file: File, val errorCode: Int) : RecordingSignal
 }
