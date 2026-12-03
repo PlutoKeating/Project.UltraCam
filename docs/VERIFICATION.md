@@ -1270,3 +1270,15 @@ bash tools/jvm_tests.sh
 - 真机 HAL 是否按 16:9 目标返回 1920×1080（而回退到 4:3）仍需真机确认；仪器测试只证明选择器携带了正确的 `AspectRatioStrategy`。
 - `cameraIdFor` 使用 `CameraSelector.filter()` 预测绑定 ID，与 CameraX 实际选择一致；真实多后置设备上的物理切换仍需真机走查。
 - 1:1/3:2 传感器比例只能落到最近的标准画幅（CameraX 公开 API 仅支持 4:3/16:9），标签显示等比例缩放后的尺寸，实际出图可能由 HAL 选择同画幅的相邻分辨率。
+
+## 19. 首版收尾基线（2026-12-03，API 34 模拟器）
+
+测试 APK 的 SHA-256 为 `f34a543d87c5f0e46616ee0e79a1e58450eb41871d879a96d27c806d63c334c7`。AVD 显式开启前后模拟镜头，系统枚举两台相机，应用在该配置上进入顺序拍摄。以下是改动前的对照记录：
+
+| 路径 | 实测 |
+|---|---|
+| 顺序快门 → 相册 | 两次快门发布可读 JPEG，`is_pending=0`；读回可见画中画。 |
+| 相册详情 → 暖色风格、左右版式 → 另存 | 新增独立 JPEG，读回可见左右分屏；原媒体行保留。 |
+| 单后置录像 | 开录失败，无新增 MP4。依赖日志显示该模拟器只提供 HD，但画质选择器按 HD 为基准查找更低或更高档，遗漏 HD 本身，最终 `selectedQualities=[]`。修复须在同设备停止录像、读回并解码新 MP4。 |
+
+性能预加载的第二版仪器套件在该 AVD 运行 `:feature:capture:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ultracam.app.feature.capture.LutPreloadTest`，2/2 通过，包含首帧无同步 LUT 查询和延迟预加载触发重组。此记录不覆盖后续仓库索引锁修复、分屏录像、并发高级格式或真机相机驱动。

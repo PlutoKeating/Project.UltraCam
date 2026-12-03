@@ -69,8 +69,11 @@
       "category": "functional",
       "description": "保持画幅的双摄上下/左右分屏，预览与 MP4 同布局",
       "dependencies": [],
-      "ownedFiles": [],
-      "status": "pending",
+      "ownedFiles": [
+        "core/camera/DualVideo",
+        "CameraController.kt#video"
+      ],
+      "status": "in_progress",
       "steps": [
         "设计与审查",
         "实现、自动化验证、独立审查",
@@ -85,8 +88,11 @@
       "category": "functional",
       "description": "按精确会话能力并发采集双路 DNG 或 JPEG_R，失败可解释回退",
       "dependencies": [],
-      "ownedFiles": [],
-      "status": "pending",
+      "ownedFiles": [
+        "core/camera/ConcurrentStill",
+        "ConcurrentFormatProbe.kt"
+      ],
+      "status": "in_progress",
       "steps": [
         "设计与审查",
         "实现、自动化验证、独立审查",
