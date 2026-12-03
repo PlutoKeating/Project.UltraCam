@@ -32,13 +32,18 @@
         ".github/workflows/android.yml",
         "app/build.gradle.kts"
       ],
-      "status": "in_progress",
+      "status": "verified",
       "steps": [
         "Debug/Release 构建、签名验证、测试及截图"
       ],
       "verification": "Debug/Release 构建、签名验证、测试及截图",
-      "passes": false,
-      "evidence": null
+      "passes": true,
+      "evidence": {
+        "executedCommand": "./gradlew :app:assembleRelease; tools/release/prepare_assets.sh; GitHub Actions run 47146295485",
+        "evidenceSummary": "本机签名 Release 成功；package com.ultracam.app 1.0.0(1)，min33 target36，单一 RSA-2048 signer pin 7d496c...d5e5，APK SHA-256 6fcbafb7...344b9，内嵌 revision 85849b6；同 SHA tag CI run 47146295485 validation 通过。",
+        "reviewerVerdict": "APPROVE",
+        "verifiedAt": "2026-12-03T16:18:24.649Z"
+      }
     },
     {
       "id": "camera-acceptance",
@@ -53,7 +58,7 @@
       "verification": "并发及降级设备验收，有真机与成片证据",
       "passes": false,
       "evidence": null,
-      "blockedReason": "用户选择先完成本地开发。adb 仅连接 API 34 模拟器；需一台支持并发和一台仅支持降级的物理设备验证，模拟器不替代。"
+      "blockedReason": "用户禁止本轮启动或使用安卓虚拟机；当前无物理设备接入。至少需一台支持并发与一台仅支持降级的物理设备完成照片、四版式MP4、RAW、HDR、HEIF、后台/锁屏及恢复验收。"
     },
     {
       "id": "release-delivery",
@@ -83,7 +88,7 @@
         "core/camera/DualVideo",
         "CameraController.kt#video"
       ],
-      "status": "in_progress",
+      "status": "blocked",
       "steps": [
         "设计与审查",
         "实现、自动化验证、独立审查",
@@ -91,7 +96,8 @@
       ],
       "verification": "真实端口集成测试与设备产物验证",
       "passes": false,
-      "evidence": null
+      "evidence": null,
+      "blockedReason": "代码、宿主单测、截图、lint、构建与独立 review 已通过；但原验收要求真实 MP4 产物。用户禁止本轮虚拟机，且无物理设备接入，需真机解码四版式 MP4 后才能 verify。"
     },
     {
       "id": "concurrent-formats",
