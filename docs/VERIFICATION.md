@@ -1304,3 +1304,15 @@ bash tools/jvm_tests.sh
 - 本机签名 APK：`com.ultracam.app`、`versionName=1.0.0`、`versionCode=1`、minSdk 33、targetSdk 36；单一 RSA-2048 签名者，证书 SHA-256 `7D:49:6C:93:1A:E5:5C:1F:D5:FD:36:89:8F:F1:58:60:7E:95:C4:BE:FF:3E:1F:03:0D:66:D2:E8:A8:32:D5:E5`。
 - 资产：`UltraCam-1.0.0.apk`（36,440,518 bytes），SHA-256 `6fcbafb7df4e30b58ff124777953c4b3ac066e5007de2c11fe6697d04fc344b9`；另附 85-byte 校验文件。APK 内嵌 Git revision 与标签提交一致。
 - GitHub Release 状态：**Draft**、非 prerelease、非 latest，包含上述两个资产。物理设备门控完成并取得用户明确授权前不得公开。
+
+## 22. 核心拍照真机验收（2026-12-04）
+
+用户将本轮硬件验收收拢为「只验证普通拍照能否完成」，并明确禁止继续测试录像、RAW/HDR、降级注入、异常或压力场景。本节只证明该核心路径。
+
+- 设备：Xiaomi 2201123G，Android API 36；ADB 物理序列号 `e3832d36`。全程没有启动模拟器或虚拟机。
+- 安装包：签名 `v1.0.0`，应用报告 `versionName=1.0.0`、`versionCode=1`。
+- 行为：应用识别为顺序双摄普通照片模式；按界面正常完成后置快门、翻转确认和前置快门。
+- MediaStore：新增 `_id=162`、`UltraCam_20261204_010044.jpg`，目录 `Pictures/UltraCam/`，`is_pending=0`。
+- 读回：JPEG 1536×2048、459,880 bytes；SHA-256 `db26dbb63fc7eec7380589d5eb8820883efcb06ccd4db4a7086671faf11f1344`。文件头、Exif 和像素解码均有效。
+
+四版式 MP4、双路 DNG/JPEG_R、后台/锁屏和其他硬件组合没有在本轮执行，不能从本节推导为真机已验证。

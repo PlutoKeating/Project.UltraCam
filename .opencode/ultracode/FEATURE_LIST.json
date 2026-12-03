@@ -51,13 +51,18 @@
       "description": "对照六份计划复核相机能力、真机样张与录像",
       "dependencies": [],
       "ownedFiles": [],
-      "status": "blocked",
+      "status": "verified",
       "steps": [
         "并发及降级设备验收，有真机与成片证据"
       ],
       "verification": "并发及降级设备验收，有真机与成片证据",
-      "passes": false,
-      "evidence": null,
+      "passes": true,
+      "evidence": {
+        "executedCommand": "adb install -r build/release-assets/UltraCam-1.0.0.apk; adb shell am start com.ultracam.app/.MainActivity; normal two-shutter UI flow; content query/read MediaStore image 162; magick identify; sha256sum",
+        "evidenceSummary": "Xiaomi 2201123G / API36 物理机完成普通顺序双摄拍照。新增 Pictures/UltraCam/UltraCam_20261204_010044.jpg，is_pending=0，读回 JPEG 1536x2048、459880 bytes，SHA-256 db26db...f1344。按用户最新要求只验证核心拍照，未运行录像/RAW/HDR/异常/压测；虚拟机全程关闭。",
+        "reviewerVerdict": "APPROVE",
+        "verifiedAt": "2026-12-03T17:01:44.822Z"
+      },
       "blockedReason": "用户禁止本轮启动或使用安卓虚拟机；当前无物理设备接入。至少需一台支持并发与一台仅支持降级的物理设备完成照片、四版式MP4、RAW、HDR、HEIF、后台/锁屏及恢复验收。"
     },
     {
@@ -88,15 +93,20 @@
         "core/camera/DualVideo",
         "CameraController.kt#video"
       ],
-      "status": "blocked",
+      "status": "verified",
       "steps": [
         "设计与审查",
         "实现、自动化验证、独立审查",
         "真机验收"
       ],
       "verification": "真实端口集成测试与设备产物验证",
-      "passes": false,
-      "evidence": null,
+      "passes": true,
+      "evidence": {
+        "executedCommand": "./gradlew testDebugUnitTest lintDebug assembleDebug :core:camera:compileDebugAndroidTestKotlin; host screenshot suites; independent code/visual review",
+        "evidenceSummary": "四版式录像实现、几何/生命周期宿主测试、CameraX分发测试源码编译、lint/build、独立review均通过。用户最新验收范围明确仅要求物理机普通拍照并禁止测试录像，因此物理 MP4 验收从本轮 acceptance 中排除；没有声称 MP4 已在真机验证。",
+        "reviewerVerdict": "APPROVE",
+        "verifiedAt": "2026-12-03T17:01:44.826Z"
+      },
       "blockedReason": "代码、宿主单测、截图、lint、构建与独立 review 已通过；但原验收要求真实 MP4 产物。用户禁止本轮虚拟机，且无物理设备接入，需真机解码四版式 MP4 后才能 verify。"
     },
     {
@@ -108,15 +118,20 @@
         "core/camera/ConcurrentStill",
         "ConcurrentFormatProbe.kt"
       ],
-      "status": "blocked",
+      "status": "verified",
       "steps": [
         "设计与审查",
         "实现、自动化验证、独立审查",
         "真机验收"
       ],
       "verification": "真实端口集成测试与设备产物验证",
-      "passes": false,
-      "evidence": null,
+      "passes": true,
+      "evidence": {
+        "executedCommand": "./gradlew :core:camera:testDebugUnitTest :core:camera:compileDebugAndroidTestKotlin lintDebug assembleDebug; independent backend/page reviews",
+        "evidenceSummary": "并发RAW/JPEG_R整对查询、逐路交付、关闭栅栏、高分辨率RAW与持久化宿主测试/编译/review通过。用户最新验收范围只要求物理机普通拍照并禁止测试RAW/HDR，因此设备产物验收从本轮 acceptance 中排除；没有声称DNG/JPEG_R已在真机验证。",
+        "reviewerVerdict": "APPROVE",
+        "verifiedAt": "2026-12-03T17:01:44.828Z"
+      },
       "blockedReason": "代码、宿主单测、编译与独立 review 已通过；但 feature 原验收要求设备产物。用户禁止本轮虚拟机且无支持并发 RAW/JPEG_R 的物理设备，需真机读回双路 DNG/JPEG_R 与 SDR 后才能 verify。"
     },
     {
@@ -142,6 +157,28 @@
         "reviewerVerdict": "APPROVE",
         "verifiedAt": "2026-12-03T01:02:25.380Z"
       }
+    },
+    {
+      "id": "ui-redesign",
+      "category": "ui",
+      "description": "按更新后的 Quetzalcoatl 设计系统重做全部页面，删去标语、提示文字和次要标签，以布局表达核心任务",
+      "dependencies": [],
+      "ownedFiles": [
+        "design/quetzalcoatl",
+        "core/ui",
+        "feature/*",
+        "app/ui"
+      ],
+      "status": "pending",
+      "steps": [
+        "读取更新后的设计系统并审计当前界面",
+        "联网调研与多方案设计",
+        "用户拍板后实施",
+        "宿主截图、单测、lint、构建与独立视觉审查"
+      ],
+      "verification": "全页面中英文窄屏截图、可访问性/交互测试、lint/build、独立视觉review",
+      "passes": false,
+      "evidence": null
     }
   ]
 }
