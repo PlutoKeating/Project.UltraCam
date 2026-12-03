@@ -49,9 +49,7 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -63,72 +61,6 @@ enum class FlashSetting { AUTO, ON, OFF }
 internal fun recordingQualitySelector(): QualitySelector = QualitySelector.from(
     Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD),
 )
-
-internal class CurrentRecording<T> {
-    private var generation = 0L
-    var current: T? = null
-        private set
-
-    fun reserve(): Long = ++generation
-
-    fun attach(token: Long, value: T): Boolean {
-        if (token != generation) return false
-        current = value
-        return true
-    }
-
-    fun clear(token: Long): Boolean {
-        if (token != generation) return false
-        generation++
-        current = null
-        return true
-    }
-
-    fun current(token: Long): T? = current.takeIf { token == generation }
-
-    fun requestStop(token: Long, stop: (T) -> Unit): Boolean {
-        val active = current(token) ?: return false
-        stop(active)
-        return true
-    }
-
-    fun invalidate(): T? {
-        generation++
-        return current.also { current = null }
-    }
-}
-
-data class DualVideoProcessingFailure(
-    val sessionId: Long,
-    val cause: Throwable,
-)
-
-internal class DualVideoFailureState {
-    private val mutableFailure = MutableStateFlow<DualVideoProcessingFailure?>(null)
-    val failure: StateFlow<DualVideoProcessingFailure?> = mutableFailure.asStateFlow()
-    private var sessionId = 0L
-
-    @Synchronized
-    fun beginSession(): Long = ++sessionId
-
-    @Synchronized
-    fun invalidateSession() {
-        sessionId++
-    }
-
-    @Synchronized
-    fun report(sourceSessionId: Long, cause: Throwable): DualVideoProcessingFailure? {
-        if (sourceSessionId != sessionId) return null
-        return DualVideoProcessingFailure(sourceSessionId, cause).also { mutableFailure.value = it }
-    }
-
-    @Synchronized
-    fun acknowledge(expected: DualVideoProcessingFailure): Boolean {
-        if (mutableFailure.value !== expected) return false
-        mutableFailure.value = null
-        return true
-    }
-}
 
 enum class PreviewSlot { MAIN, PIP, COMPOSITE }
 
