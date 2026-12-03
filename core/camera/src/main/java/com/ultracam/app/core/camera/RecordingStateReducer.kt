@@ -136,7 +136,7 @@ object RecordingStateReducer {
     ): RecordingMachine {
         val partial = machine.partial ?: signal.file
         val state = machine.state.copy(outputFile = signal.file)
-        return if (machine.processingFailureSeen) {
+        return if (machine.processingFailureSeen || signal.processingFailed) {
             processingFailed(machine, state, partial).copy(
                 finalizeSeen = true,
                 bufferedFinalize = null,

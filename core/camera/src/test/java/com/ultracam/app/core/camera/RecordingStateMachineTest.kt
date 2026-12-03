@@ -145,6 +145,33 @@ class RecordingStateMachineTest {
     }
 
     @Test
+    fun `Finalize 携带处理失败快照时直接进入 FAILED`() {
+        val machine = RecordingStateReducer.reduce(
+            stoppingMachine(),
+            RecordingEvent.Signal(
+                RecordingSignal.Finalized(partial, 0, processingFailed = true),
+            ),
+        )
+
+        assertEquals(RecordingPhase.FAILED, machine.state.phase)
+        assertSame(partial, machine.state.outputFile)
+        assertEquals(RecordingFailure.Processing, machine.state.failure)
+        assertTrue(machine.finalizeSeen)
+    }
+
+    @Test
+    fun `Finalize 映射在回调时读取处理失败快照且正常路径保持 false`() {
+        var processingFailure: Throwable? = null
+
+        val normal = recordingFinalizedSignal(partial, errorCode = 0) { processingFailure }
+        processingFailure = IllegalStateException("GL failure")
+        val failed = recordingFinalizedSignal(partial, errorCode = 0) { processingFailure }
+
+        assertFalse(normal.processingFailed)
+        assertTrue(failed.processingFailed)
+    }
+
+    @Test
     fun `首个处理失败不被重复信号或迟到的 CameraX 错误覆盖`() {
         var machine = RecordingStateReducer.reduce(
             stoppingMachine(),

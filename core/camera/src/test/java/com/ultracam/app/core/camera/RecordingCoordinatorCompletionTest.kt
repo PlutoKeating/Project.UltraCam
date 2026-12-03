@@ -293,6 +293,26 @@ class RecordingCoordinatorCompletionTest {
     }
 
     @Test
+    fun `Finalize 自带处理失败快照时不等待 watcher 且不发布`() = runTest {
+        val order = mutableListOf<String>()
+        val camera = FakeCamera(order)
+        val wakeLock = FakeWakeLock(order)
+        val coordinator = newCoordinator(order, camera, wakeLock, backgroundScope)
+        coordinator.start(FakeOwner())
+        camera.signals.send(RecordingSignal.Started)
+        runCurrent()
+
+        camera.signals.send(RecordingSignal.Finalized(partial, 0, processingFailed = true))
+        runCurrent()
+
+        assertEquals(RecordingPhase.FAILED, coordinator.state.value.phase)
+        assertEquals(partial, coordinator.state.value.outputFile)
+        assertEquals(RecordingFailure.Processing, coordinator.state.value.failure)
+        assertFalse("finalizeReady" in order)
+        assertFalse("publishReady" in order)
+    }
+
+    @Test
     fun `partial 创建后调用方取消仍记录唯一文件并进入 FAILED`() = runTest {
         val order = mutableListOf<String>()
         val partialCreated = CompletableDeferred<Unit>()

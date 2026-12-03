@@ -381,7 +381,8 @@ sealed interface RecordingSignal {
     data object Started
     data class Status(val elapsedNanos: Long)
     data object ProcessingFailed
-    data class Finalized(val file: File, val errorCode: Int)
+    data class Finalized(val file: File, val errorCode: Int,
+                         val processingFailed: Boolean = false)
 }
 sealed interface RecordingEvent {
     data object Start; data class PartialReady(val file: File); data class Signal(val signal: RecordingSignal)
@@ -436,8 +437,10 @@ class RecordingSessionCoordinator(
 `active` 与采集 job 在同一次加锁内赋值，STARTING 期间的 `stop()` 只置 request，不直接调 `stopRecording()`；
 completion 在 coordinator 自己的 `scope` 中启动，调用方 job 被取消不打断收尾，清理走 `NonCancellable`。
 自发 Finalize 先于停止请求时暂存并在 `Stop` 时重放；20 秒等待超时进入 `FAILED` 且保留 `.partial`。
-双摄处理器失败先发 `ProcessingFailed` 并请求 CameraX 停止；只有真实 `Finalize` 才结束事件流。即使
-CameraX 随后返回错误码 0，状态仍以首个处理失败裁决为 `FAILED`，保留 `.partial` 且不发布到 MediaStore。
+双摄处理器失败先发 `ProcessingFailed` 并请求 CameraX 停止；只有真实 `Finalize` 才结束事件流。
+Finalize 回调同步读取处理器当前失败并写入 `Finalized.processingFailed`，因此即使回调先于 failure watcher、
+随后关闭事件流，错误码 0 仍以处理失败裁决为 `FAILED`，保留 `.partial` 且不发布到 MediaStore；
+独立的 `ProcessingFailed` 继续覆盖先到路径。
 所有终态（含 `SAVED`）先由 `finish()` 释放 wake lock / 通知 / 相机，再发布状态供页面用自己的 owner 重开预览。
 ACTION_STOP 到达时若已是终态则 `stopSelf()`，不让 FGS 空转。`outputFile` 在 `FAILED` 时绝不为空。
 
