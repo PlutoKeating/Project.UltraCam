@@ -9,13 +9,18 @@
         "core/style",
         "feature/capture/src/main/java/com/ultracam/app/feature/capture/LutPreload.kt"
       ],
-      "status": "in_progress",
+      "status": "verified",
       "steps": [
         "性能计划 Tasks 2–4 指定测试、集成路径与审查"
       ],
       "verification": "性能计划 Tasks 2–4 指定测试、集成路径与审查",
-      "passes": false,
-      "evidence": null
+      "passes": true,
+      "evidence": {
+        "executedCommand": "git archive 9cf487b | isolated host; ./gradlew --offline --no-build-cache -Pkotlin.incremental=false testDebugUnitTest lintDebug assembleDebug + screenshot suites + compileDebugAndroidTestKotlin; DSH_OUTPUT_DIR=/dev/shm/... python3 tools/typecheck.py; bash tools/jvm_tests.sh",
+        "evidenceSummary": "隔离宿主门控：Gradle 644/644 tasks；JVM 335/335；截图 capture 11/11、gallery 9/9、settings 6/6；lint 0 error；typecheck 110 Kotlin；offline JVM 248/248。LUT preload、采样、JPEG后台复制均获独立 reviewer APPROVE。未运行设备或虚拟机。",
+        "reviewerVerdict": "APPROVE",
+        "verifiedAt": "2026-12-03T15:41:24.102Z"
+      }
     },
     {
       "id": "release-engineering",

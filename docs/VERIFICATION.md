@@ -1293,5 +1293,6 @@ bash tools/jvm_tests.sh
 本节是双摄录像与并发高级原片的当前状态入口；第 14、19 节继续保留为改动前历史。
 
 1. **实现接线**：`DualVideoEffect` / `DualVideoProcessor` 已接入 CameraX Preview 与 Recorder 的共享输出，支持角落画中画、上下分屏、左右分屏、全幅叠化；开录前可调整，STARTING / RECORDING / FINALIZING 期间锁定。`AppGraph` 已组装 `CameraHandoff` 与 `ConcurrentStillCapturer`；并发 RAW/JPEG_R 通过 `onFramesReady` 把非空帧快照交给独立持久化 job，`closeConfirmed=false` 时禁止回退和下一次相机打开。
-2. **宿主 JVM 证据**：现有本地 Gradle 报告记录 `DualVideoGeometryTest` 2 项与 `DualVideoLifecycleTest` 6 项，共 **8/8**；覆盖分屏居中裁切/比例，以及首帧失败、EGL 初始化失败、资源释放、录制前处理器失败、迟到 Finalize 和处理失败后的真实 Finalize 收口。本次文档同步未重跑这些测试。
-3. **Android 与物理设备待验**：`DualVideoMp4Test`、`DualVideoCameraXDistributionTest` 等 Android 测试源码已存在，本批次未执行，不能记录为通过；本批次未使用物理设备。四版式 MP4 解码、Preview 摘除后继续编码、旋转/镜像、音轨、锁屏/后台、CameraX/HAL 与双路 DNG/JPEG_R 仍按[第 5 节](#5-真机验收清单)和[第 9.3 节](#93-真机门控未执行不能由模拟器结果替代)验收。
+2. **宿主 JVM 证据**：`DualVideoGeometryTest` 2 项与 `DualVideoLifecycleTest` 6 项，共 **8/8**；覆盖分屏居中裁切/比例，以及首帧失败、EGL 初始化失败、资源释放、录制前处理器失败、迟到 Finalize 和处理失败后的真实 Finalize 收口。
+3. **最终宿主门控（提交 `9cf487b`）**：从 `git archive HEAD` 解出的全新目录执行 `testDebugUnitTest lintDebug assembleDebug`、三组截图任务和 app/camera/capture 的 Android 测试源码编译，Gradle **644/644 tasks** 成功；JVM 单测 **335/335**，截图 capture **11/11**、gallery **9/9**、settings **6/6**，Lint **0 error**。`typecheck.py` 编译 110 个 Kotlin 文件，`jvm_tests.sh` **248/248**；发布 workflow 静态检查与发布脚本测试 **4/4**。全程未启动设备、ADB、模拟器或虚拟机。
+4. **Android 与物理设备待验**：`DualVideoMp4Test`、`DualVideoCameraXDistributionTest` 等 Android 测试源码已编译但未执行，不能记录为通过；本批次未使用物理设备。四版式 MP4 解码、Preview 摘除后继续编码、旋转/镜像、音轨、锁屏/后台、CameraX/HAL 与双路 DNG/JPEG_R 仍按[第 5 节](#5-真机验收清单)和[第 9.3 节](#93-真机门控未执行不能由模拟器结果替代)验收。
