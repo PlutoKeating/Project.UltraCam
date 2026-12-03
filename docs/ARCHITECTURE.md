@@ -1,6 +1,6 @@
 # 架构设计
 
-> v3（2026-11-30，多模块收口）。依据见 [RESEARCH.md](RESEARCH.md)。「已确认决策」由人类在需求确认轮拍板；实现期调整与当前 Gradle 模块边界以本文件为准。
+> 模块边界与运行时管线。平台背景见 [RESEARCH.md](RESEARCH.md)，录像及高级原片的验收条件见[双摄输出设计](superpowers/specs/2026-12-03-dual-output-design.md)。
 
 ---
 
@@ -23,7 +23,7 @@
 |---|---|---|
 | 1 | 设备范围 | 通用探测 + 重点机型优化；首选验证机型为小米/OPPO/vivo/一加等国产旗舰（确切型号以 M1 能力报告为准）；不支持时降级 |
 | 2 | 照片产物 | 合成图 + 后台保留两张原图 + sidecar，可事后重排/换风格 |
-| 3 | 版式 | 角落小窗（可拖动/缩放/换主次）、上下/左右分屏、圆角描边阴影、预设模板 |
+| 3 | 版式 | 角落小窗、上下分屏、左右分屏、全幅叠化；可换主次 |
 | 4 | 首版范围 | 照片 PiP + 风格 + 相册；录像、手动参数、RAW/HDR/HEIF、水印、LUT 导入均纳入路线 |
 | 5 | 风格 | 8–10 款自研风格 + 强度 + 质感（柔肤/光晕/底片）+ 颗粒 + `.cube` 导入 |
 | 6 | 参数来源 | 公开资料 + 社区 LUT 近似复刻，自研命名，不逆向 Apple 私有资产 |
@@ -42,8 +42,8 @@
 | # | 调整 | 原因 |
 |---|---|---|
 | 16 | 去掉 Hilt，改显式依赖图 `AppGraph` | 应用只有十来个进程级单例；Hilt 需要 KSP + Gradle 插件，与 Compose 编译器、AGP 的版本三角是本项目最不可控的构建风险。手写图零插件、可读、启动更快，模块化后仍由 `app` 统一组装。 |
-| 17 | 合成与调色统一走 CPU 像素管线，不用 OpenGL | 一台设备上 GPU 路径失败就整条链路失败；而 CPU 路径与风格缩略图、相册再编辑**共用同一份像素运算**，「预览/成片/再编辑」观感天然一致。实测 300 万像素单次成片约 1–2 秒，可接受；优化手段（多线程分块、原地处理）留在需要时再做。 |
-| 18 | 取景实时风格用 RenderEffect 色彩矩阵近似，不用 `CameraEffect` + SurfaceProcessor | CameraX 1.7 的 `CameraEffect` 构造函数是 `@RestrictTo(LIBRARY_GROUP)`，第三方无法实现自己的 SurfaceProcessor 效果；系统 `HeifWriter` 同样不是公开 API。取景近似留在 RenderEffect，HEIF 导出则使用 `androidx.heifwriter` 的公开封装，见 §6。 |
+| 17 | 照片合成与调色走 CPU 像素管线 | 风格缩略图与相册再编辑复用照片渲染器；视频版式由独立的 GL 处理器完成。 |
+| 18 | 取景调色用 RenderEffect 色彩矩阵近似 | 显示色调趋势；完整 LUT、质感和颗粒留在照片渲染路径。视频的 CameraEffect 负责版式。 |
 
 ---
 
@@ -139,7 +139,7 @@ captures/references.json         （临时文件 + 原子替换）
 
 **不变式**：
 
-- 预览叠加层、照片合成、视频合成共享同一份 `CompositeLayout` / `StyleParams` 快照；快门瞬间各取一次快照。
+- 照片与视频使用 `CompositeLayout` 表达同一套版式；照片管线另取 `StyleParams`，视频布局处理器不烘焙照片风格。
 - 合成在 CPU（`StyleRasterizer` + `PixelCompositor`）完成，跑在 `Dispatchers.Default`，不落中间文件，不阻塞主线程。
 - 任何一步失败都必须产出可用产物（至少一张单摄照片），不允许静默丢片：两路中任一路成功就按单图落盘并说明失败的是哪一路；顺序拍摄第二张失败时保住第一张，单图保存也失败时留在翻转步骤供重试。
 - HDR 原片先发布、SDR 处理版后走私有原图事务；SDR 失败不回滚已发布的 HDR 原片，重试复用同一 URI。
@@ -149,7 +149,9 @@ captures/references.json         （临时文件 + 原子替换）
 
 ## 5. 双摄视频管线
 
-单会话合成模式：两个 `SingleCameraConfig` 按固定 `[BACK, FRONT]` 顺序绑定设备探测出的真实相机 ID，共享 `Preview` + `VideoCapture`；`videoLayerRoles()` 决定该顺序对应的全屏/叠加层，`CompositionSettings` 控制 PiP。拖动、缩放与主次互换只调 `setCompositionSettings()`，不重建会话；音频单轨 AAC。只有 `CaptureSessionState.dualVideoAllowed`（`CONCURRENT` 且未运行时降级）时才传并发 pair；关闭双摄或已降级时绑定单后置，单后置录像仍可用。只有小窗与叠化能一一映射到 `CompositionSettings`；`TOP_BOTTOM`/`LEFT_RIGHT` 在合成模式里无法真实表达，取景页用 `LayoutNotice.VIDEO_UNSUPPORTED` 显示明确说明，不按小窗静默输出。只有双摄合成视频的版式提交（手势松手、版式切换、开录前）才走 `CompositionSettingsRecorder`，生产委托 `CameraController.updateComposition`；单后置视频没有 composition，绝不调用 recorder，也不因分屏禁用快门。
+`CameraController.openVideo` 将探测到的 BACK、FRONT 两个 ID 绑定到同一 `UseCaseGroup`，内含 `Preview`、`VideoCapture<Recorder>` 和同时面向两者的 `DualVideoEffect`。两个 `SingleCameraConfig` 的 `CompositionSettings` 固定把后置放入中间纹理左半区、前置放入右半区。`DualVideoProcessor` 再按照片共用的 `CompositeGeometry` 重取样：小窗、上下分屏、左右分屏或全幅叠化。分屏为每路独立居中裁切，不把压缩后的中间纹理直接送给编码器。处理器输入、输出 Surface 未在绑定时限内就绪则报错。
+
+只有协商允许双摄且未运行时降级时才传入 pair；否则绑定单后置，绕过合成器。双摄开录前可换版式、拖动缩放小窗及交换主次；`updateComposition` 更新处理器的布局快照，不交换物理 ID 或重绑。Service 开录时接收所选布局。STARTING、RECORDING、FINALIZING 期间页面拒绝修改版式与主次，终态后可再改。
 
 录像落盘走消费方定义的 `RecordingPersistence` 端口（`core:camera`），由 `core:storage` 的 `CapturePersistenceService` 实现：CameraX 写私有 `.partial`，Finalize 后同目录原子 rename 为 `.ready`，再以 `UltraCam_<captureId>.mp4` 确定性发布到 `DCIM/UltraCam`。发布账本先写 captureId/capturedAt/hasAudio，成功后再补尺寸与 URI；账本用临时文件原子替换。失败保留 `.ready` 并允许重试，不可播放的 partial 隔离到 `.corrupt` 而不删除；任何路径都不留下永久 `IS_PENDING`，重复发布不会新增 MediaStore 行。进程重启时按账本幂等恢复为 PUBLISHED / READY / CORRUPT。
 
@@ -170,9 +172,11 @@ data class StyleParams(
 )
 ```
 
-**渲染顺序**：线性化 → 色调曲线 → 色温/色相 → 3D LUT（33³/65³，四面体插值）→ 质感 → 颗粒 → 按强度混合 → sRGB。
+**照片渲染顺序**：分离色调 → 颜色矩阵 → 曲线 → 3D LUT（33³/65³，四面体插值）→ 质感 → 暗角 → 颗粒 → 按强度与原片混合。
 
 **取景预览**：`View.setRenderEffect(RenderEffect.createColorFilterEffect(ColorMatrixColorFilter))`，矩阵由 `PreviewGrade` 从同一份 `StyleLook` 折算（曲线的中间调斜率并入对比度、黑位偏移并入亮度）。它不包含 3D LUT、质感、颗粒与暗角，所以风格条里每一格都用真实取景帧做一次完整 CPU 渲染，让用户在拍之前看到准确结果。
+
+**加载边界**：拍摄页在 IO 上刷新风格索引。`StyleRepository.preload` 在后台读取并解析选中、可见及下一项的 LUT，页面窗口最多保留 4 项。窗口变化会取消旧任务；Compose 只读取 `CaptureUiState.loadedLuts`。预加载不改变实时预览的矩阵算法。
 
 **相册再编辑**：同一套 CPU 管线按新参数重渲染，复用同一份 `StyleParams` 与 LUT 资产；不再单独维护 AGSL 版本，避免三套实现互相漂移。
 
@@ -191,19 +195,22 @@ data class StyleParams(
 
 降级必须：说明原因、写诊断日志、同会话内记住选择不反复试探。`CaptureSessionReducer` 是有效会话状态的唯一裁决点：绑定失败或看门狗报错都会设置持久 `runtimeDegraded`，之后重新协商、切换照片/视频都只按当前能力退到 `SEQUENTIAL` 或 `SINGLE_BACK`，不再尝试 `CONCURRENT`；fallback 再失败直接显示错误。看门狗观察本会话绑定的全部物理 `CameraInfo.cameraState`，由 `WatchdogPolicy` 判定是否有已关闭且带原因的相机；录制中降级只走停止/Finalize，不中途重绑。
 
-**格式能力矩阵**：能力分为 `VERIFIED` / `DECLARED` / `UNVERIFIED` / `UNSUPPORTED`，由 `CameraCapabilities.formats` 与 `ultraHdrRoles` 携带。`VERIFIED` 只能来自 API 35+ 的精确 per-camera session 查询或单摄真实绑定成功；它证明的是「该相机单独以该格式建流」，**不证明前后摄能同时以该格式出流**，并发 RAW/JPEG_R 仍需独立的并发证据。API 33/34 或查询不可用时并发 RAW / JPEG_R 标为 `UNVERIFIED` 并禁用，绝不按 HAL 声明伪造并发高阶格式。
+**格式能力矩阵**：`CameraCapabilities.formats` 区分声明、配置通过、未验证及不支持。Camera2 的 `isConcurrentSessionConfigurationSupported` 自 API 30 提供；应用 minSdk 33，因此 RAW 无需等待 API 35，JPEG_R 仍需 API 34+。后置与前置 ID、输出格式、每路尺寸和 Surface 必须成对获准；两个单摄声明或普通 JPEG 绑定均不能打开双路高级原片。RAW 和 HDR 分开查询、分开拍摄。
 
 | 输出 | 单摄 | 并发双摄 | 顺序双摄 | 处理与产物 |
 |---|---|---|---|---|
 | SDR JPEG | 支持 | 支持 | 支持 | 应用风格/水印/镜像；可再编辑事务 |
 | HEIF | 编码器+解码器门控 | 同左 | 同左 | 从处理后 Bitmap 编码；首版不承诺 gain-map HDR HEIF |
-| RAW DNG | 按角色能力门控 | 精确 session 门控（未接线） | 支持，明确标注 | DNG 保持原始；每路一个文件 |
-| Ultra HDR JPEG_R | API 34+ 且角色声明 | 精确 session 门控（未接线） | 主画面按角色门控 | HDR 原片 + SDR 处理版；`ultraHdrRoles` 按实际主画面角色判断 |
-| MP4 | 支持（无 composition，不受版式限制） | 已验证并发支持 | 不支持 | CameraX 合成模式；仅小窗/叠化，分屏被拒绝（快门禁用 + 说明） |
+| RAW DNG | 默认后置支持 RAW | 整对 RAW_SENSOR 输出通过查询 | 按能力回退 | 每路精确匹配本镜头的传感器时间戳与元数据再生成 DNG |
+| Ultra HDR JPEG_R | API 34+ 且角色声明 | API 34+、整对 JPEG_R 输出通过查询 | 主次按角色门控 | 逐路实测增益图后发布 HDR 原片；可解码基础图参与独立 SDR 输出 |
+| MP4 | 单后置，不合成 | 双摄绑定且效果 Surface 就绪 | 不支持顺序录像 | 两路合为一条视频，支持全部四种版式 |
+
+高级原片快门先停看门狗，在同一相机租约内解绑 CameraX 并有界等待旧相机关闭，再交给 Camera2。两台设备都打开后才配置会话，两边都配置好才提交请求，然后按角色等待结果。未提交任何请求时，RAW 可走顺序路径，HDR 可回普通双摄 JPEG。已有请求获准时不补拍：保留成功原片，分别报告缺帧、缺增益图或保存失败。HDR 仅返回一张可解码基础图时，SDR 只保存该路。取景由仍附着的当前页面恢复。
 
 ## 8. 线程与生命周期
 
 - 相机操作走 CameraX executor；CPU 像素运算走 `Dispatchers.Default`；编码在并发度 1 的受控池（避免大图 OOM）。
+- CameraX 静态 JPEG 回调使用可注入的调度器（默认 `Dispatchers.IO`）提供的 executor，在回调内复制字节并关闭 `ImageProxy`。即使请求取消后才收到图像，也会关闭而不复制。
 - 全部 bind/unbind 由 `CameraSession.withLease` 串行化并限定在 `Dispatchers.Main`；provider 初始化用独立 Mutex，避免租约内调用 `provider()` 自锁。`CameraController` 的 `openPhoto/openVideo/bindLens/release` 与 `RawCapturer.captureDng` 都在租约内执行，租约内调用 `releaseLocked()`，禁止嵌套。
 - `AppGraph` 持有进程级 `CameraSession`，后者独占 `ProcessCameraProvider`，**不放进 ViewModel**；feature ViewModel 只编排会话、设置与页面状态。
 - `unbindAll()` 是进程级操作，全局唯一 owner 是 `CameraSession` / `CameraController`。
@@ -222,7 +229,7 @@ data class StyleParams(
 
 - 构建：JDK 17、AGP 9.5.3、Gradle 9.9.3、Kotlin 2.4.21、Compose BOM 2026.11.01、CameraX 1.7.0、compileSdk 37.1 / minSdk 33 / targetSdk 36。见 [QUICK_START.md](QUICK_START.md)。
 - 根任务门控：先将 `JAVA_HOME` 指向 JDK 17，再执行 `./gradlew testDebugUnitTest lintDebug assembleDebug`；离线补充检查为 `python3 tools/typecheck.py` 与 `bash tools/jvm_tests.sh`。
-- 可选 CI 模板：`docs/ci/android.yml`，启用后使用同样的三个根任务并上传 APK、测试与 lint 报告。
+- `.github/workflows/android.yml` 在云端运行三个根任务和截图验证；签名密钥保留在维护者设备，发布脚本校验同一提交的 CI 结果、本机 APK 与摘要，再创建草稿。
 - 验证分层：Gradle 单元测试与 lint → Compose 截图基线（AGP 9.5 test suites，3 个页面 × 6 种宽度/字号/语言组合）→ 离线类型检查 / 纯 JVM 测试 → 仪器测试（Compose 界面契约、录像状态机、照片恢复与事务，API 34 模拟器为 smoke）→ 真机手动验收（HAL、格式、锁屏、通知栏、来电、低存储）。当前环境与结果见 [VERIFICATION.md](VERIFICATION.md)。模拟器只证明界面、状态投影与文件事务，不替代真机 HAL / 格式 / 稳定性结论。
 
 ## 11. 路线图
@@ -237,4 +244,4 @@ data class StyleParams(
 | M6 视频 | 合成模式 + 拖动 PiP + 录制 | 原型已实现，发布加固中 |
 | M7 进阶 | RAW(DNG)、Ultra HDR、HEIF、水印、LUT 导入 | 原型已实现，发布加固中 |
 
-> M1–M7 原型已实现，发布加固中。双摄录像等已知阻断缺陷尚未解决，代码存在不等于可发布完成。M3 是「设备能力」风险最高的一步，M1 的能力报告就是为了提前暴露它。
+> 双摄录像布局、后台连续性及两路高级原片须按[真机清单](VERIFICATION.md#5-真机验收清单)核对实际媒体文件。

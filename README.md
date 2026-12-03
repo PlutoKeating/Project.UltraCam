@@ -21,7 +21,7 @@
 它不是 Apple 产品的移植，也不包含 Apple 的任何私有参数或 LUT。
 
 > [!NOTE]
-> M1–M7 原型已实现，发布加固中；双摄录像等已知阻断缺陷尚未解决。多模块 Gradle 测试（244 项）、Compose 截图基线（拍摄、相册栅格、设置各 6 种宽度/字号/语言组合，详情页 3 种状态，共 21 张）、lint（0 error）与 Debug APK 构建通过，代码存在不等于可发布完成。本仓库不含真机样张。构建与自检命令见 [QUICK_START](docs/QUICK_START.md)，验证记录见 [VERIFICATION](docs/VERIFICATION.md)。
+> M1–M7 原型正在做发布验证。244 项 Gradle 测试、21 张截图、lint 0 error 与 Debug APK 是历史基线。本轮双摄录像和高级原片仍需真机读回验收。本仓库不含真机样张；构建见 [QUICK_START](docs/QUICK_START.md)，各批次结果见 [VERIFICATION](docs/VERIFICATION.md)。
 
 ## 为什么又造一个相机 App
 
@@ -41,11 +41,11 @@ UltraCam 补的就是这块空白：把**照片级**的前后同框做成可复�
 
 ### 一次快门，两个世界
 
-按下快门，前后两路同时曝光，应用内合成一张成品。副画面带圆角、描边和可选叠化，不是生硬的矩形贴图。
+并发机型上，一次快门分别向前后镜头发起拍摄，再由应用合成。两路不保证同一瞬间曝光。
 
 ### iPhone 风格，不叫 iPhone 的名字
 
-10 款自研风格走的是同一套参数模型：色调曲线 + 3D LUT + 质感（柔肤/光晕/底片）+ 颗粒，再按强度混合。取景时实时预览色彩走向，风格条里每一格都是把你此刻的画面真的渲染一遍——成片用的就是同一套像素运算，拍完还能改。
+10 款自研风格共享曲线、色温、质感与颗粒参数，也可导入 `.cube` 查找表（LUT）。拍摄页在后台预加载选中项及附近的 LUT；实时取景只用色彩矩阵近似，不逐像素应用 LUT。看导入效果请对照风格缩略图和处理后的照片，两者走完整像素管线。
 
 ### 拍坏了，还能改
 
@@ -58,7 +58,9 @@ UltraCam 补的就是这块空白：把**照片级**的前后同框做成可复�
 | 角落画中画 | 默认形态，最接近 iPhone 的观感 |
 | 上下分屏 | 双人对话、Vlog 站位 |
 | 左右分屏 | 前后面平行叙事 |
-| 预设模板 | 杂志框、拍立得、胶片边，适合直接发社交平台 |
+| 全幅叠化 | 两路铺满画面，以透明度叠加 |
+
+双摄录像也使用这四种版式。开录前可换版式或主次，分屏会分别居中裁切两路画面。开始录制至收尾期间锁定版式，停止后再改。单后置录像始终是单画面。
 
 ## 界面长什么样
 
@@ -70,9 +72,9 @@ UltraCam 补的就是这块空白：把**照片级**的前后同框做成可复�
 
 ![一次快门的完整旅程](docs/assets/flow.svg)
 
-<sub>照片走两路采集再合成；视频才使用官方合成模式。</sub>
+<sub>照片采集两路静态图像，再在应用内合成。</sub>
 
-关键取舍：**照片与视频走两条不同的管线**。照片必须两路拍摄后由应用侧合成——因为 CameraX 的官方合成模式只支持预览和视频，不支持静态拍照。视频才直接使用官方的 `CompositionSettings` 出单条 MP4。
+照片在后台复制 CameraX 返回的 JPEG 字节，再由 CPU 合成。双摄视频把真实后置、前置相机分别绑定到中间纹理的左右半区；同一个处理器按所选版式重新取样，向取景与 CameraX Recorder 提供合成画面，最终保存一条 MP4。
 
 ## 架构全景
 
@@ -121,6 +123,8 @@ feature/capabilities/  设备能力报告
 
 任何一级不可用，都会明确告诉你原因，而不是悄悄拍出一张糊图。
 
+双路 DNG 和双路 Ultra HDR 是独立的快门路径。相机必须通过 Camera2 对该格式、两个真实 ID 与输出尺寸的整对配置查询；RAW 可在本项目支持的 Android 13+ 上查询，JPEG_R 还要求 Android 14+。高级原片拍摄会短暂中断取景。未获准时 RAW 按能力顺序拍摄或只拍后置，HDR 回普通双摄；若请求已经提交，只保留成功路并报告缺失，不补拍。只有实含增益图的 JPEG_R 才保存为 HDR 原片，风格与水印留给独立的 SDR 处理版。
+
 ## 安装
 
 目前没有发布 Release，请从源码构建（需要 JDK 17 与 Android SDK；Android Studio 可选）：
@@ -134,7 +138,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 没有 adb？把 `app-debug.apk` 拷进手机，用文件管理器点击安装。
 
-首启先显示相机权限说明，点按主按钮后才弹出系统授权；首次拒绝仍可重试，只有永久拒绝时主按钮才变成「去系统设置开启」。授予后进入取景页；麦克风拒绝只影响录像声音。顶栏第二行从左到右是手动、闪光灯、设备能力、设置、相册五枚控件，第三个九宫格按钮就是「设备能力报告」，显示本机是否支持前后并发、并发可用分辨率、RAW/HDR/HEIF 支持情况——这是双摄能否工作的唯一依据。
+首启先显示相机权限说明，点按主按钮后才弹出系统授权；首次拒绝仍可重试，永久拒绝时请去系统设置开启。麦克风拒绝只影响录像声音。取景页顶栏第二行的第三个按钮打开「设备能力报告」；报告列出声明和配置查询结果，最终以绑定成功及实际保存的文件为准。
 
 ## 技术栈
 
@@ -158,7 +162,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | M6 | 双摄录像（合成模式 + 拖动画中画） | 原型已实现，发布加固中 |
 | M7 | RAW（DNG）、Ultra HDR、HEIF 导出、水印、`.cube` 导入 | 原型已实现，发布加固中 |
 
-> M1–M7 原型已实现，发布加固中。双摄录像等已知阻断缺陷尚未解决；代码、静态校验与单元测试通过不等于可发布完成。真机行为需按 [VERIFICATION](docs/VERIFICATION.md) 的清单验收。
+> 真机行为需按 [VERIFICATION](docs/VERIFICATION.md) 的清单验收，特别是预览与解码 MP4 的版式、锁屏录制及两路高级原片。
 
 ## 常见问题
 
@@ -217,6 +221,12 @@ AOSP 相机逻辑、CameraX 等依赖均为 Apache-2.0，与 AGPL-3.0 兼容。�
 The iPhone's Dual Capture is video-only, and OEM "dual view" modes are private to their own camera apps. UltraCam builds the missing piece in the open: photo-grade front+back compositing, with a truthful capability probe and a sequential-capture fallback for devices that lack concurrent streaming.
 
 The repository contains 12 Gradle modules: one `app` assembly module, seven `core/*` modules, and four `feature/*` modules. Features depend on core modules; the app owns navigation and the explicit `AppGraph`.
+
+Dual video offers corner PiP, top/bottom split, left/right split and full-frame blend. Fixed rear/front inputs feed one layout processor for preview and MP4. Splits center-crop each view. Choose the layout and primary lens before recording; both stay locked through finalization. Rear-only video has no second layer.
+
+Concurrent originals require a Camera2 query for the **pair** of camera IDs and outputs: RAW on Android 13+ within this app, JPEG_R on Android 14+. These are separate shutter actions. Before submission RAW can fall back to sequential or rear-only capture; HDR can fall back to ordinary dual JPEG. After submission the app keeps successful originals without reshooting a missing view. Only files with a gain map are published as HDR; the styled composite is SDR. Device validation requires reading back the originals and the MP4.
+
+CameraX photo callbacks copy JPEG bytes off the main thread. The capture screen preloads a bounded window of imported LUTs in the background. Live grading is a color-matrix approximation; photo thumbnails and processed photos use the full LUT.
 
 Licensed under AGPL-3.0. Not affiliated with Apple; no Apple assets or parameters are used.
 

@@ -108,16 +108,16 @@ data class FormatCapability(val level: CapabilityLevel, val reason: String?)  //
 
 | 等级 | 含义 | 界面/门控 |
 |---|---|---|
-| `VERIFIED` | API 35+ 精确 per-camera session 查询，或单摄真实绑定成功；**不证明两台相机能同时以该格式出流** | 允许对应格式；并发高阶格式仍需独立的并发证据 |
+| `VERIFIED` | 对应格式通过整对 Camera2 配置查询；并发 JPEG 也可由实际并发照片绑定成功确认 | 仅允许已验证组合，不跨格式推广 |
 | `DECLARED` | HAL 声明但尚未在本机验证 | 允许普通路径；并发高阶格式仍需精确查询 |
-| `UNVERIFIED` | 已声明但平台无法验证（API 33/34 的并发高阶格式） | 禁用并发 RAW/JPEG_R，不伪造能力 |
+| `UNVERIFIED` | 声明存在，但整对查询被拒或无有效结果 | 不启用对应的并发高级格式 |
 | `UNSUPPORTED` | 声明缺失或编码器不存在 | 禁用入口并给出原因码 |
 
-- 单摄、顺序双摄的 RAW / Ultra HDR 按镜头角色与 API 等级门控；双 RAW 只提供明确标注的 `SEQUENTIAL_DUAL`，并发 RAW 未开放。
-- 并发 JPEG_R 需要 API 35+ 且 `INFO_SESSION_CONFIGURATION_QUERY_VERSION` 可用的精确 session 查询；否则 `HdrGateReason.CONCURRENT_NOT_WIRED` 关闭并发 HDR。
+- `ConcurrentFormatProbe` 使用 Camera2 整对查询（平台 API 30+，项目 minSdk 33），按真实相机 ID、同一格式和各自可用尺寸组合探测。RAW_SENSOR 与 JPEG_R 分别判定；JPEG_R 需 API 34+。
+- 单摄与顺序拍摄按镜头角色声明门控；并发高级格式还要求该格式为 `VERIFIED`。未通过并发 JPEG_R 的设备使用普通 JPEG 并给出 HDR 原因。
 - HEIF 同时要求系统存在 HEVC 编码器且 `ImageDecoder` 支持 `image/heic`；任一缺失即 `UNSUPPORTED`，设置页与能力报告共用同一结论。
 - 模拟器或单台设备的探测结果不能升级为其他机型的 `VERIFIED`。
-- 精确 session 查询证明的是「该相机单独以该格式建流」；它不等价于前后摄同时以该格式出流。并发 RAW/JPEG_R 仍需专门的并发验证，未验证即禁用。
+- 配置查询不验证成片内容；DNG 仍需匹配元数据，JPEG_R 仍需在实收字节中检查增益图。
 
 ```kotlin
 data class RawCameraTarget(val cameraId: String, val role: LensRole)
@@ -228,7 +228,7 @@ object WatchdogPolicy { fun reasonFor(states: List<WatchdogCameraState>): Degrad
 `CaptureSessionReducer` 是会话有效状态的唯一裁决点：运行时降级在整段会话内持久，
 再次协商或切换照片/视频都不会重试并发；视频或没有前置时退到 `SINGLE_BACK`，
 照片且有前置时退到 `SEQUENTIAL`。`degradedFromConcurrent = true` 时界面**必须**说明原因。
-`dualVideoAllowed` 只在真正拿到并发会话时为真；关闭双摄或已降级时仍可录制单后置视频。
+`dualVideoAllowed` 表示可尝试并发视频；是否绑定成功由 `openVideo` 裁决。关闭双摄或已降级时仍可录制单后置视频。
 
 ```kotlin
 class CameraSession(context: Context) {
@@ -237,7 +237,8 @@ class CameraSession(context: Context) {
     fun unbindAll()
 }
 
-class CameraController(context: Context, session: CameraSession) {
+class CameraController(context: Context, session: CameraSession,
+                       captureDispatcher: CoroutineDispatcher = Dispatchers.IO) {
     val mode: CaptureMode; val primaryRole: LensRole; val activeCamera: Camera?
     val activeCameraInfos: List<CameraInfo>   // 并发=选中的两个物理相机；单摄=activeCamera.cameraInfo
     suspend fun openPhoto(owner, host: CameraPreviewHost, mode: CaptureMode,
@@ -247,8 +248,9 @@ class CameraController(context: Context, session: CameraSession) {
                          ultraHdr: Boolean = false)          // 顺序拍摄翻转镜头
     suspend fun captureBoth(flash: FlashSetting): CapturePairResult
     suspend fun captureOne(flash: FlashSetting): Shot
-    suspend fun openVideo(owner, host, pair: ConcurrentPair?, layout: CompositeLayout): Boolean
-    suspend fun startRecording(); suspend fun stopRecording(): Uri
+    suspend fun openVideo(owner: LifecycleOwner, pair: ConcurrentPair?, layout: CompositeLayout): Boolean
+    fun startRecording(file: File, withAudio: Boolean): Flow<RecordingSignal>
+    suspend fun stopRecording()
     suspend fun updateComposition(layout: CompositeLayout)
     suspend fun release()
     fun manualRanges(): ManualRanges?; suspend fun applyManual(settings: ManualSettings)
@@ -267,8 +269,9 @@ fun photoResolutionSelector(target: ImageSize, aspect: CaptureAspect): Resolutio
 - `captureBoth` 在 `supervisorScope` 内用两个独立 `async` 并行发起两路 `takePicture`，单路超时 15 秒；每路只捕获非取消异常，一路失败不取消另一路，由 `CaptureResultAggregator` 汇总。`CancellationException` 一律向上传递，不转成 `Failed`。
 - 单路成功按单图渲染落盘：`PrimaryOnly` 提示「副画面失败，已保存主画面」，`SecondaryOnly` 提示「主画面失败，已保存副画面」；`Failed` 显示错误。顺序拍摄第二张失败时先保存第一张，保存也失败则保留第一张与 `AWAITING_FLIP` 供重试。
 - 顺序拍摄 `bindLens` 翻转/恢复取景后必须停掉并重挂看门狗，否则新物理相机不在观察范围内。
-- `openVideo` 走 CameraX 合成模式：并发时两个 `SingleCameraConfig` 固定按 `[BACK, FRONT]` 使用真实探测 ID 并共享同一个 `Preview` + `VideoCapture`，主次只交换对应的 `CompositionSettings`；单后置模式只绑定一个 config。`updateComposition` 始终按同一 config 顺序更新。
-- 用户关闭双摄时 `CaptureModeNegotiator` 返回 `SINGLE_BACK`；并发视频会话开启后，`setLayout` 在录制前与录制中都更新 composition，主次互换也只更新 composition，不重建会话。只有 `dualVideoAllowed` 为真时才向 `openVideo` 传 `concurrentPair`，否则绑定单后置；绑定失败先停看门狗并降级，只重开一次 fallback。
+- `takePicture` 的回调 executor 来自 `captureDispatcher`。在回调的 `ImageProxy.use` 内复制 JPEG 字节，取消后迟到的图像只关闭。生命周期绑定仍在主线程。
+- `openVideo` 成功时返回是否绑定双路。双路使用真实 `[BACK, FRONT]` ID 和同一 `UseCaseGroup`（Preview、VideoCapture、DualVideoEffect）。两个输入固定分居中间纹理左右半区；共享的处理器按 `CompositeLayout` 独立取样、裁切并组成预览和编码画面。效果输入/输出 Surface 未就绪按绑定失败处理。
+- `updateComposition` 更新处理器快照，不重绑、不改变物理槽位。预录允许四种版式及主次互换；录制活动期页面拒绝改动。仅 `dualVideoAllowed` 时传入 pair，否则绑定单后置，无布局处理。
 - `startRecording` 只在显式检查 `RECORD_AUDIO == PERMISSION_GRANTED` 后启用音轨；拒绝麦克风权限仍可录制无声视频。
 - Camera2Interop 调用点使用 `androidx.annotation.OptIn(ExperimentalCamera2Interop::class)`；`core:camera` 清单重复声明 `RECORD_AUDIO`。app 声明权限与依赖合并后的 APK 完整权限集是不同概念，后者见 [VERIFICATION.md §2](VERIFICATION.md#2-结果)。
 
@@ -284,6 +287,8 @@ class RawCapturer {
     suspend fun captureDngs(targets: List<RawCameraTarget>,
                             onCaptured: (suspend (RawCaptureResult) -> Unit)? = null,
                             captureIdFor: (RawCameraTarget) -> String? = { null }): List<RawCaptureResult>
+    suspend fun captureDngsLocked(targets: List<RawCameraTarget>, captureIds: Map<LensRole, String>,
+                                 onCaptured: suspend (RawCaptureResult) -> Unit): List<RawCaptureResult>
 }
 class CaptureResultIndex<T : Any> {
     fun put(cameraId: String, timestampNanos: Long, result: T): CaptureResultAdmission
@@ -292,10 +297,21 @@ class CaptureResultIndex<T : Any> {
 }
 enum class CaptureResultAdmission { STORED, DUPLICATE, LATE }
 object RawCapturePlanner { fun plan(capabilities, dualCaptureEnabled): RawCapturePlan? }
-enum class RawCaptureMode { SINGLE_BACK, SEQUENTIAL_DUAL }
+enum class RawCaptureMode { SINGLE_BACK, SEQUENTIAL_DUAL, CONCURRENT_DUAL }
+
+enum class ConcurrentStillFormat { RAW, JPEG_R }
+interface ConcurrentStillCapture {
+    suspend fun capture(pair: ConcurrentPair, format: ConcurrentStillFormat,
+                        captureIds: Map<LensRole, String> = emptyMap()): ConcurrentStillResult
+}
+data class ConcurrentStillResult(val submittedRoles: Set<LensRole>,
+                                 val frames: Map<LensRole, ConcurrentStillFrame>,
+                                 val failures: Map<LensRole, Exception> = emptyMap())
 ```
 
-**RAW 语义**：绑定使用 `Camera2Interop.getCameraSelectorFromCameraId(target.cameraId)`；回调按 `SENSOR_TIMESTAMP` 入 `CaptureResultIndex`，ImageProxy 成功后用自身时间戳精确等待，超时抛 `CaptureResultTimeoutException` 并由 `RawCapturer` 转成不生成 DNG 的 `CaptureFailure`。重复结果返回 `DUPLICATE`，超时后迟到的结果返回 `LATE`。`captureDngs` 按目标顺序执行；采集失败或 `onCaptured` 落库失败都抛 `RawCaptureBatchFailure(captured, failedTarget)`，`captured` 只包含已经拍摄并成功落库的结果（第二路保存失败时第一路仍在其中）。双路 RAW 只以 `SEQUENTIAL_DUAL` 提供，并发 RAW 未开放，不存在绕过能力矩阵的分支。
+**RAW 双后端**：单后置和顺序双路使用 `RawCapturer`，按真实 ID 绑定，按同路 `SENSOR_TIMESTAMP` 将 ImageProxy 与 `TotalCaptureResult` 配对；不匹配不生成 DNG。顺序采集/保存失败时 `RawCaptureBatchFailure` 保留已落库结果与失败角色。
+
+并发使用 `ConcurrentStillCapturer`。`CameraHandoff.take` 在同一次租约中解绑并等待活动相机关闭，超时不抢占；后端复核实际输出面配置，依次打开两台、配置两端、提交请求，再按角色等待结果。它不保证两台同时曝光。`submittedRoles` 为空时才允许回退采集（RAW 顺序、HDR 普通 JPEG）；已有请求获准时按 `frames` 分别结算，不补拍失败路。操作结束仅由当前附着页面恢复预览。
 
 ```kotlin
 data class ManualRanges(isoMin, isoMax, shutterMinNanos, shutterMaxNanos, focusMaxDiopters, supported)
@@ -403,7 +419,10 @@ class StyleLook(presetId, curve: FloatArray(256), matrix: FloatArray(9),
 object StyleComposer { fun compose(params: StyleParams, lut: CubeLut?): StyleLook }
 object ToneCurve     { const val SIZE = 256; fun build(preset, params, size = SIZE): FloatArray }
 object ColorMatrix   { fun build(preset, params): FloatArray; fun saturationMatrix(s: Float): FloatArray }
-class CubeLut(size, data, id, title) { fun sample(r, g, b): FloatArray }        // 四面体插值
+class CubeLut(size, data, id, title) {
+    fun sample(r: Float, g: Float, b: Float): FloatArray
+    fun sampleInto(r: Float, g: Float, b: Float, out: FloatArray) // 四面体插值；光栅化时复用 RGB 缓冲
+}
 object CubeParser    { fun parse(text: String, id: String? = null): CubeLut }  // 仅 33³ / 65³
 object StyleRasterizer { fun apply(source: IntArray, width: Int, height: Int, look: StyleLook): IntArray }
 ```
@@ -414,12 +433,15 @@ object StyleRasterizer { fun apply(source: IntArray, width: Int, height: Int, lo
 interface StyleRepository {
     fun presets(): List<StylePreset>
     fun lut(id: String?): CubeLut?
+    suspend fun preload(ids: Set<String>): Map<String, CubeLut>
     fun importedLuts(): List<LutEntry>
     suspend fun importCube(source: CubeSource): LutEntry
     fun deleteImported(id: String)
 }
 interface CubeSource { val displayName: String; suspend fun readText(): String }
 ```
+
+`FileStyleRepository.preload` 在 IO 上读取并解析，跳过缺失、损坏或空 ID；已解析 LUT 的 LRU 上限为 4。拍摄页另外把选中、可见及其后一项组成最多 4 个 LUT 的窗口。窗口变化取消旧预取，Compose 仅从 `loadedLuts` 构造 look，不同步读盘。实时矩阵不采样 LUT；缩略图、处理照片和再编辑才执行完整 LUT 渲染。
 
 ---
 
@@ -458,7 +480,7 @@ data class HdrRenderOutput(original: ByteArray, sdr: RenderOutput, inspection: H
 
 enum class HdrOutputNote { GAIN_MAP_PRESERVED, NO_GAIN_MAP }
 enum class HdrGateReason {
-    CONCURRENT_NOT_WIRED, PRIMARY_ROLE_UNSUPPORTED, FORMAT_UNSUPPORTED,
+    PAIR_UNSUPPORTED, PRIMARY_ROLE_UNSUPPORTED, FORMAT_UNSUPPORTED,
 }
 sealed interface HdrGate { data object NotRequested; data object Allowed; data class Blocked(reason) }
 data class HdrSessionPlan(gate: HdrGate, primaryRole: LensRole,
@@ -495,8 +517,7 @@ API 34+ 使用 `Bitmap.hasGainmap()` / `getGainmap()`；API 33 直接返回无�
 （`PRIMARY_ROLE_UNSUPPORTED` 只在主画面自身不支持时回退整段会话），并通过
 `CaptureUiState.hdrNote` 说明原因。翻转与恢复取景必须按 `SequentialHdrBindings.hdrFor(role)`
 把每一路自己的格式传给 `CameraController.bindLens`；主/副任一路被相机拒绝时只降级该路，另一路
-不受影响，恢复取景也不能重新打开已降级的路。并发 JPEG_R 尚未接线，`CONCURRENT_NOT_WIRED` 对任何
-矩阵等级都关闭；`CameraController` 只对单摄/顺序绑定 JPEG_R。相机实际拒绝格式时，会话边界捕获
+不受影响，恢复取景也不能重新打开已降级的路。并发 HDR 保留普通 CameraX 取景，快门时将相机交给通过整对查询的 Camera2 JPEG_R 后端。按角色区分未返回、无增益图、保存失败；可解码的基础图参与 SDR 合成，只有一路就生成单图。单摄/顺序绑定实际拒绝格式时，会话边界捕获
 `IllegalArgumentException` / `UnsupportedOperationException`，降回 SDR 重绑一次并提示，不崩溃。
 首版不承诺 gain-map HDR HEIF。
 
@@ -780,8 +801,7 @@ val actionEnabled: Boolean get() = !busy && !recordingActive
 val rebindEnabled: Boolean get() = actionEnabled && sequentialStage == SequentialStage.IDLE
 val canShoot: Boolean get() = actionEnabled && hint != CaptureHint.NO_CAMERA
 val composedVideo: Boolean get() = videoMode && dualVideoAllowed
-val videoLayoutReady: Boolean get() = !composedVideo || videoLayoutSupported(layout.preset)
-val shutterEnabled: Boolean                    // 合成视频要求支持版式；单摄视频不受限；照片=非 pending/翻转
+val shutterEnabled: Boolean                    // 视频=canShoot || recordingActive；照片=非 pending/等待翻转
 fun beginPhotoShutter(): CaptureUiState?       // 同步 pending 占位，重复点击返回 null
 fun retryAfterError()                          // 能力探测失败时先重新 probe；否则清提示并用页面 owner 重开预览
 ```
@@ -798,18 +818,18 @@ enum class BusyReason { OPENING_CAMERA, CAPTURING, SWITCHING_LENS, CAPTURING_SEC
 enum class CaptureErrorKind { CAMERA_REJECTED_SESSION, CAMERA_UNAVAILABLE, CAPTURE_FAILED, BOTH_FRAMES_FAILED,
     SECONDARY_FRAME_FAILED, SAVE_PRIMARY_FRAME_FAILED, LENS_SWITCH_FAILED, RESTORE_PREVIEW_FAILED,
     HEIF_EXPORT_FAILED, RAW_UNAVAILABLE, RAW_PARTIAL_FAILED, RAW_FAILED, RECORDING_FAILED,
-    RECORDING_START_FAILED, CAPABILITY_PROBE_FAILED }
+    RECORDING_START_FAILED, CAPABILITY_PROBE_FAILED, ORIGINALS_INCOMPLETE, PROCESSED_SAVE_FAILED }
 data class CaptureError(val kind: CaptureErrorKind, val rawSavedCount: Int = 0,
-                        val rawRole: LensRole? = null, val recordingFailure: RecordingFailure? = null)
-enum class HdrNotice { FORMAT_UNSUPPORTED, CONCURRENT_NOT_WIRED, PRIMARY_ROLE_UNSUPPORTED,
+                        val rawRole: LensRole? = null, val recordingFailure: RecordingFailure? = null,
+                        val originalIssues: Map<LensRole, OriginalIssue> = emptyMap())
+enum class OriginalIssue { MISSING, NO_GAIN_MAP, SAVE_FAILED }
+enum class HdrNotice { FORMAT_UNSUPPORTED, PAIR_UNSUPPORTED, PRIMARY_ROLE_UNSUPPORTED,
                        SECONDARY_ROLE_UNSUPPORTED, CAMERA_REJECTED }
-enum class SavedNoteKind { HDR_ORIGINAL_KEPT, HDR_BOTH_KEPT, HDR_NO_GAIN_MAP, PRIMARY_ONLY, SECONDARY_ONLY }
+enum class SavedNoteKind { RAW_SEQUENTIAL_FALLBACK, HDR_ORIGINAL_KEPT, HDR_BOTH_KEPT, HDR_NO_GAIN_MAP, PRIMARY_ONLY, SECONDARY_ONLY }
 data class SavedNote(val kinds: List<SavedNoteKind>, val originalsMissing: Boolean,
                      val width: Int?, val height: Int?, val rawFiles: Int, val rawTotalKb: Long)
-fun CaptureUiState.applySessionState(session: CaptureSessionState): CaptureUiState   // 含 layoutNotice 重算
-fun CaptureUiState.reconcileLayoutNotice(): CaptureUiState
+fun CaptureUiState.applySessionState(session: CaptureSessionState): CaptureUiState
 
-enum class LayoutNotice { VIDEO_UNSUPPORTED }
 data class ThumbnailUpdate(val generation: Int, val thumbnails: Map<String, Bitmap>)
 fun CaptureUiState.applyThumbnailUpdate(update: ThumbnailUpdate, activeGeneration: Int): CaptureUiState
 fun CaptureUiState.withCommittedLayout(layout: CompositeLayout): CaptureUiState?
@@ -817,31 +837,21 @@ fun CaptureUiState.commitLayout(layout: CompositeLayout, recordComposition: (Com
 
 interface CompositionSettingsRecorder { suspend fun record(layout: CompositeLayout) }
 class CameraCompositionSettingsRecorder(controller: CameraController) : CompositionSettingsRecorder
-fun videoLayoutSupported(preset: LayoutPreset): Boolean
 ```
 
 - 缩略图任务带 generation；旧任务返回只允许写入与当前 generation 匹配的缩略图，且永远不写
   `selectedEntryId`。刷新入口先取消上一轮渲染再启动新任务，拖动滑杆不会无界排队；
-  `styleEntries` 在刷新入口按当前仓库同步重建，用户新选的风格保持不变。
+  `styleEntries` 在 IO 上刷新，缩略图使用当前条目快照，用户新选的风格保持不变。
 - 照片并发会话的四种版式都直接排布两路真实 `PreviewView`：小窗可拖动/缩放，上下与左右
   分屏各占一半，叠化按 `blendOpacity` 显示副画面；手势只在松手时提交一次版式。
-- 视频取景只有一条合成输出。`CORNER_PIP` 的拖动/缩放只在松手后提交；双摄合成视频的版式切换
-  与开录前都由 `CompositionSettingsRecorder.record()` 更新 `CompositionSettings`。
-  `TOP_BOTTOM`/`LEFT_RIGHT` 在 CameraX 合成模式里无法真实表达：选中时只给出
-  `LayoutNotice.VIDEO_UNSUPPORTED` 说明、不提交；当前版式不支持时快门禁用并拒绝开录，绝不把分屏
-  录成小窗。**单后置视频没有 composition**（`dualVideoAllowed=false`，`pair=null`），分屏版式不会
-  进入 `CompositionSettings`，因此不设限、不提示、不提交 recorder。`CameraCompositionSettingsRecorder`
-  独立成文件，纯接口与 `videoLayoutSupported()` 留在 `CompositionSettingsRecorder.kt`。
+- 视频取景与 MP4 使用同一处理器布局。四种版式均可在开录前提交；小窗拖动/缩放在松手时提交。双摄的 `CompositionSettingsRecorder.record()` 委托 `CameraController.updateComposition`；单后置不提交 recorder。`withCommittedLayout` 在忙碌或 STARTING / RECORDING / FINALIZING 时返回 null。
 - 界面的忙碌、错误、降级、HDR 与保存提示全部是类型化状态：`BusyReason`、`CaptureError`、
   `DegradeReason`、`HdrNotice`、`SavedNote`。ViewModel 不持有任何用户可见字符串，原始
   `CaptureFailure`/`RecordingStateReducer` 文本只进日志；Compose 在 `core:ui` 资源里按类型与
   locale 中立的数值（RAW 已保存路数、录像 `errorCode`、尺寸/计数）生成中英文文案。
   失败时界面读取 `CaptureUiState.error`，不再从 phase 重新派生，所以 Dismiss 能真正清除、
   Retry 会清提示并重开预览。保存成功用 `recordingSaved` 标记、由界面本地化。
-- `layoutNotice` 只由 `applySessionState()` / `reconcileLayoutNotice()` 从当前 `composedVideo` 与
-  版式推导：设置变化、能力刷新、降级与会话重开都不会留下过期说明，也不会出现合成视频快门禁用
-  却没有原因；单摄/顺序/照片一律清空。
 
 `CaptureContent` 是无状态外壳（公开供 Compose 仪器测试用可控状态驱动）；模式切换、RAW、主次互换与双摄设置由 `rebindEnabled` 门控，其余会话入口由 `actionEnabled` 门控，录制中快门仍可停止。手动面板的 `SliderRow` 把 `enabled` 传入滑杆本体，门控时语义树不再暴露 `SetProgress`。页面 detach 只摘 Surface，不 unbind、不停止 Service。`app` 的 `androidTest` 依赖 Compose `ui-test-junit4` / `ui-test-manifest` 与 AndroidX test runner/core/ext，运行器为 `androidx.test.runner.AndroidJUnitRunner`。
 
-`feature:capture` 的 `src/test` 用 MockK 构造真实 `CaptureViewModel`（端口 mock、fake composition recorder、`Dispatchers.setMain`），覆盖双击快门、视频版式提交次数、不支持版式拒绝开录、SAVED/FAILED 投影与失败提示 Dismiss/Retry；这些用例由 `:feature:capture:testDebugUnitTest` 运行，不依赖设备。
+`feature:capture` 的 `src/test` 用 MockK 构造真实 `CaptureViewModel`，检查双击快门、视频版式提交、SAVED/FAILED 投影与失败提示 Dismiss/Retry；执行 `:feature:capture:testDebugUnitTest` 不需要设备。
