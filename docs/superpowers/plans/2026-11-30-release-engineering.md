@@ -1,5 +1,7 @@
 # UltraCam 1.0 Release Engineering Implementation Plan
 
+> 2026-12-03 用户确认：本版走本机签名、云端只读验证。下文有关云端签名及下载云签资产的历史步骤已由[收尾交接](2026-12-03-release-handoff.md)和[发布命令](../../../tools/release/README.md)取代；必须核对同一提交的成功 CI 结果才能创建草稿。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 产出可复现、可验证的 UltraCam 1.0 签名 Release APK，启用本地质量门控对应的 CI 配置，并在用户真机验收前创建 GitHub Draft Release。

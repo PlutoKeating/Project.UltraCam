@@ -101,6 +101,30 @@
       "verification": "真实端口集成测试与设备产物验证",
       "passes": false,
       "evidence": null
+    },
+    {
+      "id": "style-sampling",
+      "category": "functional",
+      "description": "保留风格像素数值，消除每像素 LUT 分配",
+      "dependencies": [],
+      "ownedFiles": [
+        "CubeLut.kt",
+        "StyleRasterizer.kt",
+        "CubeLutSamplingTest.kt"
+      ],
+      "status": "verified",
+      "steps": [
+        "旧数值回归",
+        "检查每像素循环缓存"
+      ],
+      "verification": "CubeLutSamplingTest 及字节码证据",
+      "passes": true,
+      "evidence": {
+        "executedCommand": "./gradlew --offline -Pkotlin.incremental=false :core:style:testDebugUnitTest --tests '*CubeLutSamplingTest'",
+        "evidenceSummary": "d137b0c: JDK 17，CubeLutSamplingTest XML：3 tests，0 skipped/failures/errors；包括旧数值比较，字节码确认 sampleInto 在像素循环内无数组分配。",
+        "reviewerVerdict": "APPROVE",
+        "verifiedAt": "2026-12-03T01:02:25.380Z"
+      }
     }
   ]
 }
