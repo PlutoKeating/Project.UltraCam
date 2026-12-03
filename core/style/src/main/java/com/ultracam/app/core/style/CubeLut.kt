@@ -31,7 +31,10 @@ class CubeLut(
     }
 
     /** 输入 0..1 的 sRGB 分量，返回 0..1 的三元组。 */
-    fun sample(r: Float, g: Float, b: Float): FloatArray {
+    fun sample(r: Float, g: Float, b: Float): FloatArray = FloatArray(3).also { sampleInto(r, g, b, it) }
+
+    /** 将采样的 RGB 写入调用方的 out[0..2]。 */
+    fun sampleInto(r: Float, g: Float, b: Float, out: FloatArray) {
         val maxIndex = size - 1
         val rf = r.coerceIn(0f, 1f) * maxIndex
         val gf = g.coerceIn(0f, 1f) * maxIndex
@@ -44,7 +47,6 @@ class CubeLut(
         val dg = gf - g0
         val db = bf - b0
 
-        val out = FloatArray(3)
         for (c in 0 until 3) {
             val c000 = at(r0, g0, b0, c)
             val c111 = at(r0 + 1, g0 + 1, b0 + 1, c)
@@ -81,7 +83,6 @@ class CubeLut(
                 }
             }
         }
-        return out
     }
 
     companion object {

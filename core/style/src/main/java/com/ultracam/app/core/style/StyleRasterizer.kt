@@ -21,7 +21,11 @@ object StyleRasterizer {
         require(source.size == width * height) {
             "像素数量 ${source.size} 与 ${width}x$height 不符"
         }
-        val blurred = if (look.texture == TextureMode.NONE) null else boxBlur(source, width, height)
+        val blurred = when (look.texture) {
+            TextureMode.SOFT_SKIN, TextureMode.GLOW -> boxBlur(source, width, height)
+            TextureMode.NONE, TextureMode.FILM -> null
+        }
+        val sampleBuffer = FloatArray(3)
         val out = IntArray(source.size)
         val curve = look.curve
         val maxCurveIndex = curve.size - 1
@@ -67,47 +71,41 @@ object StyleRasterizer {
                 // 4. 3D LUT
                 val lut = look.lut
                 if (lut != null && look.lutStrength > 0f) {
-                    val mapped = lut.sample(r, g, b)
+                    lut.sampleInto(r, g, b, sampleBuffer)
                     val t = look.lutStrength
-                    r += (mapped[0] - r) * t
-                    g += (mapped[1] - g) * t
-                    b += (mapped[2] - b) * t
+                    r += (sampleBuffer[0] - r) * t
+                    g += (sampleBuffer[1] - g) * t
+                    b += (sampleBuffer[2] - b) * t
                 }
 
                 // 5. 质感
-                if (blurred != null) {
-                    val bp = blurred[index]
-                    val br = ((bp shr 16) and 0xFF) / 255f
-                    val bg = ((bp shr 8) and 0xFF) / 255f
-                    val bb = (bp and 0xFF) / 255f
-                    when (look.texture) {
-                        TextureMode.SOFT_SKIN -> {
-                            val luma = luminance(r, g, b)
-                            val strength = 0.5f * (1f - abs(luma - 0.5f) * 1.4f).coerceIn(0f, 1f)
-                            r += (br - r) * strength
-                            g += (bg - g) * strength
-                            b += (bb - b) * strength
+                when (look.texture) {
+                    TextureMode.SOFT_SKIN, TextureMode.GLOW -> {
+                        val bp = blurred!![index]
+                        val br = ((bp shr 16) and 0xFF) / 255f
+                        val bg = ((bp shr 8) and 0xFF) / 255f
+                        val bb = (bp and 0xFF) / 255f
+                        val luma = luminance(r, g, b)
+                        val strength = if (look.texture == TextureMode.SOFT_SKIN) {
+                            0.5f * (1f - abs(luma - 0.5f) * 1.4f).coerceIn(0f, 1f)
+                        } else {
+                            max(0f, (luma - 0.55f) / 0.45f) * 0.45f
                         }
-
-                        TextureMode.GLOW -> {
-                            val luma = luminance(r, g, b)
-                            val strength = max(0f, (luma - 0.55f) / 0.45f) * 0.45f
-                            r += (br - r) * strength
-                            g += (bg - g) * strength
-                            b += (bb - b) * strength
-                        }
-
-                        TextureMode.FILM -> {
-                            val nr = r * 0.97f + g * 0.03f
-                            val ng = g * 0.98f + b * 0.02f
-                            val nb = b * 0.98f + r * 0.02f
-                            r = nr
-                            g = ng
-                            b = nb
-                        }
-
-                        TextureMode.NONE -> Unit
+                        r += (br - r) * strength
+                        g += (bg - g) * strength
+                        b += (bb - b) * strength
                     }
+
+                    TextureMode.FILM -> {
+                        val nr = r * 0.97f + g * 0.03f
+                        val ng = g * 0.98f + b * 0.02f
+                        val nb = b * 0.98f + r * 0.02f
+                        r = nr
+                        g = ng
+                        b = nb
+                    }
+
+                    TextureMode.NONE -> Unit
                 }
 
                 // 6. 暗角
