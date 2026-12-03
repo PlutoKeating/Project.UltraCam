@@ -39,8 +39,6 @@ import com.ultracam.app.core.model.CaptureResolutionPolicy
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.LensRole
-import com.ultracam.app.core.model.LayoutPreset
-import com.ultracam.app.core.model.PipCorner
 import com.ultracam.app.core.model.Shot
 import java.io.File
 import java.util.concurrent.Executor
@@ -51,6 +49,9 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -58,6 +59,76 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 enum class FlashSetting { AUTO, ON, OFF }
+
+internal fun recordingQualitySelector(): QualitySelector = QualitySelector.from(
+    Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD),
+)
+
+internal class CurrentRecording<T> {
+    private var generation = 0L
+    var current: T? = null
+        private set
+
+    fun reserve(): Long = ++generation
+
+    fun attach(token: Long, value: T): Boolean {
+        if (token != generation) return false
+        current = value
+        return true
+    }
+
+    fun clear(token: Long): Boolean {
+        if (token != generation) return false
+        generation++
+        current = null
+        return true
+    }
+
+    fun current(token: Long): T? = current.takeIf { token == generation }
+
+    fun requestStop(token: Long, stop: (T) -> Unit): Boolean {
+        val active = current(token) ?: return false
+        stop(active)
+        return true
+    }
+
+    fun invalidate(): T? {
+        generation++
+        return current.also { current = null }
+    }
+}
+
+data class DualVideoProcessingFailure(
+    val sessionId: Long,
+    val cause: Throwable,
+)
+
+internal class DualVideoFailureState {
+    private val mutableFailure = MutableStateFlow<DualVideoProcessingFailure?>(null)
+    val failure: StateFlow<DualVideoProcessingFailure?> = mutableFailure.asStateFlow()
+    private var sessionId = 0L
+
+    @Synchronized
+    fun beginSession(): Long = ++sessionId
+
+    @Synchronized
+    fun invalidateSession() {
+        sessionId++
+    }
+
+    @Synchronized
+    fun report(sourceSessionId: Long, cause: Throwable): DualVideoProcessingFailure? {
+        if (sourceSessionId != sessionId) return null
+        return DualVideoProcessingFailure(sourceSessionId, cause).also { mutableFailure.value = it }
+    }
+
+    @Synchronized
+    fun acknowledge(expected: DualVideoProcessingFailure): Boolean {
+        if (mutableFailure.value !== expected) return false
+        mutableFailure.value = null
+        return true
+    }
+}
 
 enum class PreviewSlot { MAIN, PIP, COMPOSITE }
 
@@ -102,7 +173,13 @@ class CameraController(
     private var boundMode: CaptureMode = CaptureMode.SINGLE_BACK
 
     private var videoCapture: VideoCapture<Recorder>? = null
-    private var recording: Recording? = null
+    private var dualVideo: DualVideoProcessor? = null
+    private val recordings = CurrentRecording<Recording>()
+    private val dualVideoFailures = DualVideoFailureState()
+    val videoProcessingFailure: StateFlow<DualVideoProcessingFailure?> = dualVideoFailures.failure
+
+    fun acknowledgeVideoProcessingFailure(failure: DualVideoProcessingFailure): Boolean =
+        dualVideoFailures.acknowledge(failure)
 
     /**
      * 并发会话真实绑定成功后的验证回调。默认登记进程级验证事实，
@@ -362,30 +439,20 @@ class CameraController(
 
     // ---------------------------------------------------------------- 视频
 
-    /**
-     * 合成模式绑定：两个 SingleCameraConfig 共享同一个 Preview + VideoCapture，
-     * 由 CameraX 直接输出画中画视频。
-     *
-     * 只有角落小窗与叠化两种版式能映射到 [CompositionSettings]；
-     * 分屏版式在录制时按小窗处理，界面会给出说明。
-     */
+    /** Bind fixed physical lens slots; the shared effect lays them out before Preview/Recorder diverge. */
     override suspend fun openVideo(
         owner: androidx.lifecycle.LifecycleOwner,
         pair: ConcurrentPair?,
         layout: CompositeLayout,
     ): Boolean = session.withLease {
         releaseLocked()
+        val videoSessionId = dualVideoFailures.beginSession()
         val cameraProvider = session.provider()
         provider = cameraProvider
         cameraProvider.unbindAll()
 
         val recorder = Recorder.Builder()
-            .setQualitySelector(
-                QualitySelector.from(
-                    Quality.FHD,
-                    FallbackStrategy.lowerQualityOrHigherThan(Quality.HD),
-                ),
-            )
+            .setQualitySelector(recordingQualitySelector())
             .build()
         val video = VideoCapture.withOutput(recorder)
         val preview = Preview.Builder()
@@ -411,28 +478,39 @@ class CameraController(
         }
 
         val ids = cameraIdsFor(pair)
+        video.targetRotation = Surface.ROTATION_0
+        val processor = DualVideoProcessor(layout) { error ->
+            dualVideoFailures.report(videoSessionId, error)
+        }
         val group = UseCaseGroup.Builder()
             .addUseCase(preview)
             .addUseCase(video)
+            .addEffect(DualVideoEffect(processor))
             .build()
-        val (backRole, frontRole) = videoLayerRoles(layout)
         val configs = listOf(
             SingleCameraConfig(
                 selectorForId(ids.backId),
                 group,
-                compositionFor(backRole, layout),
+                videoSlot(back = true),
                 owner,
             ),
             SingleCameraConfig(
                 selectorForId(ids.frontId),
                 group,
-                compositionFor(frontRole, layout),
+                videoSlot(back = false),
                 owner,
             ),
         )
-        concurrentCamera = try {
-            cameraProvider.bindToLifecycle(configs)
-        } catch (error: IllegalArgumentException) {
+        dualVideo = processor
+        try {
+            concurrentCamera = cameraProvider.bindToLifecycle(configs)
+            // A provider that silently skips this effect would record the squeezed atlas.
+            if (withTimeoutOrNull(5_000L) { processor.awaitWiring(); true } != true) {
+                throw CaptureFailure("双摄视频合成 Surface 未就绪", recoverable = true)
+            }
+        } catch (error: Exception) {
+            releaseLocked()
+            if (error is CancellationException || error is CaptureFailure) throw error
             throw CaptureFailure("本机拒绝了合成录制绑定：${error.message}", error, recoverable = true)
         }
         boundIds = ids
@@ -450,6 +528,10 @@ class CameraController(
      */
     override fun startRecording(file: File, withAudio: Boolean): Flow<RecordingSignal> = callbackFlow {
         val video = videoCapture ?: throw CaptureFailure("录制尚未就绪", recoverable = true)
+        val processor = dualVideo
+        processor?.failureOrNull()?.let { error ->
+            throw CaptureFailure("双摄视频合成失败：${error.message}", error, recoverable = true)
+        }
         val options = FileOutputOptions.Builder(file).build()
         var prepared = video.output.prepareRecording(context, options)
         if (
@@ -459,7 +541,8 @@ class CameraController(
         ) {
             prepared = prepared.withAudioEnabled()
         }
-        recording = prepared.start(mainExecutor) { event ->
+        val token = recordings.reserve()
+        val started = prepared.start(mainExecutor) { event ->
             when (event) {
                 is VideoRecordEvent.Start -> trySend(RecordingSignal.Started)
                 is VideoRecordEvent.Status -> trySend(
@@ -473,12 +556,20 @@ class CameraController(
                             if (event.hasError()) event.error else 0,
                         ),
                     )
-                    recording = null
+                    recordings.clear(token)
                     close()
                 }
             }
         }
+        recordings.attach(token, started)
+        val processingFailure = processor?.let { activeProcessor ->
+            launch {
+                activeProcessor.awaitFailure()
+                recordings.requestStop(token) { it.stop() }
+            }
+        }
         awaitClose {
+            processingFailure?.cancel()
             // 采集端取消绝不调用 Recording.stop()：停止只由 stopRecording() 显式请求，
             // 且强引用保持到 Finalize 到达，避免半途取消导致 partial 不可恢复。
         }
@@ -486,7 +577,7 @@ class CameraController(
 
     /** 只发出停止请求；Finalize 与持久化仍由 coordinator 在 Service 生命周期内等待。 */
     override suspend fun stopRecording() {
-        val active = recording ?: throw CaptureFailure("当前没有在录制", recoverable = true)
+        val active = recordings.current ?: throw CaptureFailure("当前没有在录制", recoverable = true)
         active.stop()
     }
 
@@ -516,49 +607,13 @@ class CameraController(
     }
 
     suspend fun updateComposition(layout: CompositeLayout) = withContext(Dispatchers.Main) {
-        val camera = concurrentCamera ?: return@withContext
-        val (backRole, frontRole) = videoLayerRoles(layout)
-        camera.setCompositionSettings(
-            listOf(
-                compositionFor(backRole, layout),
-                compositionFor(frontRole, layout),
-            ),
-        )
+        val processor = dualVideo ?: return@withContext
+        processor.layout = layout
+        mainRole = primaryRoleOf(layout)
     }
 
-    private fun compositionFor(role: VideoLayerRole, layout: CompositeLayout): CompositionSettings {
-        if (role == VideoLayerRole.FULLSCREEN) {
-            return CompositionSettings.Builder()
-                .setAlpha(1f)
-                .setOffset(0f, 0f)
-                .setScale(1f, 1f)
-                .setZOrder(0)
-                .build()
-        }
-        val safe = layout.sanitized()
-        val scale = safe.secondaryScale
-        val margin = safe.marginRatio
-        val center = when (safe.corner) {
-            PipCorner.BOTTOM_RIGHT, PipCorner.TOP_RIGHT -> 1f - margin - scale / 2f
-            PipCorner.BOTTOM_LEFT, PipCorner.TOP_LEFT -> margin + scale / 2f
-        }
-        val centerY = when (safe.corner) {
-            PipCorner.BOTTOM_RIGHT, PipCorner.BOTTOM_LEFT -> 1f - margin - scale / 2f
-            PipCorner.TOP_RIGHT, PipCorner.TOP_LEFT -> margin + scale / 2f
-        }
-        val offsetX = center * 2f - 1f
-        val offsetY = centerY * 2f - 1f
-        val blend = safe.preset == LayoutPreset.FULL_BLEND
-        return CompositionSettings.Builder()
-            .setAlpha(if (blend) safe.blendOpacity else 1f)
-            .setOffset(offsetX, offsetY)
-            .setScale(if (blend) 1f else scale, if (blend) 1f else scale)
-            .setRoundedCornerRatio((safe.cornerRadiusRatio * 2f).coerceIn(0f, 1f))
-            .setBorderWidthRatio((safe.borderWidthRatio * 2f).coerceIn(0f, 1f))
-            .setBorderColor(safe.borderColor)
-            .setZOrder(1)
-            .build()
-    }
+    private fun videoSlot(back: Boolean) = CompositionSettings.Builder()
+        .setScale(.5f, 1f).setOffset(if (back) -.5f else .5f, 0f).setAlpha(1f).build()
 
     // ---------------------------------------------------------------- 交互
 
@@ -595,9 +650,9 @@ class CameraController(
     override suspend fun release() = session.withLease { releaseLocked() }
 
     /** 只能由已经持租约的入口调用，禁止嵌套 [CameraSession.withLease]。 */
-    private fun releaseLocked() {
-        recording?.stop()
-        recording = null
+    internal fun releaseLocked() {
+        dualVideoFailures.invalidateSession()
+        recordings.invalidate()?.stop()
         provider?.unbindAll()
         concurrentCamera = null
         boundIds = null
@@ -605,6 +660,8 @@ class CameraController(
         mainCapture = null
         pipCapture = null
         videoCapture = null
+        dualVideo?.close()
+        dualVideo = null
         // attachedViews 故意保留：页面仍附着时重开会话可以立即恢复 SurfaceProvider。
         mainPreview = null
         pipPreview = null
