@@ -833,6 +833,68 @@ class CaptureViewModelTest {
     }
 
     @Test
+    fun firstVideoTapRequestsMicrophoneThenNotificationsAndLaunchesWithAudioOnce() {
+        val harness = harness()
+        harness.audioPermissionGranted = true
+        harness.viewModel.setVideoMode(true)
+
+        harness.viewModel.shutter()
+        harness.viewModel.shutter()
+
+        assertEquals(
+            RecordingPermissionRequest.MICROPHONE,
+            harness.viewModel.state.value.recordingPermissionRequest,
+        )
+        verify(exactly = 0) { harness.coordinator.launch(any(), any(), any(), any()) }
+
+        harness.viewModel.onMicrophonePermissionResult()
+        harness.viewModel.onMicrophonePermissionResult()
+
+        assertEquals(
+            RecordingPermissionRequest.NOTIFICATIONS,
+            harness.viewModel.state.value.recordingPermissionRequest,
+        )
+        verify(exactly = 0) { harness.coordinator.launch(any(), any(), any(), any()) }
+
+        harness.viewModel.onNotificationPermissionResult()
+        harness.viewModel.onNotificationPermissionResult()
+
+        assertNull(harness.viewModel.state.value.recordingPermissionRequest)
+        assertTrue(harness.viewModel.state.value.recordingWithAudio)
+        verify(exactly = 1) { harness.coordinator.launch(any(), any(), any(), true) }
+        harness.close()
+    }
+
+    @Test
+    fun deniedMicrophoneAndNotificationsStillLaunchOneSilentRecording() {
+        val harness = harness()
+        harness.audioPermissionGranted = false
+        harness.viewModel.setVideoMode(true)
+
+        harness.viewModel.shutter()
+        harness.viewModel.onMicrophonePermissionResult()
+        harness.viewModel.onNotificationPermissionResult()
+
+        assertFalse(harness.viewModel.state.value.recordingWithAudio)
+        verify(exactly = 1) { harness.coordinator.launch(any(), any(), any(), false) }
+        harness.close()
+    }
+
+    @Test
+    fun stoppingRecordingDoesNotRequestPermissionsOrLaunchAnotherRecording() {
+        val harness = harness()
+        harness.viewModel.setVideoMode(true)
+        harness.coordinatorState.value = RecordingState(RecordingPhase.RECORDING, 0L, null, null)
+
+        harness.viewModel.shutter()
+
+        assertNull(harness.viewModel.state.value.recordingPermissionRequest)
+        coVerify(exactly = 1) { harness.coordinator.stop() }
+        verify(exactly = 0) { harness.coordinator.launch(any(), any(), any(), any()) }
+        harness.close()
+    }
+
+    @Test
     fun splitChosenInPhotoModeIsSentToRecordingEvenWhenPermissionPromptReturns() {
         val harness = harness()
         // 先在拍照模式选分屏，再切到视频：layout 保留，但合成模式无法表达它。
@@ -841,6 +903,7 @@ class CaptureViewModelTest {
 
         assertTrue(harness.viewModel.state.value.shutterEnabled)
         harness.viewModel.shutter()
+        harness.viewModel.onMicrophonePermissionResult()
         harness.viewModel.onNotificationPermissionResult()
         val layout = harness.viewModel.state.value.layout
         verify(exactly = 1) { harness.coordinator.launch(any(), any(), layout, any()) }
@@ -860,6 +923,7 @@ class CaptureViewModelTest {
         assertTrue(harness.viewModel.state.value.shutterEnabled)
 
         harness.viewModel.shutter()
+        harness.viewModel.onMicrophonePermissionResult()
         harness.viewModel.onNotificationPermissionResult()
 
         verify(exactly = 1) { harness.coordinator.launch(any(), any(), any(), any()) }
@@ -1131,6 +1195,7 @@ class CaptureViewModelTest {
         )
         val processingFailure = MutableStateFlow<DualVideoProcessingFailure?>(null)
         val recorder = RecordingRecorder()
+        var audioPermissionGranted = false
         val viewModel: CaptureViewModel
 
         init {
@@ -1162,6 +1227,7 @@ class CaptureViewModelTest {
                 coordinator = coordinator,
                 appContext = context,
                 compositionRecorder = recorder,
+                audioPermissionGranted = { audioPermissionGranted },
             )
         }
 

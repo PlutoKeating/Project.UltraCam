@@ -109,6 +109,11 @@ class PreviewHost(private val hostContext: android.content.Context) : CameraPrev
     }
 }
 
+internal fun recordingPermissionName(request: RecordingPermissionRequest): String = when (request) {
+    RecordingPermissionRequest.MICROPHONE -> Manifest.permission.RECORD_AUDIO
+    RecordingPermissionRequest.NOTIFICATIONS -> Manifest.permission.POST_NOTIFICATIONS
+}
+
 @Composable
 fun CaptureRoute(
     viewModel: CaptureViewModel,
@@ -125,13 +130,18 @@ fun CaptureRoute(
             viewModel.refreshStyleEntries()
         }
     }
+    val microphoneLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { viewModel.onMicrophonePermissionResult() }
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { viewModel.onNotificationPermissionResult() }
 
-    androidx.compose.runtime.LaunchedEffect(state.notificationPermissionRequest) {
-        if (state.notificationPermissionRequest > 0) {
-            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    androidx.compose.runtime.LaunchedEffect(state.recordingPermissionRequest) {
+        when (val request = state.recordingPermissionRequest) {
+            RecordingPermissionRequest.MICROPHONE -> microphoneLauncher.launch(recordingPermissionName(request))
+            RecordingPermissionRequest.NOTIFICATIONS -> notificationLauncher.launch(recordingPermissionName(request))
+            null -> Unit
         }
     }
     androidx.compose.runtime.DisposableEffect(host, owner) {

@@ -1,5 +1,6 @@
 package com.ultracam.app.feature.capture
 
+import android.Manifest
 import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +91,18 @@ class CaptureInteractionTest {
         dualVideoAllowed = true,
         hint = CaptureHint.DUAL_READY,
     )
+
+    @Test
+    fun recordingPermissionRequestsMapToMicrophoneThenNotifications() {
+        assertEquals(
+            Manifest.permission.RECORD_AUDIO,
+            recordingPermissionName(RecordingPermissionRequest.MICROPHONE),
+        )
+        assertEquals(
+            Manifest.permission.POST_NOTIFICATIONS,
+            recordingPermissionName(RecordingPermissionRequest.NOTIFICATIONS),
+        )
+    }
 
     @Test
     fun repeatedShutterTapsSubmitOnlyOnce() {

@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -224,22 +226,21 @@ class AccessibilitySemanticsTest {
         }
 
         val primary = composeRule.onNodeWithTag("permission_primary_action")
-        primary.assertContentDescriptionEquals(context.getString(R.string.action_retry))
+        composeRule.onAllNodesWithTag("permission_primary_action").assertCountEquals(1)
+        primary.assertTextEquals(context.getString(R.string.action_retry))
         primary.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        primary.assertWidthIsAtLeast(48.dp)
         primary.assertHeightIsAtLeast(48.dp)
-
-        val settings = composeRule.onNodeWithTag("permission_open_settings_action")
-        settings.assertContentDescriptionEquals(context.getString(R.string.permission_open_settings))
-        settings.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-        settings.assertWidthIsAtLeast(48.dp)
-        settings.assertHeightIsAtLeast(48.dp)
 
         composeRule.onNodeWithTag("permission_title").assertTextEquals(
             context.getString(R.string.permission_title),
         )
-        composeRule.onNodeWithTag("permission_note").assertTextEquals(
-            context.getString(R.string.permission_note),
+        composeRule.onNodeWithTag("permission_body").assertTextEquals(
+            context.getString(R.string.permission_denied_body),
         )
+        composeRule.onNodeWithTag("permission_kicker").assertDoesNotExist()
+        composeRule.onNodeWithTag("permission_note").assertDoesNotExist()
+        composeRule.onNodeWithTag("permission_open_settings_action").assertDoesNotExist()
         composeRule.onRoot().tryPerformAccessibilityChecks()
     }
 

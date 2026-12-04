@@ -15,6 +15,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ultracam.app.core.ui.R
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
@@ -38,10 +39,18 @@ class PermissionGateActivityTest {
     private val automation = instrumentation.uiAutomation
 
     @Test
-    fun revokedCameraShowsExplanationAndOnlyThenRequestsPermission() {
+    fun initialGatePermissionContractContainsOnlyCamera() {
+        assertEquals(Manifest.permission.CAMERA, initialGatePermission())
+    }
+
+    @Test
+    fun revokedCameraShowsExplanationAndOnlyThenRequestsCameraPermission() {
+        val audioWasGranted = hasAudioPermission()
         clearCameraFlags()
         automation.revokeRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+        automation.revokeRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         assertFalse("CAMERA must be revoked before launch", hasCameraPermission())
+        assertFalse("RECORD_AUDIO must be revoked before launch", hasAudioPermission())
 
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
@@ -66,12 +75,16 @@ class PermissionGateActivityTest {
 
             // 主按钮是唯一的请求入口：点击后系统授权窗口必须真的出现。
             composeRule.waitUntil(timeoutMillis = 15_000) { permissionDialogVisible() }
+            assertFalse("initial gate must leave audio denied", hasAudioPermission())
         } finally {
             // 先关页面再取消系统弹窗，最后恢复权限，避免污染同一套件的其他用例。
             scenario.close()
             automation.executeShellCommand("input keyevent 4")
             Thread.sleep(500)
             automation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+            if (audioWasGranted) {
+                automation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
+            }
         }
     }
 
@@ -89,5 +102,9 @@ class PermissionGateActivityTest {
 
     private fun hasCameraPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun hasAudioPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 }

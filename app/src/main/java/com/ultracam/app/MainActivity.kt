@@ -28,18 +28,19 @@ import com.ultracam.app.ui.nav.UltraCamNavHost
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTheme
 
+internal fun initialGatePermission(): String = Manifest.permission.CAMERA
+
 class MainActivity : ComponentActivity() {
 
     private var permissionState by mutableStateOf(PermissionUiState.EXPLAIN)
     private var cameraPermissionRequested = false
 
     private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
+        ActivityResultContracts.RequestPermission(),
     ) { granted ->
         cameraPermissionRequested = true
-        val cameraGranted = granted[Manifest.permission.CAMERA] ?: hasCameraPermission()
         permissionState = permissionStateAfterResult(
-            cameraGranted = cameraGranted,
+            cameraGranted = granted || hasCameraPermission(),
             requested = true,
             shouldShowRationale = shouldShowCameraRationale(),
         )
@@ -108,9 +109,7 @@ class MainActivity : ComponentActivity() {
         // 只在 launcher 返回结果后记录「已请求」：进程若在系统弹窗未回答时死亡，
         // 重建后应回到 EXPLAIN，而不是把一个未回答的请求误判成永久拒绝。
         permissionState = PermissionUiState.REQUESTING
-        permissionLauncher.launch(
-            arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO),
-        )
+        permissionLauncher.launch(initialGatePermission())
     }
 
     private fun openAppSettings() {
