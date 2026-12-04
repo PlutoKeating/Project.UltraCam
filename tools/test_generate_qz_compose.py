@@ -385,7 +385,7 @@ class GeneratedFoundationsTest(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(first, GENERATED_PATH.read_text(encoding="utf-8"))
         self.assertNotIn(str(ROOT), first)
-        self.assertNotIn("/home/", first)
+        self.assertNotIn("/" + "home/", first)
         self.assertNotRegex(first, re.compile(r"20\d\d[-T]\d\d"))
         self.assertNotRegex(first, re.compile(r"\b(?:content|status|action|media)[A-Z]", re.IGNORECASE))
         self.assertIn("val ControlMinimum = 48.dp", first)

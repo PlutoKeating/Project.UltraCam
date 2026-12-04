@@ -114,10 +114,10 @@
 > 扩展验收；普通拍照复查不要求执行。RAW 已移入 Tools。
 
 1. 打开 Tools 点 RAW → 工具层关闭并开始高级拍摄；DCIM/UltraCam 下出现 `.dng`，可用 Lightroom/Snapseed 打开。
-2. 设置里开「HDR 优先」→ 回到取景拍一张 → 成片不做调色（保留增益图），提示以 `HDR ·` 开头。
+2. 设置里开「HDR 优先」→ 回到取景按普通快门。带增益图时，系统相册新增一份**不改写的 HDR 原片**和一份独立的 **SDR 处理照片**；HDR 原片保留相机原始字节，风格、水印、镜像只应用到 SDR 处理照片。没有增益图时按普通 JPEG 保存并明确提示。
 3. 设置里开「同时导出 HEIF」→ 拍一张 → 相册出现 `.heic`。若失败会给出提示且不影响 JPEG；HEIC 必须能被系统解码器打开。
 4. 设置里开「方形水印」→ 成片左下角出现等宽小字 + 一条发丝线。
-- 不符合：`RawCapturer` / `HeifExporter` / `ImagePipeline.persistDirect`。
+- 不符合：`RawCapturer` / `HeifExporter` / `MediaStoreGallery.saveHdrOriginal` / `CaptureViewModel.saveHdrSingle` 与并发 HDR 持久化路径。
 
 ### 8. 降级与稳定性（贯穿）
 1. 打开系统相机 App 占用相机，再回到 UltraCam → 应提示「相机被占用，已切换到顺序拍摄」而不是崩溃。
@@ -1329,12 +1329,16 @@ bash tools/jvm_tests.sh
 当前工程为 11 个 Gradle 模块：1 个 app、7 个 core、3 个 feature。Capture 顶部只保留 Flash / Settings，
 底部为最近照片 / 快门 / Tools；Tools 与 Flash 的状态语义均由宿主测试覆盖。
 
-隔离归档使用以下宿主命令，不启动设备、ADB、模拟器或虚拟机：
+隔离归档使用以下宿主命令，不启动设备、ADB、模拟器或虚拟机。静态合同读取 `git ls-files`，因此归档解压后必须先建立只含归档内容的索引：
 
 ```bash
+git archive <commit> | tar -x -C /dev/shm/ultracam-ui-check
+cd /dev/shm/ultracam-ui-check
+git init -q
+git add -A
 python3 tools/generate_qz_compose.py --check
 python3 -m unittest tools.test_generate_qz_compose
-QZ_SOURCE_DIR=/path/to/profile-readme python3 tools/generate_qz_compose.py --verify-source
+QZ_SOURCE_DIR=../profile-readme python3 tools/generate_qz_compose.py --verify-source
 ./gradlew testDebugUnitTest lintDebug assembleDebug \
   :core:ui:testDebugScreenshotTestDefaultTestSuite \
   :feature:capture:testDebugScreenshotTestDefaultTestSuite \
@@ -1363,7 +1367,7 @@ git diff --check
 | Android 测试源码 | app、capture、gallery、settings 的 `compileDebugAndroidTestKotlin` 全通过；未执行 instrumentation |
 | 离线类型检查 | exit 0；编译 **112 个 Kotlin 文件**；生成 183 个资源；保留 10 个不可用传递 artifact warning |
 | 独立纯 JVM | 51 个源码、33 个测试文件，**252/252** |
-| UI 静态合同 | **12/12**；含 workflow 镜像、current/historical section、tracked 绝对路径与 4 screenshot suite |
+| UI 静态合同 | **15/15**；含 workflow 镜像、current/historical section、tracked 绝对路径、归档索引步骤、HDR 清单与 4 screenshot suite |
 | 差异检查 | workflow mirror、Markdown links/anchors、`git diff --check` 均通过 |
 
 完整命令保留在上方代码块；忽略目录中的 Task report 复制 RED/GREEN 与 warning 明细，但不是计数的唯一来源。

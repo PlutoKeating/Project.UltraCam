@@ -41,6 +41,7 @@ SCREENSHOT_TASKS = (
     ":feature:gallery:testDebugScreenshotTestDefaultTestSuite",
     ":feature:settings:testDebugScreenshotTestDefaultTestSuite",
 )
+ALLOWED_LOCAL_PATHS = ("/tmp/kt",)
 
 
 def read(path: str) -> str:
@@ -71,12 +72,21 @@ def tracked_text_files() -> list[tuple[Path, str]]:
 
 
 def external_checkout_paths(text: str) -> list[str]:
-    without_urls = re.sub(r"(?i)https?://[^\s)]+", "", text)
+    without_urls = re.sub(r"(?i)(?:https?|qz-source)://[^\s)]+", "", text)
+    for allowed in ALLOWED_LOCAL_PATHS:
+        without_urls = re.sub(re.escape(allowed) + r"(?:/[^\s)]*)?", "", without_urls)
+    absolute_prefix = r"(?:^|[\s'\"`=(])"
     patterns = (
-        re.compile("/" + r"home/[^/\s]+/"),
-        re.compile("/" + r"Users/[^/\s]+/"),
+        re.compile(absolute_prefix + r"/(?:home|Users)(?:/|\b)", re.MULTILINE),
+        re.compile(absolute_prefix + r"/(?:workspace|workspaces|src|mnt)(?:/|\b)", re.MULTILINE),
+        re.compile(absolute_prefix + r"/opt" + "/" + r"src(?:/|\b)", re.MULTILINE),
+        re.compile(
+            absolute_prefix + r"/(?:[^/\s]+/)*(?:Project\.UltraCam|profile-readme)(?:/|\b)",
+            re.MULTILINE,
+        ),
         re.compile(r"(?i)(?<![A-Za-z0-9])[A-Z]:[\\/]"),
-        re.compile(r"(?i)file:" + "/" * 3),
+        re.compile(r"(?i)file:" + "/" * 2),
+        re.compile(r"\\{2}[^\\/\s]+[\\/][^\\/\s]+"),
     )
     return [match.group(0) for pattern in patterns for match in pattern.finditer(without_urls)]
 
@@ -208,6 +218,28 @@ class UiContractTest(unittest.TestCase):
         for allowed in ("https://example.com/home/alice/project", "DCIM/UltraCam", "/tmp/kt"):
             self.assertEqual([], external_checkout_paths(allowed), allowed)
 
+    def test_absolute_checkout_detector_covers_generic_roots_and_repo_segments(self) -> None:
+        fixtures = (
+            "/" + "workspace/agent/repository",
+            "/" + "workspaces/agent/repository",
+            "/" + "opt/src/repository",
+            "/" + "src/repository",
+            "/" + "mnt/build/repository",
+            "file:" + "//buildhost/share/repository",
+            "\\" * 2 + "buildhost\\share\\repository",
+            "/" + "var/lib/build/Project.UltraCam/docs",
+            "/" + "srv/repos/profile-readme/Quetzalcoatl design system",
+        )
+        for fixture in fixtures:
+            self.assertTrue(external_checkout_paths(fixture), fixture)
+        for allowed in (
+            "https://buildhost/workspace/Project.UltraCam",
+            "Pictures/UltraCam",
+            "DCIM/UltraCam",
+            "/tmp/kt",
+        ):
+            self.assertEqual([], external_checkout_paths(allowed), allowed)
+
     def test_tracked_text_contains_no_external_checkout_path(self) -> None:
         offenders = []
         for path, text in tracked_text_files():
@@ -227,9 +259,34 @@ class UiContractTest(unittest.TestCase):
             "**0 error / 14 warnings**",
             "112 个 Kotlin 文件",
             "252/252",
-            "12/12",
+            "15/15",
         ):
             self.assertIn(evidence, verification)
+
+    def test_verification_archive_commands_prepare_git_index_for_static_scan(self) -> None:
+        current = section(read("docs/VERIFICATION.md"), "## 23. 极简界面重构宿主门控")
+        init = current.index("git init -q")
+        add = current.index("git add -A")
+        static = current.index("python3 tools/test_ui_contract.py")
+        self.assertLess(init, add)
+        self.assertLess(add, static)
+
+    def test_current_hdr_checklist_matches_original_and_sdr_contract(self) -> None:
+        current = section(read("docs/VERIFICATION.md"), "## 5. 真机验收清单")
+        for contract in (
+            "HDR 原片",
+            "增益图",
+            "不改写",
+            "SDR 处理照片",
+            "风格",
+            "水印",
+            "镜像",
+            "MediaStoreGallery.saveHdrOriginal",
+            "CaptureViewModel",
+        ):
+            self.assertIn(contract, current)
+        self.assertNotIn("成片不做调色", current)
+        self.assertNotIn("ImagePipeline.persistDirect", current)
 
 
 if __name__ == "__main__":
