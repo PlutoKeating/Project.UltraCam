@@ -6,13 +6,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.ultracam.app.core.storage.GalleryItem
+import com.ultracam.app.core.ui.R
 import com.ultracam.app.ui.theme.UltraCamTheme
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -155,6 +159,58 @@ class GallerySafetyTest {
             }
         }
 
+        composeRule.onNodeWithTag("gallery_retry").performClick()
+        assertEquals(1, retries.get())
+    }
+
+    @Test
+    fun galleryEmptyStateShowsOneFact() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.setContent {
+            UltraCamTheme {
+                GalleryContent(
+                    state = GalleryUiState(loading = false),
+                    onBack = {},
+                    onOpen = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("gallery_empty_fact")
+            .assertTextEquals(context.getString(R.string.gallery_empty_title))
+        composeRule.onNodeWithText("拍下的成片会出现在这里").assertDoesNotExist()
+        composeRule.onNodeWithText("Finished photos show up here").assertDoesNotExist()
+    }
+
+    @Test
+    fun galleryRefreshFailureKeepsExistingGridAndRetry() {
+        val item = GalleryItem(
+            uri = Uri.parse("content://preview/existing-photo"),
+            displayName = "Existing photo",
+            addedAtMillis = 1L,
+            width = 1000,
+            height = 1000,
+            captureId = null,
+        )
+        val retries = AtomicInteger(0)
+        composeRule.setContent {
+            UltraCamTheme {
+                GalleryContent(
+                    state = GalleryUiState(
+                        loading = false,
+                        items = listOf(item),
+                        error = "刷新失败",
+                    ),
+                    onBack = {},
+                    onOpen = {},
+                    onRetry = { retries.incrementAndGet() },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("gallery_grid").assertExists()
+        composeRule.onNodeWithTag("gallery_item_${item.uri}").assertExists()
+        composeRule.onNodeWithTag("gallery_error").assertExists()
         composeRule.onNodeWithTag("gallery_retry").performClick()
         assertEquals(1, retries.get())
     }

@@ -145,10 +145,9 @@
     </plurals>
 
     <!-- 相册 -->
-    <string name="gallery_title">相册</string>
+    <string name="gallery_title">照片</string>
     <string name="gallery_loading">正在读取</string>
     <string name="gallery_empty_title">还没有照片</string>
-    <string name="gallery_empty_body">拍下的成片会出现在这里</string>
     <string name="gallery_load_failed">读取相册失败</string>
     <string name="gallery_delete_failed">删除失败</string>
     <string name="detail_title">照片</string>

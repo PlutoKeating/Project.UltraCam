@@ -24,6 +24,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -31,7 +33,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -56,6 +57,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val GALLERY_COLUMNS = 3
 
 data class GalleryUiState(
     val loading: Boolean = true,
@@ -282,7 +285,7 @@ internal fun GalleryContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Qz.Void),
+            .background(Qz.mediaSurface),
     ) {
         ScreenHeader(title = stringResource(R.string.gallery_title), onBack = onBack)
         Box(
@@ -295,7 +298,10 @@ internal fun GalleryContent(
                     Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Mono(text = stringResource(R.string.gallery_loading), color = Qz.Ice)
+                    Mono(
+                        text = stringResource(R.string.gallery_loading),
+                        color = Qz.statusAutomatic,
+                    )
                 }
 
                 state.error != null && state.items.isEmpty() -> Box(
@@ -305,7 +311,7 @@ internal fun GalleryContent(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = state.error,
-                            color = Qz.Amber,
+                            color = Qz.statusNeedsHuman,
                             style = UltraCamTypography.bodyMedium,
                             modifier = Modifier.testTag("gallery_error"),
                         )
@@ -317,29 +323,46 @@ internal fun GalleryContent(
                     Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = stringResource(R.string.gallery_empty_title),
-                            color = Qz.InkSoft,
-                            style = UltraCamTypography.bodyLarge,
-                        )
-                        Text(
-                            text = stringResource(R.string.gallery_empty_body),
-                            color = Qz.InkSecondary,
-                            style = UltraCamTypography.bodyMedium,
-                            modifier = Modifier.padding(top = Qz.Space.xs),
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.gallery_empty_title),
+                        color = Qz.contentBody,
+                        style = UltraCamTypography.bodyLarge,
+                        modifier = Modifier.testTag("gallery_empty_fact"),
+                    )
                 }
 
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                    columns = GridCells.Fixed(GALLERY_COLUMNS),
                     state = gridState,
                     modifier = Modifier
                         .fillMaxSize()
+                        .drawBehind {
+                            val separator = Qz.Stroke.hair.toPx()
+                            val separatorOffset = separator / 2f
+                            gridState.layoutInfo.visibleItemsInfo.forEach { item ->
+                                if ((item.index + 1) % GALLERY_COLUMNS != 0) {
+                                    val x = item.offset.x + item.size.width + separatorOffset
+                                    drawLine(
+                                        color = Qz.structuralHairline,
+                                        start = Offset(x, item.offset.y.toFloat()),
+                                        end = Offset(x, (item.offset.y + item.size.height).toFloat()),
+                                        strokeWidth = separator,
+                                    )
+                                }
+                                if (item.index + GALLERY_COLUMNS < state.items.size) {
+                                    val y = item.offset.y + item.size.height + separatorOffset
+                                    drawLine(
+                                        color = Qz.structuralHairline,
+                                        start = Offset(item.offset.x.toFloat(), y),
+                                        end = Offset((item.offset.x + item.size.width).toFloat(), y),
+                                        strokeWidth = separator,
+                                    )
+                                }
+                            }
+                        }
                         .testTag("gallery_grid"),
-                    horizontalArrangement = Arrangement.spacedBy(1.dp),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Qz.Stroke.hair),
+                    verticalArrangement = Arrangement.spacedBy(Qz.Stroke.hair),
                 ) {
                     items(state.items, key = { it.uri.toString() }) { item ->
                         val thumbnail = state.thumbnails[item.uri.toString()]
@@ -347,7 +370,7 @@ internal fun GalleryContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
-                                .background(Qz.Well)
+                                .background(Qz.mediaWell)
                                 .clickable(role = Role.Button) { onOpen(item) }
                                 .semantics {
                                     contentDescription = item.displayName
@@ -362,8 +385,6 @@ internal fun GalleryContent(
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Crop,
                                 )
-                            } else {
-                                Mono(text = "—", color = Qz.InkQuiet)
                             }
                         }
                     }
@@ -379,9 +400,11 @@ internal fun GalleryContent(
             ) {
                 Mono(
                     text = state.error,
-                    color = Qz.Amber,
+                    color = Qz.statusNeedsHuman,
                     maxLines = Int.MAX_VALUE,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("gallery_error"),
                 )
                 RetryAction(onRetry = onRetry)
             }
@@ -394,7 +417,7 @@ private fun RetryAction(onRetry: () -> Unit) {
     val label = stringResource(R.string.action_retry)
     Mono(
         text = label,
-        color = Qz.Ice,
+        color = Qz.statusAutomatic,
         modifier = Modifier
             .minimumTouchTarget()
             .clickable(role = Role.Button, onClick = onRetry)

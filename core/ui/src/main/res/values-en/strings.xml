@@ -145,10 +145,9 @@
     </plurals>
 
     <!-- Gallery -->
-    <string name="gallery_title">Gallery</string>
+    <string name="gallery_title">Photos</string>
     <string name="gallery_loading">Loading</string>
-    <string name="gallery_empty_title">No photos yet</string>
-    <string name="gallery_empty_body">Finished photos show up here</string>
+    <string name="gallery_empty_title">No photos</string>
     <string name="gallery_load_failed">Could not load the gallery</string>
     <string name="gallery_delete_failed">Delete failed</string>
     <string name="detail_title">Photo</string>
