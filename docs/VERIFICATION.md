@@ -1364,20 +1364,22 @@ python3 tools/test_ui_contract.py
 git diff --cached --check
 ```
 
-### 23.1 Task 8 完整宿主结果
+### 23.1 最终修复门控结果
 
-以下结果来自本节对应提交的 `git archive` 隔离目录；clean clone 无需读取忽略目录即可复核：
+完整门控来自 candidate `7bad2533d75fa0b0e4aa3149b4658db6e8ca6847` 的 `git archive` 隔离目录；
+证据提交只更新本节和静态合同，最终 HEAD 再从归档重跑单测、四组截图、APK 与静态合同。clean clone
+无需读取忽略目录即可复核：
 
 | 门控 | 结果 |
 |---|---|
 | Quetzalcoatl generator | `--check` clean；显式 `QZ_SOURCE_DIR` 下 **12/12**；来源 25 entries 与固定 commit/tree/hash 一致 |
-| Gradle 根门控 | `BUILD SUCCESSFUL`；620 tasks；宿主单测 **378/378**；Debug APK 47,020,098 bytes |
+| Gradle 根门控 | `BUILD SUCCESSFUL`；620 tasks；宿主单测 **379/379**；Debug APK **47,036,482 bytes** |
 | Compose 截图 | core-ui 6/6、Capture 8/8、Gallery/Detail 15/15、Settings 8/8，合计 **37/37** |
 | Lint | **0 error / 14 warnings**：DiscouragedApi ×1、EmptySuperCall ×1、GradleDependency ×2、LockedOrientationActivity ×1、NewerVersionAvailable ×3、ObsoleteSdkInt ×1、OldTargetApi ×1、StaticFieldLeak ×1、UseKtx ×2、VisibleForTests ×1 |
 | Android 测试源码 | app、capture、gallery、settings 四个 `compileDebugAndroidTestKotlin` **compile-only 通过**；未执行 instrumentation |
 | 离线类型检查 | exit 0；编译 **112 个 Kotlin 文件**；生成 183 个资源；保留 10 个不可用传递 artifact warning |
 | 独立纯 JVM | 51 个源码、33 个测试文件，**252/252** |
-| UI 静态合同 | **19/19**；含 workflow 镜像、current/historical section、tracked 绝对路径、遍历拒绝、归档 fail-fast/索引步骤、HDR 分模式清单、4 screenshot suite 与 4 Android-test compile task |
+| UI 静态合同 | candidate **21/21**；加入 compatibility alias、Material Slider/16dp Canvas 与 approved spec 断言后，最终 HEAD **24/24** |
 | 差异检查 | workflow mirror、Markdown links/anchors、`git diff --cached --check` 均通过 |
 
 完整命令保留在上方代码块；忽略目录中的 Task report 复制 RED/GREEN 与 warning 明细，但不是计数的唯一来源。

@@ -47,6 +47,19 @@ ANDROID_TEST_COMPILE_TASKS = (
     ":feature:gallery:compileDebugAndroidTestKotlin",
     ":feature:settings:compileDebugAndroidTestKotlin",
 )
+LEGACY_QZ_ALIASES = (
+    "Void",
+    "Well",
+    "Elevated",
+    "Ink",
+    "InkSoft",
+    "InkSupport",
+    "InkSecondary",
+    "InkMuted",
+    "LineControl",
+    "Ice",
+    "Amber",
+)
 ALLOWED_URI_SCHEMES = frozenset({"content", "http", "https", "qz-source"})
 URI_WRAPPER_SCHEMES = frozenset({"jar", "zip"})
 ALLOWED_POSIX_PATHS = (
@@ -243,6 +256,32 @@ class UiContractTest(unittest.TestCase):
                     offenders.append(path)
         self.assertEqual([], [str(path.relative_to(ROOT)) for path in offenders])
 
+    def test_qz_public_api_has_no_compatibility_aliases(self) -> None:
+        tokens = read("core/ui/src/main/java/com/ultracam/app/ui/theme/Tokens.kt")
+        callers = []
+        legacy_reference = re.compile(r"\bQz\.(" + "|".join(LEGACY_QZ_ALIASES) + r")\b")
+        for alias in LEGACY_QZ_ALIASES:
+            self.assertNotRegex(tokens, rf"(?m)^\s*val {alias}\s*=", alias)
+        for base in (ROOT / "app", ROOT / "core", ROOT / "feature"):
+            for path in base.rglob("*.kt"):
+                if legacy_reference.search(path.read_text(encoding="utf-8")):
+                    callers.append(str(path.relative_to(ROOT)))
+        self.assertEqual([], callers)
+
+    def test_slider_contract_matches_material_canvas_implementation(self) -> None:
+        api = read("docs/API.md")
+        controls = read("core/ui/src/main/java/com/ultracam/app/ui/components/Controls.kt")
+        self.assertNotIn("34dp 视觉轨道", api)
+        for contract in ("Material 3 `Slider`", "16dp `Canvas`", "ProgressBarRangeInfo", "setProgress"):
+            self.assertIn(contract, api)
+        self.assertIn("Slider(", controls)
+        self.assertIn(".height(16.dp)", controls)
+
+    def test_minimal_ui_spec_records_approval(self) -> None:
+        spec = read("docs/superpowers/specs/2026-12-04-minimal-ui-redesign.md")
+        self.assertIn("**状态：已批准（2026-12-04）**", spec)
+        self.assertNotIn("**状态：待用户批准**", spec)
+
     def test_feature_production_code_has_no_raw_color_literals(self) -> None:
         pattern = re.compile(
             r"Color\s*\(\s*0x[0-9A-Fa-f]+|Color\.(?:Black|White|Red|Green|Blue|Gray|DarkGray|LightGray|Yellow|Cyan|Magenta)\b"
@@ -388,12 +427,13 @@ class UiContractTest(unittest.TestCase):
         for task in SCREENSHOT_TASKS:
             self.assertIn(task, verification)
         for evidence in (
-            "378/378",
+            "379/379",
             "37/37",
             "**0 error / 14 warnings**",
             "112 个 Kotlin 文件",
             "252/252",
-            "19/19",
+            "24/24",
+            "47,036,482 bytes",
         ):
             self.assertIn(evidence, verification)
 
