@@ -33,19 +33,6 @@ object Qz {
     val selectedControlShape = RoundedCornerShape(GeneratedQzFoundations.RadiusSm)
     val selectedControlColor = statusAutomatic
 
-    // Compatibility names retained only for existing cross-module call sites.
-    val Void = mediaSurface
-    val Well = mediaWell
-    val Elevated = mediaElevated
-    val Ink = contentPrimary
-    val InkSoft = contentBody
-    val InkSupport = contentSupporting
-    val InkSecondary = contentSecondary
-    val InkMuted = contentDisabled
-    val LineControl = structuralControl
-    val Ice = statusAutomatic
-    val Amber = statusNeedsHuman
-
     object Space {
         val xxs = 4.dp
         val xs = 7.dp

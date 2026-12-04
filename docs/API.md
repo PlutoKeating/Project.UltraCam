@@ -738,7 +738,8 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 的原生开关状态；分段行是 `selectable(Role.Tab)`，风格项是 `selectable(Role.RadioButton)`，选中状态
 由原生 `selected` 语义朗读，不再额外叠加 `stateDescription`。`StyleStrip` 外层使用
 `selectableGroup()`。所有可点击控件通过 `minimumTouchTarget()` 保证至少 48dp 命中区域，视觉直径/字号
-不变；滑杆以 48dp 行高承载 34dp 视觉轨道，并暴露 `ProgressBarRangeInfo` 与 `setProgress`。
+不变；滑杆使用 Material 3 `Slider`，以至少 48dp 的控件高度承载自定义 16dp `Canvas` 视觉轨道，
+并由原生 Slider 语义暴露 `ProgressBarRangeInfo` 与 `setProgress`。
 状态/错误文本使用 `liveRegion`。装饰性 `GlyphIcon` 与风格缩略图不再自行提供 `contentDescription`，
 由外层控件统一朗读。
 

@@ -27,7 +27,7 @@ enum class Glyph {
 fun GlyphIcon(
     glyph: Glyph,
     modifier: Modifier = Modifier,
-    color: Color = Qz.Ink,
+    color: Color = Qz.contentPrimary,
     size: Dp = 18.dp,
 ) {
     Canvas(modifier = modifier.size(size)) {

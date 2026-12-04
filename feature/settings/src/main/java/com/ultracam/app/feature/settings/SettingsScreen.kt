@@ -123,7 +123,7 @@ internal fun SettingsContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Qz.Void)
+            .background(Qz.mediaSurface)
             .verticalScroll(rememberScrollState(initial = initialScrollPosition))
             .testTag("settings_scroll"),
     ) {

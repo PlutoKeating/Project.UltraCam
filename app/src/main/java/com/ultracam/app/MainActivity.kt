@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.foundation.layout.Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Qz.Void)
+                        .background(Qz.mediaSurface)
                         .windowInsetsPadding(WindowInsets.safeDrawing),
                 ) {
                     if (permissionState == PermissionUiState.GRANTED) {
