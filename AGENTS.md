@@ -125,7 +125,7 @@ Agent 的目标不是“尽快改完”，而是在本地完成可追踪、可�
 对于任何本地文件的修改或增删，**必须全部进行git仓库同步检查**，理解是否应当将新增文件添加到 .gitignore，或者添加到commit
 
 ```bash
-git diff 
+git diff
 git add <changed-files>
 git commit -m "<clear local commit message>"
 ```

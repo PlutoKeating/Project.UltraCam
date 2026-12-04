@@ -79,7 +79,7 @@ UltraCam’s essential UI is already backed by strong typed state, localization,
 
 ### Inferences
 
-- **Safe deletion set for the first visual pass:** top Gallery icon, normal `DUAL_READY` line, capture resolution line, permission kicker, gallery empty-state body, Settings global formats note, Settings About sentence, Grid/Watermark descriptions, and common-case RAW-plan line. These deletions do not alter capture, persistence, permission, or navigation state; each removes a second expression of information available through retained layout/state. 
+- **Safe deletion set for the first visual pass:** top Gallery icon, normal `DUAL_READY` line, capture resolution line, permission kicker, gallery empty-state body, Settings global formats note, Settings About sentence, Grid/Watermark descriptions, and common-case RAW-plan line. These deletions do not alter capture, persistence, permission, or navigation state; each removes a second expression of information available through retained layout/state.
 - **Structural fixes with the highest UX/DX/AX return:** hide the read-only editor instead of disabling it; merge Capabilities concurrency rows without deleting underlying facts; render capture multi-issue errors as a summary/list; anchor sequential instructions on an opaque panel; and keep Gallery’s external-media explanation contextual instead of permanent.
 - **Controls that look redundant but are not safe to remove:** primary-lens swap, the four layout presets, Retry/Dismiss, silent-recording status, saved partial-output details, destructive confirmations, and the secondary Settings action after recoverable permission denial. Each represents an otherwise unavailable choice, recovery, or safety fact.
 

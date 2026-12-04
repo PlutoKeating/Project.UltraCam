@@ -41,7 +41,18 @@ SCREENSHOT_TASKS = (
     ":feature:gallery:testDebugScreenshotTestDefaultTestSuite",
     ":feature:settings:testDebugScreenshotTestDefaultTestSuite",
 )
-ALLOWED_LOCAL_PATHS = ("/tmp/kt",)
+ALLOWED_URI_SCHEMES = frozenset({"content", "http", "https", "qz-source"})
+ALLOWED_POSIX_PATHS = (
+    re.compile("/" + r"tmp/kt(?:/.*)?$"),
+    re.compile("/" + r"tmp/[A-Za-z0-9._-]+\.partial$"),
+    re.compile("/" + r"dev/shm/ultracam-ui-[A-Za-z0-9.*-]+(?:/.*)?$"),
+    re.compile("/" + r"dev/shm/\.\.\.$"),
+    re.compile("/" + r"usr/lib/jvm/java-17-openjdk-amd64(?:/.*)?$"),
+    re.compile("/" + r"dev/null$"),
+    re.compile("/" + r"bin/sh$"),
+    re.compile("/" + r"docs/assets/local/$"),
+    re.compile("/" + r"META-INF/[A-Za-z0-9{}.,_-]+$"),
+)
 
 
 def read(path: str) -> str:
@@ -72,23 +83,47 @@ def tracked_text_files() -> list[tuple[Path, str]]:
 
 
 def external_checkout_paths(text: str) -> list[str]:
-    without_urls = re.sub(r"(?i)(?:https?|qz-source)://[^\s)]+", "", text)
-    for allowed in ALLOWED_LOCAL_PATHS:
-        without_urls = re.sub(re.escape(allowed) + r"(?:/[^\s)]*)?", "", without_urls)
     absolute_prefix = r"(?:^|[\s'\"`=(])"
-    patterns = (
-        re.compile(absolute_prefix + r"/(?:home|Users)(?:/|\b)", re.MULTILINE),
-        re.compile(absolute_prefix + r"/(?:workspace|workspaces|src|mnt)(?:/|\b)", re.MULTILINE),
-        re.compile(absolute_prefix + r"/opt" + "/" + r"src(?:/|\b)", re.MULTILINE),
-        re.compile(
-            absolute_prefix + r"/(?:[^/\s]+/)*(?:Project\.UltraCam|profile-readme)(?:/|\b)",
-            re.MULTILINE,
-        ),
-        re.compile(r"(?i)(?<![A-Za-z0-9])[A-Z]:[\\/]"),
-        re.compile(r"(?i)file:" + "/" * 2),
-        re.compile(r"\\{2}[^\\/\s]+[\\/][^\\/\s]+"),
+    matches = []
+    file_pattern = re.compile(absolute_prefix + r"file" + r":(?=\S)", re.IGNORECASE | re.MULTILINE)
+
+    def remove_file_scheme(match: re.Match[str]) -> str:
+        matches.append(match.group(0).lstrip())
+        return " " * len(match.group(0))
+
+    without_file_schemes = file_pattern.sub(remove_file_scheme, text)
+    scheme_pattern = re.compile(
+        absolute_prefix + r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*):[\\/]+",
+        re.IGNORECASE | re.MULTILINE,
     )
-    return [match.group(0) for pattern in patterns for match in pattern.finditer(without_urls)]
+
+    def remove_scheme(match: re.Match[str]) -> str:
+        if match.group("scheme").lower() not in ALLOWED_URI_SCHEMES:
+            matches.append(match.group(0).lstrip())
+        return " " * len(match.group(0))
+
+    without_schemes = scheme_pattern.sub(remove_scheme, without_file_schemes)
+    without_variable_roots = re.sub(
+        r'''(?x)(?:"?\$(?:\{[^}]+\}|[A-Za-z_][A-Za-z0-9_]*)"?|%[A-Za-z_][A-Za-z0-9_]*%)
+            (?:/[^\s'"`)\],;]+)+''',
+        "",
+        without_schemes,
+    )
+    for pattern in (
+        re.compile(r"(?i)(?<![A-Za-z0-9])[A-Z]:[\\/]"),
+        re.compile(r"\\{2}[^\\/\s]+[\\/][^\\/\s]+"),
+    ):
+        matches.extend(match.group(0) for match in pattern.finditer(without_variable_roots))
+
+    posix_pattern = re.compile(
+        absolute_prefix + r"(?P<path>/(?![/*])(?:[A-Za-z0-9._~+*{}-]+/)+(?:[A-Za-z0-9._~+*{}-]+)?)",
+        re.MULTILINE,
+    )
+    for match in posix_pattern.finditer(without_variable_roots):
+        path = match.group("path")
+        if not any(allowed.fullmatch(path) for allowed in ALLOWED_POSIX_PATHS):
+            matches.append(path)
+    return matches
 
 
 def top_level_section_number(text: str, offset: int) -> int | None:
@@ -180,7 +215,7 @@ class UiContractTest(unittest.TestCase):
         for base in (ROOT / "core", ROOT / "feature"):
             for path in base.rglob("*.kt"):
                 relative = path.relative_to(ROOT).as_posix()
-                if "/ui/theme/" in relative:
+                if "/" + "ui/theme/" in relative:
                     continue
                 if "GeneratedQzFoundations" in path.read_text(encoding="utf-8"):
                     offenders.append(path)
@@ -210,8 +245,8 @@ class UiContractTest(unittest.TestCase):
             "/" + "home/alice/work/project",
             "/" + "Users/bob/work/project",
             "C:" + "\\Users\\carol\\work\\project",
-            "D:" + "/work/project",
-            "file:" + "///" + "home/dana/work/project",
+            "D:" + "/" + "work/project",
+            "file" + ":" + "///" + "home/dana/work/project",
         )
         for fixture in fixtures:
             self.assertTrue(external_checkout_paths(fixture), fixture)
@@ -225,18 +260,29 @@ class UiContractTest(unittest.TestCase):
             "/" + "opt/src/repository",
             "/" + "src/repository",
             "/" + "mnt/build/repository",
-            "file:" + "//buildhost/share/repository",
+            "file" + ":" + "//buildhost/share/repository",
+            "file" + ":" + "/" + "var/build/repository",
+            "file" + ":" + "relative/repository",
+            "path:" + "/" + "var/build/repository",
             "\\" * 2 + "buildhost\\share\\repository",
+            "/" + "var/lib/build/arbitrary-repository",
             "/" + "var/lib/build/Project.UltraCam/docs",
             "/" + "srv/repos/profile-readme/Quetzalcoatl design system",
+            "/" + "tmp/ktsx/cache",
+            "/" + "tmp/kt-other/cache",
+            "/" + "tmp/kt2/cache",
         )
         for fixture in fixtures:
             self.assertTrue(external_checkout_paths(fixture), fixture)
         for allowed in (
             "https://buildhost/workspace/Project.UltraCam",
+            "content://media/external/images/media/42",
+            "qz-source://profile-readme/tokens/colors.css",
             "Pictures/UltraCam",
             "DCIM/UltraCam",
-            "/tmp/kt",
+            "/" + "tmp/kt",
+            "/" + "tmp/kt/cache/compiler.jar",
+            "tmp/kt/cache/compiler.jar",
         ):
             self.assertEqual([], external_checkout_paths(allowed), allowed)
 
@@ -265,11 +311,24 @@ class UiContractTest(unittest.TestCase):
 
     def test_verification_archive_commands_prepare_git_index_for_static_scan(self) -> None:
         current = section(read("docs/VERIFICATION.md"), "## 23. 极简界面重构宿主门控")
+        commit = current.index("COMMIT=$(git rev-parse HEAD)")
+        destination = current.index("DEST=$(mktemp -d /dev/shm/ultracam-ui-check.XXXXXX)")
+        cleanup = current.index("trap '")
+        archive = current.index('git archive "$COMMIT"')
         init = current.index("git init -q")
         add = current.index("git add -A")
+        source = current.index(': "${QZ_SOURCE_DIR:?')
         static = current.index("python3 tools/test_ui_contract.py")
+        diff = current.index("git diff --cached --check")
+        self.assertNotIn("<commit>", current)
+        self.assertLess(commit, archive)
+        self.assertLess(destination, archive)
+        self.assertLess(cleanup, archive)
+        self.assertLess(archive, init)
         self.assertLess(init, add)
+        self.assertLess(add, source)
         self.assertLess(add, static)
+        self.assertLess(static, diff)
 
     def test_current_hdr_checklist_matches_original_and_sdr_contract(self) -> None:
         current = section(read("docs/VERIFICATION.md"), "## 5. 真机验收清单")
@@ -283,6 +342,9 @@ class UiContractTest(unittest.TestCase):
             "镜像",
             "MediaStoreGallery.saveHdrOriginal",
             "CaptureViewModel",
+            "settleConcurrentHdr",
+            "0–2",
+            "最多一份",
         ):
             self.assertIn(contract, current)
         self.assertNotIn("成片不做调色", current)
