@@ -69,12 +69,12 @@
 
     <!-- 权限 -->
     <string name="permission_kicker">相机 · 权限</string>
-    <string name="permission_title">需要相机权限</string>
-    <string name="permission_body">取景、快门、前后同拍都依赖相机权限。录音权限只用于录制视频的声音，不授予也能拍照。</string>
-    <string name="permission_denied_body">相机权限被拒绝。取景和快门都需要它；再次请求会重新弹出系统授权。麦克风可以拒绝，只影响录像声音。</string>
-    <string name="permission_action">授予权限</string>
-    <string name="permission_open_settings">去系统设置开启</string>
-    <string name="permission_settings_hint">权限已被拒绝。系统不再弹窗，只能到设置里手动打开。</string>
+    <string name="permission_title">相机权限</string>
+    <string name="permission_body">用于拍照，所有处理都在本机完成。</string>
+    <string name="permission_denied_body">需要相机权限才能继续拍照。</string>
+    <string name="permission_action">允许相机访问</string>
+    <string name="permission_open_settings">打开系统设置</string>
+    <string name="permission_settings_hint">请在系统设置中开启相机权限。</string>
     <string name="permission_note">照片与原图只写在本机，不会上传。</string>
 
     <string name="manual_title">手动参数</string>

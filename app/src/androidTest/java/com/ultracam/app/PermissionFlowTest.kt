@@ -58,6 +58,8 @@ class PermissionFlowTest {
 
         composeRule.onNodeWithTag("permission_body")
             .assertTextEquals(context.getString(R.string.permission_body))
+        composeRule.onNodeWithTag("permission_kicker").assertDoesNotExist()
+        composeRule.onNodeWithTag("permission_note").assertDoesNotExist()
         composeRule.onAllNodesWithTag("permission_primary_action").assertCountEquals(1)
         composeRule.onNodeWithTag("permission_primary_action")
             .assertTextEquals(context.getString(R.string.permission_action))
@@ -82,13 +84,15 @@ class PermissionFlowTest {
             .assertTextEquals(context.getString(R.string.permission_denied_body))
         composeRule.onNodeWithTag("permission_primary_action")
             .assertTextEquals(context.getString(R.string.action_retry))
-        composeRule.onNodeWithTag("permission_open_settings_action").assertExists()
+        composeRule.onAllNodesWithTag("permission_primary_action").assertCountEquals(1)
+        composeRule.onNodeWithTag("permission_open_settings_action").assertDoesNotExist()
+        composeRule.onNodeWithTag("permission_kicker").assertDoesNotExist()
+        composeRule.onNodeWithTag("permission_note").assertDoesNotExist()
         assertEquals(0, requests)
 
         composeRule.onNodeWithTag("permission_primary_action").performClick()
         assertEquals(1, requests)
-        composeRule.onNodeWithTag("permission_open_settings_action").performClick()
-        assertEquals(1, settings)
+        assertEquals(0, settings)
     }
 
     @Test
@@ -105,7 +109,10 @@ class PermissionFlowTest {
             .assertTextEquals(context.getString(R.string.permission_settings_hint))
         composeRule.onNodeWithTag("permission_primary_action")
             .assertTextEquals(context.getString(R.string.permission_open_settings))
+        composeRule.onAllNodesWithTag("permission_primary_action").assertCountEquals(1)
         composeRule.onNodeWithTag("permission_open_settings_action").assertDoesNotExist()
+        composeRule.onNodeWithTag("permission_kicker").assertDoesNotExist()
+        composeRule.onNodeWithTag("permission_note").assertDoesNotExist()
 
         composeRule.onNodeWithTag("permission_primary_action").performClick()
         assertEquals(1, settings)
@@ -116,6 +123,9 @@ class PermissionFlowTest {
     fun requestingDisablesPrimaryAction() {
         render(PermissionUiState.REQUESTING)
 
-        composeRule.onNodeWithTag("permission_primary_action").assertIsNotEnabled()
+        composeRule.onAllNodesWithTag("permission_primary_action").assertCountEquals(1)
+        composeRule.onNodeWithTag("permission_primary_action")
+            .assertTextEquals(context.getString(R.string.permission_action))
+            .assertIsNotEnabled()
     }
 }

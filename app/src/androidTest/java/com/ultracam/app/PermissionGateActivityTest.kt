@@ -2,6 +2,7 @@ package com.ultracam.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -53,6 +54,9 @@ class PermissionGateActivityTest {
             composeRule.onNodeWithTag("permission_primary_action")
                 .assertIsEnabled()
                 .assertTextEquals(context.getString(R.string.permission_action))
+            composeRule.onAllNodesWithTag("permission_primary_action").assertCountEquals(1)
+            composeRule.onNodeWithTag("permission_kicker").assertDoesNotExist()
+            composeRule.onNodeWithTag("permission_note").assertDoesNotExist()
             composeRule.onNodeWithTag("permission_open_settings_action").assertDoesNotExist()
             // 没有授权就不允许渲染取景页，也没有自动弹出系统授权。
             composeRule.onNodeWithTag("capture_hint").assertDoesNotExist()

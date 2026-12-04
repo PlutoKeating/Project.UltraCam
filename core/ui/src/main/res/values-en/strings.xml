@@ -67,12 +67,12 @@
 
     <!-- Permission -->
     <string name="permission_kicker">CAMERA · PERMISSION</string>
-    <string name="permission_title">Camera access needed</string>
-    <string name="permission_body">Preview, the shutter and dual capture all need the camera. The microphone is only used for video sound; photos work without it.</string>
-    <string name="permission_denied_body">Camera access was denied. Preview and the shutter both need it; asking again will show the system prompt once more. The microphone is optional and only affects video sound.</string>
-    <string name="permission_action">Grant access</string>
+    <string name="permission_title">Camera access</string>
+    <string name="permission_body">Take photos. Processing stays on this phone.</string>
+    <string name="permission_denied_body">Camera access is required to keep taking photos.</string>
+    <string name="permission_action">Allow camera</string>
     <string name="permission_open_settings">Open system settings</string>
-    <string name="permission_settings_hint">Access was denied and the system will not ask again. Turn it on in settings.</string>
+    <string name="permission_settings_hint">Turn on camera access in system settings.</string>
     <string name="permission_note">Photos and originals stay on this device. Nothing is uploaded.</string>
 
     <!-- Manual -->

@@ -16,6 +16,8 @@ import com.android.tools.screenshot.PreviewTest
 import com.ultracam.app.core.model.StylePreset
 import com.ultracam.app.ui.components.CameraShutter
 import com.ultracam.app.ui.components.ModeSelector
+import com.ultracam.app.ui.components.PermissionScreen
+import com.ultracam.app.ui.components.PermissionUiState
 import com.ultracam.app.ui.components.ScreenHeader
 import com.ultracam.app.ui.components.SliderRow
 import com.ultracam.app.ui.components.StatusSignal
@@ -137,6 +139,68 @@ fun dialogActionsNarrowEnglishPreview() {
             confirmButton = {
                 Button(onClick = {}, shape = Qz.primaryActionShape) { Text("Delete") }
             },
+        )
+    }
+}
+
+@PreviewTest
+@Preview(
+    name = "permission explain 360 en",
+    widthDp = 360,
+    heightDp = 760,
+    locale = "en",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun permissionExplainEnglishPreview() {
+    UltraCamTheme {
+        PermissionScreen(
+            state = PermissionUiState.EXPLAIN,
+            onRequest = {},
+            onOpenSettings = {},
+        )
+    }
+}
+
+@PreviewTest
+@Preview(
+    name = "permission denied 320 zh",
+    widthDp = 320,
+    heightDp = 800,
+    fontScale = 1.3f,
+    locale = "zh-rCN",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun permissionDeniedNarrowChinesePreview() {
+    UltraCamTheme {
+        PermissionScreen(
+            state = PermissionUiState.DENIED,
+            onRequest = {},
+            onOpenSettings = {},
+        )
+    }
+}
+
+@PreviewTest
+@Preview(
+    name = "permission permanently denied 412 en",
+    widthDp = 412,
+    heightDp = 800,
+    fontScale = 1.3f,
+    locale = "en",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun permissionPermanentlyDeniedEnglishPreview() {
+    UltraCamTheme {
+        PermissionScreen(
+            state = PermissionUiState.PERMANENTLY_DENIED,
+            onRequest = {},
+            onOpenSettings = {},
         )
     }
 }
