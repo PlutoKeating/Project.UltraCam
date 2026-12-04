@@ -517,22 +517,29 @@ internal fun DetailContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = dockMaxHeight)
-                            .verticalScroll(rememberScrollState())
-                            .testTag("detail_edit_dock"),
+                            .testTag("detail_editor_region"),
                     ) {
                         DetailFeedback(
                             state = state,
                             onRetry = onRetry,
                             onDismissError = onDismissError,
                         )
-                        DetailEditDock(
-                            state = state,
-                            onSelectStyle = onSelectStyle,
-                            onIntensity = onIntensity,
-                            onLayoutPreset = onLayoutPreset,
-                            onSwapPrimary = onSwapPrimary,
-                            onSaveAsNew = onSaveAsNew,
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState())
+                                .testTag("detail_edit_dock"),
+                        ) {
+                            DetailEditDock(
+                                state = state,
+                                onSelectStyle = onSelectStyle,
+                                onIntensity = onIntensity,
+                                onLayoutPreset = onLayoutPreset,
+                                onSwapPrimary = onSwapPrimary,
+                                onSaveAsNew = onSaveAsNew,
+                            )
+                        }
                     }
                 } else {
                     DetailFeedback(

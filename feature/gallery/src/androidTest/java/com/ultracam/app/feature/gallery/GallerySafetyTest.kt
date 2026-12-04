@@ -252,6 +252,69 @@ class GallerySafetyTest {
     }
 
     @Test
+    fun operationFailureStaysVisibleAfterDockScrolledToSave() {
+        val state = mutableStateOf(
+            DetailUiState(
+                loading = false,
+                preview = android.graphics.Bitmap.createBitmap(
+                    240,
+                    320,
+                    android.graphics.Bitmap.Config.ARGB_8888,
+                ),
+                canReEdit = true,
+            ),
+        )
+        val saves = AtomicInteger(0)
+        composeRule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.3f)) {
+                UltraCamTheme {
+                    Box(Modifier.width(320.dp).height(640.dp)) {
+                        DetailContent(
+                            state = state.value,
+                            onBack = {},
+                            onShare = {},
+                            onDelete = {},
+                            onRetry = {},
+                            onDismissError = {},
+                            onSelectStyle = {},
+                            onIntensity = {},
+                            onLayoutPreset = {},
+                            onSwapPrimary = {},
+                            onSaveAsNew = { saves.incrementAndGet() },
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("detail_save")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(1, saves.get())
+
+        composeRule.runOnIdle {
+            state.value = state.value.copy(error = "保存失败", errorRetryable = true)
+        }
+        composeRule.onNodeWithTag("detail_error").assertIsDisplayed().assertTextEquals("保存失败")
+        composeRule.onNodeWithTag("detail_retry").assertIsDisplayed()
+
+        val photoHeight = composeRule.onNodeWithTag("detail_photo_viewport")
+            .fetchSemanticsNode().boundsInRoot.height
+        val dockHeight = composeRule.onNodeWithTag("detail_edit_dock")
+            .fetchSemanticsNode().boundsInRoot.height
+        assertTrue("error rail must keep the photo larger than the dock", photoHeight > dockHeight)
+
+        composeRule.runOnIdle {
+            state.value = state.value.copy(error = "删除失败", errorRetryable = false)
+        }
+        composeRule.onNodeWithTag("detail_error").assertIsDisplayed().assertTextEquals("删除失败")
+        composeRule.onNodeWithTag("detail_dismiss").assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_save").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun errorFeedbackReplacesSavedFeedbackForRenderAndDeleteFailures() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val state = mutableStateOf(

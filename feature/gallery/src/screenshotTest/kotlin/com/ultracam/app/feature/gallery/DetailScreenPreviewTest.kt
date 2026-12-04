@@ -32,6 +32,14 @@ private val errorState = DetailUiState(
     errorRetryable = true,
 )
 
+private val editableErrorState = DetailUiState(
+    loading = false,
+    preview = previewBitmap(),
+    canReEdit = true,
+    error = "Save failed",
+    errorRetryable = true,
+)
+
 @Composable
 private fun DetailPreview(state: DetailUiState) {
     UltraCamTheme {
@@ -76,6 +84,19 @@ fun detail412ZhEditablePreview() = DetailPreview(editableState)
 )
 @Composable
 fun detail320EnEditablePreview() = DetailPreview(editableState)
+
+@PreviewTest
+@Preview(
+    name = "320dp en font 1.3 editable error",
+    widthDp = 320,
+    heightDp = 640,
+    fontScale = 1.3f,
+    locale = "en",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun detail320EnEditableErrorPreview() = DetailPreview(editableErrorState)
 
 @PreviewTest
 @Preview(
