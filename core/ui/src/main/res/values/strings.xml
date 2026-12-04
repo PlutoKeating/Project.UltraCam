@@ -149,7 +149,6 @@
     <string name="gallery_loading">正在读取</string>
     <string name="gallery_empty_title">还没有照片</string>
     <string name="gallery_empty_body">拍下的成片会出现在这里</string>
-    <string name="gallery_system_note">RAW（DNG）与视频保存在系统相册的 DCIM/UltraCam；HEIF 与 HDR 取决于本机能力。</string>
     <string name="gallery_load_failed">读取相册失败</string>
     <string name="gallery_delete_failed">删除失败</string>
     <string name="detail_title">照片</string>

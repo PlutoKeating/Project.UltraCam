@@ -42,6 +42,30 @@ import com.ultracam.app.ui.components.minimumTouchTarget
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
 
+internal enum class UserEditableSetting {
+    GRID,
+    DUAL_CAPTURE,
+    MIRROR_FRONT,
+    WATERMARK,
+    KEEP_ORIGINALS,
+    HEIF,
+    ULTRA_HDR,
+}
+
+internal fun updateUserEditableSetting(
+    settings: SettingsSnapshot,
+    setting: UserEditableSetting,
+    enabled: Boolean,
+): SettingsSnapshot = when (setting) {
+    UserEditableSetting.GRID -> settings.copy(gridEnabled = enabled)
+    UserEditableSetting.DUAL_CAPTURE -> settings.copy(dualCaptureEnabled = enabled)
+    UserEditableSetting.MIRROR_FRONT -> settings.copy(mirrorFront = enabled)
+    UserEditableSetting.WATERMARK -> settings.copy(watermarkEnabled = enabled)
+    UserEditableSetting.KEEP_ORIGINALS -> settings.copy(keepOriginals = enabled)
+    UserEditableSetting.HEIF -> settings.copy(exportHeif = enabled)
+    UserEditableSetting.ULTRA_HDR -> settings.copy(ultraHdrPreferred = enabled)
+}
+
 @Composable
 fun SettingsScreen(
     settings: SettingsSnapshot,
@@ -93,13 +117,14 @@ internal fun SettingsContent(
     onImportLutClick: () -> Unit,
     onDeleteLut: (String) -> Unit,
     onBack: () -> Unit,
+    initialScrollPosition: Int = 0,
 ) {
     var pendingRemoval by remember { mutableStateOf<LutEntry?>(null) }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Qz.Void)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberScrollState(initial = initialScrollPosition))
             .testTag("settings_scroll"),
     ) {
         ScreenHeader(title = stringResource(R.string.settings_title), onBack = onBack)
@@ -111,14 +136,18 @@ internal fun SettingsContent(
                 label = stringResource(R.string.settings_grid),
                 description = null,
                 checked = settings.gridEnabled,
-                onCheckedChange = { enabled -> onChange { it.copy(gridEnabled = enabled) } },
+                onCheckedChange = { enabled ->
+                    onChange { updateUserEditableSetting(it, UserEditableSetting.GRID, enabled) }
+                },
             )
             Hairline()
             ToggleRow(
                 label = stringResource(R.string.settings_dual),
                 description = null,
                 checked = settings.dualCaptureEnabled,
-                onCheckedChange = { enabled -> onChange { it.copy(dualCaptureEnabled = enabled) } },
+                onCheckedChange = { enabled ->
+                    onChange { updateUserEditableSetting(it, UserEditableSetting.DUAL_CAPTURE, enabled) }
+                },
                 modifier = Modifier.testTag("settings_dual"),
             )
             Hairline()
@@ -126,14 +155,18 @@ internal fun SettingsContent(
                 label = stringResource(R.string.settings_mirror),
                 description = null,
                 checked = settings.mirrorFront,
-                onCheckedChange = { enabled -> onChange { it.copy(mirrorFront = enabled) } },
+                onCheckedChange = { enabled ->
+                    onChange { updateUserEditableSetting(it, UserEditableSetting.MIRROR_FRONT, enabled) }
+                },
             )
             Hairline()
             ToggleRow(
                 label = stringResource(R.string.settings_watermark),
                 description = null,
                 checked = settings.watermarkEnabled,
-                onCheckedChange = { enabled -> onChange { it.copy(watermarkEnabled = enabled) } },
+                onCheckedChange = { enabled ->
+                    onChange { updateUserEditableSetting(it, UserEditableSetting.WATERMARK, enabled) }
+                },
             )
             Hairline()
             ToggleRow(
@@ -142,7 +175,10 @@ internal fun SettingsContent(
                     stringResource(R.string.settings_keep_originals_off_reason)
                 },
                 checked = settings.keepOriginals,
-                onCheckedChange = { enabled -> onChange { it.copy(keepOriginals = enabled) } },
+                onCheckedChange = { enabled ->
+                    onChange { updateUserEditableSetting(it, UserEditableSetting.KEEP_ORIGINALS, enabled) }
+                },
+                modifier = Modifier.testTag("settings_keep_originals"),
             )
             Hairline()
 
@@ -155,7 +191,10 @@ internal fun SettingsContent(
                 },
                 checked = settings.exportHeif,
                 enabled = heifSupported,
-                onCheckedChange = { enabled -> onChange { it.copy(exportHeif = enabled) } },
+                onCheckedChange = { enabled ->
+                    onChange { updateUserEditableSetting(it, UserEditableSetting.HEIF, enabled) }
+                },
+                modifier = Modifier.testTag("settings_heif"),
             )
             Hairline()
             ToggleRow(
@@ -165,7 +204,10 @@ internal fun SettingsContent(
                 },
                 checked = settings.ultraHdrPreferred,
                 enabled = ultraHdrSupported,
-                onCheckedChange = { enabled -> onChange { it.copy(ultraHdrPreferred = enabled) } },
+                onCheckedChange = { enabled ->
+                    onChange { updateUserEditableSetting(it, UserEditableSetting.ULTRA_HDR, enabled) }
+                },
+                modifier = Modifier.testTag("settings_ultra_hdr"),
             )
             Hairline()
 

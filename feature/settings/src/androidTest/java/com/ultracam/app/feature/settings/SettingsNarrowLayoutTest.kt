@@ -10,15 +10,18 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ultracam.app.core.model.SettingsSnapshot
+import com.ultracam.app.core.ui.R
 import com.ultracam.app.ui.theme.UltraCamTheme
 import org.junit.Assert.assertFalse
 import org.junit.Rule
@@ -65,7 +68,45 @@ class SettingsNarrowLayoutTest {
         assertTextNotClipped("settings_lut_message")
     }
 
-    private fun setSettingsContent(lutState: LutUiState = LutUiState()) {
+    @Test
+    fun keepOriginalsConsequenceIsVisibleAt320DpFontScale1_3() {
+        setSettingsContent(settings = SettingsSnapshot(keepOriginals = false))
+        val consequence = androidx.test.platform.app.InstrumentationRegistry
+            .getInstrumentation()
+            .targetContext
+            .getString(R.string.settings_keep_originals_off_reason)
+
+        composeRule.onNodeWithTag("settings_scroll").performScrollToNode(hasText(consequence))
+        composeRule.onNodeWithText(consequence).assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_keep_originals").assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun unsupportedFormatsStillReachStorageAndAboutAt320DpFontScale1_3() {
+        setSettingsContent(heifSupported = false, ultraHdrSupported = false)
+
+        composeRule.onNodeWithTag("settings_scroll")
+            .performScrollToNode(hasTestTag("settings_heif"))
+        composeRule.onNodeWithTag("settings_heif").assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("settings_ultra_hdr").assertHeightIsAtLeast(48.dp)
+
+        composeRule.onNodeWithTag("settings_scroll")
+            .performScrollToNode(hasTestTag("settings_storage_photos"))
+        composeRule.onNodeWithTag("settings_storage_photos").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_scroll")
+            .performScrollToNode(hasTestTag("settings_storage_raw_video"))
+        composeRule.onNodeWithTag("settings_storage_raw_video").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_scroll")
+            .performScrollToNode(hasTestTag("settings_about"))
+        composeRule.onNodeWithTag("settings_about").assertIsDisplayed()
+    }
+
+    private fun setSettingsContent(
+        settings: SettingsSnapshot = SettingsSnapshot(),
+        lutState: LutUiState = LutUiState(),
+        heifSupported: Boolean = true,
+        ultraHdrSupported: Boolean = true,
+    ) {
         composeRule.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(
@@ -78,10 +119,10 @@ class SettingsNarrowLayoutTest {
                             .height(480.dp),
                     ) {
                         SettingsContent(
-                            settings = SettingsSnapshot(),
+                            settings = settings,
                             lutState = lutState,
-                            heifSupported = true,
-                            ultraHdrSupported = true,
+                            heifSupported = heifSupported,
+                            ultraHdrSupported = ultraHdrSupported,
                             versionName = "1.0.0",
                             onChange = {},
                             onImportLutClick = {},

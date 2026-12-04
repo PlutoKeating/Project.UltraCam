@@ -149,7 +149,6 @@
     <string name="gallery_loading">Loading</string>
     <string name="gallery_empty_title">No photos yet</string>
     <string name="gallery_empty_body">Finished photos show up here</string>
-    <string name="gallery_system_note">RAW (DNG) and videos are saved to DCIM/UltraCam in the system gallery; HEIF and HDR depend on what this device supports.</string>
     <string name="gallery_load_failed">Could not load the gallery</string>
     <string name="gallery_delete_failed">Delete failed</string>
     <string name="detail_title">Photo</string>

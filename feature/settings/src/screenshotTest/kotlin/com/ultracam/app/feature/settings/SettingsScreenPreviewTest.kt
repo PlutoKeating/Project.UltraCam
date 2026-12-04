@@ -9,13 +9,15 @@ import com.ultracam.app.ui.theme.UltraCamTheme
 
 @Composable
 private fun SettingsPreview(
+    settings: SettingsSnapshot = SettingsSnapshot(),
     heifSupported: Boolean = true,
     ultraHdrSupported: Boolean = true,
     lutState: LutUiState = LutUiState(),
+    showBottom: Boolean = false,
 ) {
     UltraCamTheme {
         SettingsContent(
-            settings = SettingsSnapshot(),
+            settings = settings,
             lutState = lutState,
             heifSupported = heifSupported,
             ultraHdrSupported = ultraHdrSupported,
@@ -24,6 +26,7 @@ private fun SettingsPreview(
             onImportLutClick = {},
             onDeleteLut = {},
             onBack = {},
+            initialScrollPosition = if (showBottom) Int.MAX_VALUE else 0,
         )
     }
 }
@@ -45,7 +48,7 @@ fun settings320ZhFont100Preview() = SettingsPreview()
 @Preview(
     name = "320dp en font 1.3",
     widthDp = 320,
-    heightDp = 640,
+    heightDp = 1100,
     fontScale = 1.3f,
     locale = "en",
     showBackground = true,
@@ -55,6 +58,7 @@ fun settings320ZhFont100Preview() = SettingsPreview()
 fun settings320EnFont130Preview() = SettingsPreview(
     heifSupported = false,
     ultraHdrSupported = false,
+    showBottom = true,
 )
 
 @PreviewTest
@@ -119,3 +123,33 @@ fun settings412ZhFont100Preview() = SettingsPreview(
 )
 @Composable
 fun settings412EnFont130Preview() = SettingsPreview()
+
+@PreviewTest
+@Preview(
+    name = "320dp zh font 1.3 keep originals off",
+    widthDp = 320,
+    heightDp = 720,
+    fontScale = 1.3f,
+    locale = "zh-rCN",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun settings320ZhFont130KeepOriginalsOffPreview() = SettingsPreview(
+    settings = SettingsSnapshot(keepOriginals = false),
+)
+
+@PreviewTest
+@Preview(
+    name = "320dp en font 1.3 keep originals off",
+    widthDp = 320,
+    heightDp = 800,
+    fontScale = 1.3f,
+    locale = "en",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun settings320EnFont130KeepOriginalsOffPreview() = SettingsPreview(
+    settings = SettingsSnapshot(keepOriginals = false),
+)

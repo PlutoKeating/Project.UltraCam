@@ -337,7 +337,7 @@ class GallerySettingsFlowTest {
     }
 
     @Test
-    fun galleryExplainsWhereRawAndVideoLive() {
+    fun galleryOmitsSystemMediaExplanation() {
         val source = FakeGallerySource(emptyList())
         val viewModel = galleryViewModel(source, WindowThumbnailSource { null })
 
@@ -348,8 +348,7 @@ class GallerySettingsFlowTest {
         }
         composeRule.waitUntil(5_000) { !viewModel.state.value.loading }
 
-        composeRule.onNodeWithTag("gallery_system_note")
-            .assertTextEquals(context.getString(R.string.gallery_system_note))
+        composeRule.onNodeWithTag("gallery_system_note").assertDoesNotExist()
         composeRule.onNodeWithText(context.getString(R.string.gallery_empty_title)).assertExists()
     }
 }

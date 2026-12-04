@@ -1,6 +1,8 @@
 package com.ultracam.app.feature.settings
 
+import com.ultracam.app.core.model.SettingsSnapshot
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,6 +13,13 @@ class SettingsPresentationTest {
     ).readText()
     private val chinese = repoFile("core/ui/src/main/res/values/strings.xml").readText()
     private val english = repoFile("core/ui/src/main/res/values-en/strings.xml").readText()
+    private val previews = repoFile(
+        "feature/settings/src/screenshotTest/kotlin/com/ultracam/app/feature/settings/" +
+            "SettingsScreenPreviewTest.kt",
+    ).readText()
+    private val gallerySource = repoFile(
+        "feature/gallery/src/main/java/com/ultracam/app/feature/gallery/GalleryScreen.kt",
+    ).readText()
 
     @Test
     fun settingsExposeFiveActionableSections() {
@@ -23,7 +32,7 @@ class SettingsPresentationTest {
     }
 
     @Test
-    fun everyRetainedSettingHasAFullRowToggle() {
+    fun sevenApprovedUserEditableConceptsHaveFullRowToggles() {
         val fields = listOf(
             "gridEnabled",
             "dualCaptureEnabled",
@@ -33,8 +42,30 @@ class SettingsPresentationTest {
             "exportHeif",
             "ultraHdrPreferred",
         )
+        assertEquals(7, fields.size)
         fields.forEach { field ->
             assertTrue("Missing editable control for $field", source.contains("copy($field = enabled)"))
+        }
+        UserEditableSetting.entries.forEach { setting ->
+            assertTrue(source.contains("UserEditableSetting.${setting.name}"))
+        }
+        assertFalse(source.contains("copy(watermarkText ="))
+        assertFalse(source.contains("copy(flashMode ="))
+    }
+
+    @Test
+    fun everyApprovedControlTransformPreservesNonSettingsOwnedValues() {
+        val original = SettingsSnapshot(
+            watermarkText = "User watermark",
+            flashMode = "AUTO",
+        )
+
+        UserEditableSetting.entries.forEach { setting ->
+            listOf(false, true).forEach { enabled ->
+                val updated = updateUserEditableSetting(original, setting, enabled)
+                assertEquals("$setting changed watermarkText", original.watermarkText, updated.watermarkText)
+                assertEquals("$setting changed flashMode", original.flashMode, updated.flashMode)
+            }
         }
     }
 
@@ -62,6 +93,24 @@ class SettingsPresentationTest {
         assertTrue(source.contains("settings_storage_photos"))
         assertTrue(source.contains("settings_storage_raw_video"))
         assertTrue(source.contains("ULTRACAM ${'$'}versionName · AGPL-3.0"))
+        assertFalse(gallerySource.contains("gallery_system_note"))
+        assertFalse(chinese.contains("name=\"gallery_system_note\""))
+        assertFalse(english.contains("name=\"gallery_system_note\""))
+    }
+
+    @Test
+    fun narrowScreenshotMatrixCoversConsequencesAndUnsupportedBottomContent() {
+        assertTrue(previews.contains("settings320ZhFont130KeepOriginalsOffPreview"))
+        assertTrue(previews.contains("settings320EnFont130KeepOriginalsOffPreview"))
+        assertTrue(previews.contains("keepOriginals = false"))
+
+        val unsupportedStart = previews.indexOf("fun settings320EnFont130Preview")
+        check(unsupportedStart >= 0)
+        val unsupported = previews.substring(unsupportedStart).substringBefore("@PreviewTest")
+        assertTrue(unsupported.contains("heifSupported = false"))
+        assertTrue(unsupported.contains("ultraHdrSupported = false"))
+        assertTrue(unsupported.contains("showBottom = true"))
+        assertTrue(previews.contains("initialScrollPosition = if (showBottom) Int.MAX_VALUE else 0"))
     }
 
     private fun toggleBlock(label: String): String {

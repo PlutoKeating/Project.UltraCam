@@ -370,15 +370,6 @@ internal fun GalleryContent(
                 }
             }
         }
-        Text(
-            text = stringResource(R.string.gallery_system_note),
-            color = Qz.InkSecondary,
-            style = UltraCamTypography.bodyMedium,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs)
-                .testTag("gallery_system_note"),
-        )
         if (state.error != null && state.items.isNotEmpty()) {
             Row(
                 modifier = Modifier
