@@ -993,6 +993,36 @@ class CaptureViewModelTest {
     }
 
     @Test
+    fun completedPromptingPersistsAndLaterRecordingsStartWithoutPermissionLaunches() {
+        val savedStateHandle = SavedStateHandle()
+        val first = harness(savedStateHandle = savedStateHandle)
+        first.viewModel.setVideoMode(true)
+        first.viewModel.shutter()
+        first.consumePermissionLaunch(RecordingPermissionRequest.MICROPHONE)
+        first.viewModel.onMicrophonePermissionResult()
+        first.consumePermissionLaunch(RecordingPermissionRequest.NOTIFICATIONS)
+        first.viewModel.onNotificationPermissionResult()
+        verify(exactly = 1) { first.coordinator.launch(any(), any(), any(), any()) }
+        val completedState = savedStateHandle.snapshot()
+        first.close()
+
+        val later = harness(savedStateHandle = SavedStateHandle(completedState))
+        later.viewModel.setVideoMode(true)
+
+        repeat(2) { index ->
+            later.viewModel.shutter()
+            assertNull("later recording ${index + 2} must not request permission", later.viewModel.state.value.recordingPermissionLaunch)
+            verify(exactly = index + 1) { later.coordinator.launch(any(), any(), any(), any()) }
+            later.viewModel.onMicrophonePermissionResult()
+            later.viewModel.onNotificationPermissionResult()
+            verify(exactly = index + 1) { later.coordinator.launch(any(), any(), any(), any()) }
+            later.coordinatorState.value = RecordingState(RecordingPhase.STARTING, 0L, null, null)
+            later.coordinatorState.value = RecordingState(RecordingPhase.IDLE, 0L, null, null)
+        }
+        later.close()
+    }
+
+    @Test
     fun splitChosenInPhotoModeIsSentToRecordingEvenWhenPermissionPromptReturns() {
         val harness = harness()
         // 先在拍照模式选分屏，再切到视频：layout 保留，但合成模式无法表达它。

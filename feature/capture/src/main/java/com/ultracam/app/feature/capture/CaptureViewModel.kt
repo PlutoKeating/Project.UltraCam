@@ -1457,11 +1457,19 @@ class CaptureViewModel(
             else -> Unit
         }
         if (recordingLaunchPending || recordingPermissions.awaitingResult) return
-        val event = recordingPermissions.begin() ?: return
-        mutableState.value = mutableState.value.copy(
-            recordingPermissionPhase = recordingPermissions.phase,
-            recordingPermissionLaunch = event,
-        )
+        when (val result = recordingPermissions.begin()) {
+            is RecordingPermissionBeginResult.Launch -> {
+                mutableState.value = mutableState.value.copy(
+                    recordingPermissionPhase = recordingPermissions.phase,
+                    recordingPermissionLaunch = result.event,
+                )
+            }
+            RecordingPermissionBeginResult.ReadyToStart -> {
+                recordingLaunchPending = true
+                startRecordingInternal()
+            }
+            null -> Unit
+        }
     }
 
     fun consumeRecordingPermissionLaunch(eventId: Long): RecordingPermissionRequest? {

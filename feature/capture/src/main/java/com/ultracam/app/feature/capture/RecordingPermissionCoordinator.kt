@@ -12,6 +12,11 @@ data class RecordingPermissionLaunchEvent(
     val request: RecordingPermissionRequest,
 )
 
+internal sealed interface RecordingPermissionBeginResult {
+    data class Launch(val event: RecordingPermissionLaunchEvent) : RecordingPermissionBeginResult
+    data object ReadyToStart : RecordingPermissionBeginResult
+}
+
 enum class RecordingPermissionPhase {
     IDLE,
     MICROPHONE,
@@ -30,6 +35,9 @@ internal class RecordingPermissionCoordinator(
     private val launchConsumed: Boolean
         get() = savedStateHandle[KEY_LAUNCH_CONSUMED] ?: false
 
+    private val promptingCompleted: Boolean
+        get() = savedStateHandle[KEY_PROMPTING_COMPLETED] ?: false
+
     val awaitingResult: Boolean
         get() = phase != RecordingPermissionPhase.IDLE
 
@@ -42,10 +50,11 @@ internal class RecordingPermissionCoordinator(
             )
         }
 
-    fun begin(): RecordingPermissionLaunchEvent? {
+    fun begin(): RecordingPermissionBeginResult? {
         if (awaitingResult) return null
+        if (promptingCompleted) return RecordingPermissionBeginResult.ReadyToStart
         transitionTo(RecordingPermissionPhase.MICROPHONE)
-        return launchEvent
+        return RecordingPermissionBeginResult.Launch(requireNotNull(launchEvent))
     }
 
     fun consume(eventId: Long): RecordingPermissionRequest? {
@@ -63,6 +72,7 @@ internal class RecordingPermissionCoordinator(
 
     fun onNotificationResult(): Boolean {
         if (phase != RecordingPermissionPhase.NOTIFICATIONS || !launchConsumed) return false
+        savedStateHandle[KEY_PROMPTING_COMPLETED] = true
         savedStateHandle[KEY_PHASE] = RecordingPermissionPhase.IDLE.name
         savedStateHandle[KEY_LAUNCH_CONSUMED] = false
         return true
@@ -85,5 +95,6 @@ internal class RecordingPermissionCoordinator(
         const val KEY_PHASE = "recording_permission_phase"
         const val KEY_EVENT_ID = "recording_permission_event_id"
         const val KEY_LAUNCH_CONSUMED = "recording_permission_launch_consumed"
+        const val KEY_PROMPTING_COMPLETED = "recording_permission_prompting_completed"
     }
 }
