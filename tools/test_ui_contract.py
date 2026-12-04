@@ -48,6 +48,7 @@ ANDROID_TEST_COMPILE_TASKS = (
     ":feature:settings:compileDebugAndroidTestKotlin",
 )
 ALLOWED_URI_SCHEMES = frozenset({"content", "http", "https", "qz-source"})
+URI_WRAPPER_SCHEMES = frozenset({"jar", "zip"})
 ALLOWED_POSIX_PATHS = (
     re.compile("/" + r"path/to/pinned/checkout$"),
     re.compile("/" + r"tmp/kt(?:/.*)?$"),
@@ -59,6 +60,25 @@ ALLOWED_POSIX_PATHS = (
     re.compile("/" + r"bin/sh$"),
     re.compile("/" + r"docs/assets/local/$"),
     re.compile("/" + r"META-INF/[A-Za-z0-9{}.,_-]+$"),
+)
+SCHEME = re.compile(r"^(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*):(?P<target>.*)$")
+PATH_SEPARATOR = r"(?:/|" + re.escape(chr(92)) + r")"
+WINDOWS_DRIVE_PATH = re.compile(r"^[A-Za-z]:" + PATH_SEPARATOR)
+VARIABLE_ROOT_REFERENCE = re.compile(
+    r'''(?x)(?:"?\$(?:\{[^}]+\}|[A-Za-z_][A-Za-z0-9_]*)"?|%[A-Za-z_][A-Za-z0-9_]*%)
+        (?:/[^\s'"`)\],;]+)+'''
+)
+REFERENCE_CANDIDATE = re.compile(
+    r"(?:^|[\s'\"`=(])"
+    r"(?P<reference>"
+    r"[A-Za-z]:" + PATH_SEPARATOR + r"[^\s'\"`)\],;]+"
+    r"|(?:[A-Za-z][A-Za-z0-9+.-]*:)+" + PATH_SEPARATOR + r"+[^\s'\"`)\],;]+"
+    r"|(?:file|jar|zip):[^\s'\"`)\],;]+"
+    r"|//[^/\s'\"`)\],;]+/[^\s'\"`)\],;]+"
+    r"|" + re.escape(chr(92)) + r"{2}[^\\/\s]+" + PATH_SEPARATOR + r"[^\s'\"`)\],;]+"
+    r"|/(?![/*])(?:[A-Za-z0-9._~+*{}-]+/)+(?:[A-Za-z0-9._~+*{}-]+)?"
+    r")",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 
@@ -90,60 +110,42 @@ def tracked_text_files() -> list[tuple[Path, str]]:
 
 
 def external_checkout_paths(text: str) -> list[str]:
-    absolute_prefix = r"(?:^|[\s'\"`=(])"
-    matches = []
-    unc_prefix = re.escape(chr(92)) + r"{2}"
-    traversal_candidate_pattern = re.compile(
-        absolute_prefix
-        + r"(?P<path>(?:[A-Za-z][A-Za-z0-9+.-]*:[\\/]+|[A-Za-z]:[\\/]|"
-        + unc_prefix
-        + r"|/(?![/*]))"
-        + r"[^\s'\"`)\],;]+)",
-        re.MULTILINE,
-    )
-    for match in traversal_candidate_pattern.finditer(text):
-        path = match.group("path")
-        if ".." in re.split(r"[\\/]", path):
-            matches.append(path)
-    file_pattern = re.compile(absolute_prefix + r"file" + r":(?=\S)", re.IGNORECASE | re.MULTILINE)
+    text = VARIABLE_ROOT_REFERENCE.sub("", text)
+    return [
+        candidate
+        for match in REFERENCE_CANDIDATE.finditer(text)
+        if is_external_checkout_reference(candidate := match.group("reference"))
+    ]
 
-    def remove_file_scheme(match: re.Match[str]) -> str:
-        matches.append(match.group(0).lstrip())
-        return " " * len(match.group(0))
 
-    without_file_schemes = file_pattern.sub(remove_file_scheme, text)
-    scheme_pattern = re.compile(
-        absolute_prefix + r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*):[\\/]+",
-        re.IGNORECASE | re.MULTILINE,
-    )
+def is_external_checkout_reference(reference: str) -> bool:
+    if ".." in re.split(r"[\\/]", reference):
+        return True
+    if WINDOWS_DRIVE_PATH.match(reference):
+        return True
 
-    def remove_scheme(match: re.Match[str]) -> str:
-        if match.group("scheme").lower() not in ALLOWED_URI_SCHEMES:
-            matches.append(match.group(0).lstrip())
-        return " " * len(match.group(0))
+    scheme_match = SCHEME.match(reference)
+    if scheme_match:
+        scheme = scheme_match.group("scheme").lower()
+        target = scheme_match.group("target")
+        if scheme in ALLOWED_URI_SCHEMES:
+            return False
+        if scheme == "file":
+            return True
+        if scheme in URI_WRAPPER_SCHEMES:
+            wrapped_target = target.split("!", 1)[0]
+            if SCHEME.match(wrapped_target):
+                return is_external_checkout_reference(wrapped_target)
+            if wrapped_target.startswith(("/", "\\")):
+                return True
+            return False
+        return target.startswith(("/", "\\")) or "/" in target or "\\" in target
 
-    without_schemes = scheme_pattern.sub(remove_scheme, without_file_schemes)
-    without_variable_roots = re.sub(
-        r'''(?x)(?:"?\$(?:\{[^}]+\}|[A-Za-z_][A-Za-z0-9_]*)"?|%[A-Za-z_][A-Za-z0-9_]*%)
-            (?:/[^\s'"`)\],;]+)+''',
-        "",
-        without_schemes,
-    )
-    for pattern in (
-        re.compile(r"(?i)(?<![A-Za-z0-9])[A-Z]:[\\/]"),
-        re.compile(r"\\{2}[^\\/\s]+[\\/][^\\/\s]+"),
-    ):
-        matches.extend(match.group(0) for match in pattern.finditer(without_variable_roots))
-
-    posix_pattern = re.compile(
-        absolute_prefix + r"(?P<path>/(?![/*])(?:[A-Za-z0-9._~+*{}-]+/)+(?:[A-Za-z0-9._~+*{}-]+)?)",
-        re.MULTILINE,
-    )
-    for match in posix_pattern.finditer(without_variable_roots):
-        path = match.group("path")
-        if not any(allowed.fullmatch(path) for allowed in ALLOWED_POSIX_PATHS):
-            matches.append(path)
-    return matches
+    if reference.startswith(("//", "\\\\")):
+        return True
+    if reference.startswith("/"):
+        return not any(allowed.fullmatch(reference) for allowed in ALLOWED_POSIX_PATHS)
+    return False
 
 
 def top_level_section_number(text: str, offset: int) -> int | None:
@@ -261,10 +263,11 @@ class UiContractTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def test_absolute_checkout_detector_covers_common_platform_paths(self) -> None:
+        backslash = chr(92)
         fixtures = (
             "/" + "home/alice/work/project",
             "/" + "Users/bob/work/project",
-            "C:" + "\\Users\\carol\\work\\project",
+            backslash.join(("C:", "Users", "carol", "work", "project")),
             "D:" + "/" + "work/project",
             "file" + ":" + "///" + "home/dana/work/project",
         )
@@ -274,17 +277,18 @@ class UiContractTest(unittest.TestCase):
             self.assertEqual([], external_checkout_paths(allowed), allowed)
 
     def test_absolute_checkout_detector_covers_generic_roots_and_repo_segments(self) -> None:
+        backslash = chr(92)
         fixtures = (
             "/" + "workspace/agent/repository",
             "/" + "workspaces/agent/repository",
             "/" + "opt/src/repository",
             "/" + "src/repository",
             "/" + "mnt/build/repository",
-            "file" + ":" + "//buildhost/share/repository",
+            "file" + ":" + "/" * 2 + "buildhost/share/repository",
             "file" + ":" + "/" + "var/build/repository",
             "file" + ":" + "relative/repository",
             "path:" + "/" + "var/build/repository",
-            "\\" * 2 + "buildhost\\share\\repository",
+            backslash * 2 + backslash.join(("buildhost", "share", "repository")),
             "/" + "var/lib/build/arbitrary-repository",
             "/" + "var/lib/build/Project.UltraCam/docs",
             "/" + "srv/repos/profile-readme/Quetzalcoatl design system",
@@ -307,11 +311,13 @@ class UiContractTest(unittest.TestCase):
             self.assertEqual([], external_checkout_paths(allowed), allowed)
 
     def test_path_policy_rejects_traversal_before_allowlist(self) -> None:
+        backslash = chr(92)
         traversals = (
             "/tmp/kt/" + "../../home/alice/repo",
             "/dev/shm/ultracam-ui-x/" + "../../home/alice/repo",
-            "C:" + r"\tmp\kt\..\..\Users\alice\repo",
-            "\\" * 2 + r"buildhost\share\ultracam-ui-x\..\..\Users\alice\repo",
+            backslash.join(("C:", "tmp", "kt", "..", "..", "Users", "alice", "repo")),
+            backslash * 2
+            + backslash.join(("buildhost", "share", "ultracam-ui-x", "..", "..", "Users", "alice", "repo")),
         )
         for fixture in traversals:
             self.assertTrue(external_checkout_paths(fixture), fixture)
@@ -320,6 +326,53 @@ class UiContractTest(unittest.TestCase):
             "/dev/shm/ultracam-ui-x/logs/gate.log",
         ):
             self.assertEqual([], external_checkout_paths(allowed), allowed)
+
+    def test_path_policy_rejects_forward_unc_and_nested_local_schemes(self) -> None:
+        fixtures = (
+            "/" * 2 + "server/share/repo",
+            "/" * 2 + "server/share/../repo",
+            "jar" + ":" + "file" + ":" + "/" + "home/alice/repo.jar",
+            "jar" + ":" + "file" + ":" + "/" * 3 + "home/alice/repo.jar",
+            "zip" + ":" + "file" + ":" + "/" + "workspace/repo.zip",
+            "jar" + ":" + "zip" + ":" + "file" + ":" + "/" + "home/alice/repo.zip",
+            "jar" + ":" + "path" + ":" + "/" + "workspace/repo.jar",
+        )
+        expected_hex = (
+            "2f2f7365727665722f73686172652f7265706f",
+            "2f2f7365727665722f73686172652f2e2e2f7265706f",
+            "6a61723a66696c653a2f686f6d652f616c6963652f7265706f2e6a6172",
+            "6a61723a66696c653a2f2f2f686f6d652f616c6963652f7265706f2e6a6172",
+            "7a69703a66696c653a2f776f726b73706163652f7265706f2e7a6970",
+            "6a61723a7a69703a66696c653a2f686f6d652f616c6963652f7265706f2e7a6970",
+            "6a61723a706174683a2f776f726b73706163652f7265706f2e6a6172",
+        )
+        for fixture, exact_hex in zip(fixtures, expected_hex, strict=True):
+            self.assertEqual(exact_hex, fixture.encode().hex())
+            self.assertTrue(external_checkout_paths(fixture), fixture)
+
+    def test_path_policy_preserves_allowed_uri_and_bounded_path_near_misses(self) -> None:
+        allowed = (
+            "https://server/share/repo",
+            "http://server/share/repo",
+            "content://media/external/images/media/42",
+            "qz-source://profile-readme/tokens/colors.css",
+            "jar:https://example.com/repo.jar!/META-INF/manifest.mf",
+            "zip:content://media/external/file/42",
+            "/tmp/kt/cache/compiler.jar",
+            "/dev/shm/ultracam-ui-round5/logs/gate.log",
+        )
+        for fixture in allowed:
+            self.assertEqual([], external_checkout_paths(fixture), fixture)
+
+        rejected = (
+            "/" + "tmp/ktsx/cache/compiler.jar",
+            "/" + "dev/shm/ultracam-ui/logs/gate.log",
+            "jar" + ":" + "/" + "home/alice/repo.jar",
+            "zip" + ":" + "path" + ":" + "/" + "workspace/repo.zip",
+            "jar:https://example.com/repo.jar!/" + "../secret",
+        )
+        for fixture in rejected:
+            self.assertTrue(external_checkout_paths(fixture), fixture)
 
     def test_tracked_text_contains_no_external_checkout_path(self) -> None:
         offenders = []
