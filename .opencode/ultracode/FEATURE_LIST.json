@@ -165,11 +165,15 @@
       "dependencies": [],
       "ownedFiles": [
         "design/quetzalcoatl",
+        "tools/generate_qz_compose.py",
+        "tools/qz_compose_mapping.json",
         "core/ui",
-        "feature/*",
+        "feature/capture",
+        "feature/gallery",
+        "feature/settings",
         "app/ui"
       ],
-      "status": "pending",
+      "status": "in_progress",
       "steps": [
         "读取更新后的设计系统并审计当前界面",
         "联网调研与多方案设计",

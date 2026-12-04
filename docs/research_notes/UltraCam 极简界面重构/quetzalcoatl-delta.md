@@ -10,8 +10,8 @@
 
 #### 文件级精确差异
 
-- 更新源相对 vendored 快照修改了 `AGENTS.md`、`README.md`、`SKILL.md`、`Showcase.html`、`styles.css`、`tokens/typography.css`、`tokens/scale.css`、`components/components.css`，新增 `tokens/morning.css` 与 `tokens/dusk.css`；UltraCam 独有 `SNAPSHOT.md`。默认深色的 `tokens/colors.css`、`tokens/optics.css`、`tokens/base.css`、字体文件、`scripts/optics.js` 和两份 guidelines 没有文件差异。更新入口已显式导入 Dusk 与 Morning。— [更新 styles.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/styles.css#L1-L10); [当前快照记录](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/SNAPSHOT.md#L17-L34)
-- 硬规则从“只能黑色、没有浅色模式”变为“默认黑色；Morning 必须显式选择，不随 OS；Dusk 是作用域受限的可选光学例外”。其余 96/4、颜色语义、发丝线、单一白色主操作、字重和动效规则未变。— [更新 AGENTS.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L1-L15); [旧 AGENTS.md](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/AGENTS.md#L1-L11)
+- 更新源相对 vendored 快照修改了 `AGENTS.md`、`README.md`、`SKILL.md`、`Showcase.html`、`styles.css`、`tokens/typography.css`、`tokens/scale.css`、`components/components.css`，新增 `tokens/morning.css` 与 `tokens/dusk.css`；UltraCam 独有 `SNAPSHOT.md`。默认深色的 `tokens/colors.css`、`tokens/optics.css`、`tokens/base.css`、字体文件、`scripts/optics.js` 和两份 guidelines 没有文件差异。更新入口已显式导入 Dusk 与 Morning。— [更新 styles.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/styles.css#L1-L10); [当前快照记录](../../../design/quetzalcoatl/SNAPSHOT.md#L17-L34)
+- 硬规则从“只能黑色、没有浅色模式”变为“默认黑色；Morning 必须显式选择，不随 OS；Dusk 是作用域受限的可选光学例外”。其余 96/4、颜色语义、发丝线、单一白色主操作、字重和动效规则未变。— [更新 AGENTS.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L1-L15); [旧 AGENTS.md](../../../design/quetzalcoatl/AGENTS.md#L1-L11)
 - Morning 令牌定义暖白 `#FFFCF7` 画布、深墨 `#282039` 主文字、`#226378` Ice、`#97420C` Amber、暖色 surfaces/lines，并把网页 Hero 改为 Georgia/Times 衬线；它是显式主题。— [morning.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L1-L56)
 - Dusk 不是一套主题，而是可叠加在 Dark 或 Morning 上的 horizon：它引入橙、棕、紫黑 conic gradients、更强颗粒和 mask。更新硬规则把这些颜色限定在 Dusk 光学层，不能成为状态色。— [dusk.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/dusk.css#L1-L14); [更新 AGENTS.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L3-L7)
 - 默认深色 token 值没有变化：Void `#000000`、Ink `#FFFFFF`、InkSoft `#D4D4D4`、InkQuiet `#666666`、Hairline white/7.5%、Ice `#BAE6FD`、Amber `#E5A03D`；六色 spectrum 仍只属于品牌字标。— [更新 colors.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L5-L80)
@@ -36,7 +36,7 @@
 | Lead measure | `66ch` | `58ch` | 收窄 |
 | Section measure | `72ch` | `65ch` | 收窄 |
 
-以上数值均来自 token diff；字重、tracking 和 leading 没变。— [更新 typography.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/typography.css#L5-L65); [快照 typography.css](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/tokens/typography.css#L5-L65)
+以上数值均来自 token diff；字重、tracking 和 leading 没变。— [更新 typography.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/typography.css#L5-L65); [快照 typography.css](../../../design/quetzalcoatl/tokens/typography.css#L5-L65)
 
 #### Layout、shape、depth delta
 
@@ -54,7 +54,7 @@
 | Nav blur | 16px | 10px | web-only，降低 |
 | Stage blur | 20px | 6px | web-only，显著降低 |
 
-基础 spacing `0.2/0.4/0.7/1/1.25/1.5/2.25/3.25/4.5/7.5/8.5rem`、其余 radius、stroke 与 motion 没变。— [更新 scale.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L3-L76); [快照 scale.css](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/tokens/scale.css#L3-L75)
+基础 spacing `0.2/0.4/0.7/1/1.25/1.5/2.25/3.25/4.5/7.5/8.5rem`、其余 radius、stroke 与 motion 没变。— [更新 scale.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L3-L76); [快照 scale.css](../../../design/quetzalcoatl/tokens/scale.css#L3-L75)
 
 #### Component delta
 
@@ -67,7 +67,7 @@
 - `README.md` 仍写 1180/1260px container、74px nav、7.5/4.5rem section、1.5/1.25rem cell、5px primary radius、16/20px blur；实际 token 已改为 1240/1320、80px、clamped 6–9rem/5rem、1.875/1.5rem、8px、10/6px。— [README 旧值](qz-source://profile-readme/Quetzalcoatl%20design%20system/README.md#L123-L139); [scale 实值](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L17-L60)
 - `guidelines/components.md` 仍写 74px nav、5px white button 和旧的较小尺寸；组件 CSS 已由 token/新 padding 驱动。实施时必须以 `tokens/` 与 `components.css` 为准。— [guidelines 旧值](qz-source://profile-readme/Quetzalcoatl%20design%20system/guidelines/components.md#L27-L33); [guidelines 按钮旧值](qz-source://profile-readme/Quetzalcoatl%20design%20system/guidelines/components.md#L59-L70); [硬规则的 token 优先](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L13-L15)
 - Morning 并未覆盖所有 dark token，例如 `surface-elevated`、`inline-code`、`border-strong`、`ice-rgb`、`amber-rgb`；直接把 CSS 变量继承逻辑搬到 Android 会造成浅色主题中残留黑 surface 或使用 dark optics RGB。— [Morning 覆盖列表](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L2-L34); [Dark 完整列表](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L5-L80)
-- 研究时更新源目录是 dirty working tree：设计系统路径最近一次已提交变更为 `aec10b8aec7199c8738de3627ed0fcc3bf222d29`（2026-11-28），仓库 HEAD 为 `9ddac9a2ff4140a1cf84d2e6ecf01754c6aac455`，但 Morning/Dusk 与上述尺寸改动都仍是未提交文件。现有快照记录的是 `579400a39d497ad2f5a4775b08486a527579f8ca`。— [现有 SNAPSHOT.md](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/SNAPSHOT.md#L5-L15)
+- 研究时更新源目录是 dirty working tree：设计系统路径最近一次已提交变更为 `aec10b8aec7199c8738de3627ed0fcc3bf222d29`（2026-11-28），仓库 HEAD 为 `9ddac9a2ff4140a1cf84d2e6ecf01754c6aac455`，但 Morning/Dusk 与上述尺寸改动都仍是未提交文件。现有快照记录的是 `579400a39d497ad2f5a4775b08486a527579f8ca`。— [现有 SNAPSHOT.md](../../../design/quetzalcoatl/SNAPSHOT.md#L5-L15)
 
 ### Inferences
 
@@ -106,10 +106,10 @@
 
 Dark 值来自完整 color tokens，Morning 值来自 opt-in override。— [colors.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L8-L64); [morning.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L2-L34)
 
-- Compose `MaterialTheme` 可以统一提供 color scheme、typography、shapes，并让 Material 组件消费这些定制值；UltraCam 已有 `MaterialTheme` 映射，因此无需新增框架或依赖。— [Android Material 3 theming](https://developer.android.com/develop/ui/compose/designsystems/material3); [UltraCam Theme.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Theme.kt#L1-L40)
-- UltraCam 当前 `Qz.InkQuiet = #7B7B7B` 与设计系统实际 `#666666` 冲突；`HairlineStrong = 0x1F2E2E2E` 也没有对应上游 token。令牌层应按 semantic roles 补齐，而不是继续保留项目自造色值。— [UltraCam Tokens.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Tokens.kt#L13-L35); [上游 colors.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L24-L51)
-- 基础 spacing 没变，UltraCam 当前 `4/7/12/17/22/26/39/57/79dp` 是可复用的 Android 映射；新增 web layout clamp 不应进入每个页面。Android 只需补全少数 semantic aliases，如 `screenGutter`、`rowMinHeight`、`sectionGap`，值仍从 Qz primitive 导出。— [UltraCam Tokens.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Tokens.kt#L37-L48); [更新 scale.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L3-L35)
-- Web control minimum 是 44px；Android 官方要求所有可交互元素至少 48dp，并建议用 `minimumInteractiveComponentSize` 或 `sizeIn` 保留较小视觉体。UltraCam 已有 48dp `minimumTouchTarget()`，应保留，不降为 44dp。— [Compose accessibility defaults](https://developer.android.com/develop/ui/compose/accessibility/api-defaults); [UltraCam Atoms.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/components/Atoms.kt#L38-L43)
+- Compose `MaterialTheme` 可以统一提供 color scheme、typography、shapes，并让 Material 组件消费这些定制值；UltraCam 已有 `MaterialTheme` 映射，因此无需新增框架或依赖。— [Android Material 3 theming](https://developer.android.com/develop/ui/compose/designsystems/material3); [UltraCam Theme.kt](../../../core/ui/src/main/java/com/ultracam/app/ui/theme/Theme.kt#L1-L40)
+- UltraCam 当前 `Qz.InkQuiet = #7B7B7B` 与设计系统实际 `#666666` 冲突；`HairlineStrong = 0x1F2E2E2E` 也没有对应上游 token。令牌层应按 semantic roles 补齐，而不是继续保留项目自造色值。— [UltraCam Tokens.kt](../../../core/ui/src/main/java/com/ultracam/app/ui/theme/Tokens.kt#L13-L35); [上游 colors.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L24-L51)
+- 基础 spacing 没变，UltraCam 当前 `4/7/12/17/22/26/39/57/79dp` 是可复用的 Android 映射；新增 web layout clamp 不应进入每个页面。Android 只需补全少数 semantic aliases，如 `screenGutter`、`rowMinHeight`、`sectionGap`，值仍从 Qz primitive 导出。— [UltraCam Tokens.kt](../../../core/ui/src/main/java/com/ultracam/app/ui/theme/Tokens.kt#L37-L48); [更新 scale.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L3-L35)
+- Web control minimum 是 44px；Android 官方要求所有可交互元素至少 48dp，并建议用 `minimumInteractiveComponentSize` 或 `sizeIn` 保留较小视觉体。UltraCam 已有 48dp `minimumTouchTarget()`，应保留，不降为 44dp。— [Compose accessibility defaults](https://developer.android.com/develop/ui/compose/accessibility/api-defaults); [UltraCam Atoms.kt](../../../core/ui/src/main/java/com/ultracam/app/ui/components/Atoms.kt#L38-L43)
 
 #### Typography 翻译
 
@@ -124,7 +124,7 @@ Dark 值来自完整 color tokens，Morning 值来自 opt-in override。— [col
 | `labelLarge` | Sora 500, 16sp/24sp | buttons/controls |
 | `labelSmall/meta` | JetBrains Mono 400/500, 13–14sp/18–20sp | 状态、数值、设备报告 |
 
-此 ramp 保留更新源“字号整体增大、body 1.0625rem、control 1rem、meta .875rem、leading 宽松”的意图，并使用 M3 的可定制 type roles；UltraCam 当前 11sp mono、14sp control 已偏离新版。— [更新 typography.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/typography.css#L18-L38); [UltraCam Type.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Type.kt#L33-L90); [Android Material 3 typography](https://developer.android.com/develop/ui/compose/designsystems/material3)
+此 ramp 保留更新源“字号整体增大、body 1.0625rem、control 1rem、meta .875rem、leading 宽松”的意图，并使用 M3 的可定制 type roles；UltraCam 当前 11sp mono、14sp control 已偏离新版。— [更新 typography.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/typography.css#L18-L38); [UltraCam Type.kt](../../../core/ui/src/main/java/com/ultracam/app/ui/theme/Type.kt#L33-L90); [Android Material 3 typography](https://developer.android.com/develop/ui/compose/designsystems/material3)
 
 #### 组件对照
 
@@ -148,7 +148,7 @@ Material `Switch` 原生表达 checked/unchecked、拖动与颜色定制；`Aler
 
 - 不复制 `position:fixed` viewport horizon、scroll proximity JS、`requestAnimationFrame`、CSS custom-property light response。Android 页面应静态、稳定；摄影画面上不能覆盖改变观感的光学层。— [optics.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/optics.css#L47-L75); [scripts 入口说明](qz-source://profile-readme/Quetzalcoatl%20design%20system/README.md#L91-L101)
 - 不复制全屏 SVG turbulence grain、mask-image、conic-gradient Dusk、P3 CSS colour、backdrop-filter。它们是 web 渲染技巧，会增加 GPU/合成成本并污染照片/取景判断。Dusk 若以后启用，只能成为非摄影空状态的静态、低透明度品牌背景，而且不能产生状态语义。— [dusk.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/dusk.css#L1-L14); [optics.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/optics.css#L38-L45)
-- 不复制 Morning 的 Georgia/Times Hero。UltraCam 没有营销 Hero，Android 也不保证这些字体；继续用 Sora + 系统 CJK fallback。— [morning.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L36-L50); [UltraCam Type.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Type.kt#L13-L26)
+- 不复制 Morning 的 Georgia/Times Hero。UltraCam 没有营销 Hero，Android 也不保证这些字体；继续用 Sora + 系统 CJK fallback。— [morning.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L36-L50); [UltraCam Type.kt](../../../core/ui/src/main/java/com/ultracam/app/ui/theme/Type.kt#L13-L26)
 - 不复制 `.qz-wordmark` 的六条 CSS text bands、hover、pointer cursor、sticky nav、`ch` measures、web breakpoints、half-pixel SVG positioning或 `text-wrap:balance`。UltraCam 的品牌标题保持单色；Android focus/pressed/selected 替代 hover；布局按可用 window/composable constraints。— [wordmark 限制](qz-source://profile-readme/Quetzalcoatl%20design%20system/guidelines/components.md#L35-L50); [Android adaptive layouts](https://developer.android.com/develop/ui/compose/layouts/adaptive/support-different-display-sizes)
 - 不把 web 1px 当作物理屏幕 1px。Compose 结构线统一 1dp，Canvas stroke 用 density 换算；不要散落 `0.5dp` 对齐 hack。
 - 不照搬“只有 opacity/color 动”的 web 实现去禁用 Android 系统级 ripple、overscroll、dialog 或 system permission transitions；保留平台反馈，但产品自定义动画不位移、不缩放、不弹跳。Material 3/Compose 已提供平台 ripple 与 overscroll。— [Android Material 3 system UI](https://developer.android.com/develop/ui/compose/designsystems/material3)
@@ -157,7 +157,7 @@ Material `Switch` 原生表达 checked/unchecked、拖动与颜色定制；`Aler
 
 - **Morning 推荐策略：** Dark 继续默认且 Capture/Detail viewer 永远使用 dark media workspace；如果产品决定提供 Morning，只让 Permission、Gallery chrome、Settings、Capabilities 使用显式 app preference，不跟随 OS。照片/取景像素本身不着色。这个 route exception 应写入 `docs/DESIGN.md`。— [更新 AGENTS.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L3-L6)
 - **Dusk 推荐策略：** 本轮 Android 重构不实现。它是可选装饰且依赖 web masks/grain；极简目标、摄影准确性与性能都不需要它。保留在 vendored source，不进入 `Qz` product tokens。— [dusk.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/dusk.css#L1-L14)
-- **DX 结构：** 保持 `core:ui` 单一 token source；给 `UltraCamTheme(theme: QzTheme = Dark)` 增加完整 Dark/Morning palettes 时再加 enum，不引入设计系统框架。Material components 从 `MaterialTheme` 取颜色/字体/shape，自绘相机控件从 `Qz` semantic token 取值。— [当前 Theme.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Theme.kt#L11-L39)
+- **DX 结构：** 保持 `core:ui` 单一 token source；给 `UltraCamTheme(theme: QzTheme = Dark)` 增加完整 Dark/Morning palettes 时再加 enum，不引入设计系统框架。Material components 从 `MaterialTheme` 取颜色/字体/shape，自绘相机控件从 `Qz` semantic token 取值。— [当前 Theme.kt](../../../core/ui/src/main/java/com/ultracam/app/ui/theme/Theme.kt#L11-L39)
 - **AX 不随删字删除：** 可见副标签可以删，但 control 的 localized `contentDescription`、role、stateDescription、live region、progress semantics 必须保留。Compose 官方也要求图标提供文本描述，并用正确 API取得默认语义。— [Compose accessibility defaults](https://developer.android.com/develop/ui/compose/accessibility/api-defaults)
 
 ### Gaps
@@ -187,12 +187,12 @@ Material `Switch` 原生表达 checked/unchecked、拖动与颜色定制；`Aler
 | 保存 LED 1600ms | 更新 token feedback 1800ms，代码已 delay 1800ms | 文档统一 1800ms |
 | “状态色之外还有说明文字” | 用户要求删 explanatory/secondary copy | 改成“颜色 + geometry/position/accessible state”；可见文字只在歧义或错误时出现 |
 
-证据：— [现有 DESIGN dark/quiet/type/shape](file:///home/pluto/Project.UltraCam/docs/DESIGN.md#L12-L80); [现有 DESIGN detail/feedback](file:///home/pluto/Project.UltraCam/docs/DESIGN.md#L94-L100); [现有 checklist](file:///home/pluto/Project.UltraCam/docs/DESIGN.md#L134-L145); [更新 AGENTS.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L1-L15); [更新 scale.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L41-L66)
+证据：— [现有 DESIGN dark/quiet/type/shape](../../../docs/DESIGN.md#L12-L80); [现有 DESIGN detail/feedback](../../../docs/DESIGN.md#L94-L100); [现有 checklist](../../../docs/DESIGN.md#L134-L145); [更新 AGENTS.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L1-L15); [更新 scale.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L41-L66)
 
-- 当前 Theme 强制单一 dark theme，MainActivity 也固定浅色 system-bar icons，若采用 Morning 必须一起改 system bar appearance；否则 Morning 只会改 content 而破坏系统栏可读性。— [Theme.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Theme.kt#L7-L39); [MainActivity.kt](file:///home/pluto/Project.UltraCam/app/src/main/java/com/ultracam/app/MainActivity.kt#L48-L74)
-- 当前 settings 每个 toggle 都有常驻 description，另有 formats note、about paragraph、LUT import description；Gallery 也常驻 system note。这些正是用户要求删除的 explanatory/secondary copy。— [SettingsScreen.kt](file:///home/pluto/Project.UltraCam/feature/settings/src/main/java/com/ultracam/app/feature/settings/SettingsScreen.kt#L114-L200); [Settings LUT/about](file:///home/pluto/Project.UltraCam/feature/settings/src/main/java/com/ultracam/app/feature/settings/SettingsScreen.kt#L200-L319); [GalleryScreen.kt](file:///home/pluto/Project.UltraCam/feature/gallery/src/main/java/com/ultracam/app/feature/gallery/GalleryScreen.kt#L316-L381)
-- Capture 顶部同时显示 mode、resolution、manual、flash、capabilities、settings、gallery，底部再次显示 photo/video、gallery、RAW 及 RAW mode；常驻 `hint_dual_ready` 和保存文字又增加噪声。— [Capture top bar](file:///home/pluto/Project.UltraCam/feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt#L414-L531); [Capture status](file:///home/pluto/Project.UltraCam/feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt#L551-L658); [Capture bottom](file:///home/pluto/Project.UltraCam/feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt#L826-L909)
-- 当前 custom Toggle 是点/环视觉，不具备 Material Switch 的 thumb/track drag affordance；它虽有 `Role.Switch` 和整行 48dp touch target，但 Android-native equivalent 更易理解。— [Controls.kt ToggleRow](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/components/Controls.kt#L169-L238); [Android Switch docs](https://developer.android.com/develop/ui/compose/components/switch)
+- 当前 Theme 强制单一 dark theme，MainActivity 也固定浅色 system-bar icons，若采用 Morning 必须一起改 system bar appearance；否则 Morning 只会改 content 而破坏系统栏可读性。— [Theme.kt](../../../core/ui/src/main/java/com/ultracam/app/ui/theme/Theme.kt#L7-L39); [MainActivity.kt](../../../app/src/main/java/com/ultracam/app/MainActivity.kt#L48-L74)
+- 当前 settings 每个 toggle 都有常驻 description，另有 formats note、about paragraph、LUT import description；Gallery 也常驻 system note。这些正是用户要求删除的 explanatory/secondary copy。— [SettingsScreen.kt](../../../feature/settings/src/main/java/com/ultracam/app/feature/settings/SettingsScreen.kt#L114-L200); [Settings LUT/about](../../../feature/settings/src/main/java/com/ultracam/app/feature/settings/SettingsScreen.kt#L200-L319); [GalleryScreen.kt](../../../feature/gallery/src/main/java/com/ultracam/app/feature/gallery/GalleryScreen.kt#L316-L381)
+- Capture 顶部同时显示 mode、resolution、manual、flash、capabilities、settings、gallery，底部再次显示 photo/video、gallery、RAW 及 RAW mode；常驻 `hint_dual_ready` 和保存文字又增加噪声。— [Capture top bar](../../../feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt#L414-L531); [Capture status](../../../feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt#L551-L658); [Capture bottom](../../../feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt#L826-L909)
+- 当前 custom Toggle 是点/环视觉，不具备 Material Switch 的 thumb/track drag affordance；它虽有 `Role.Switch` 和整行 48dp touch target，但 Android-native equivalent 更易理解。— [Controls.kt ToggleRow](../../../core/ui/src/main/java/com/ultracam/app/ui/components/Controls.kt#L169-L238); [Android Switch docs](https://developer.android.com/develop/ui/compose/components/switch)
 
 #### 全局极简内容规则
 
@@ -206,33 +206,33 @@ Material `Switch` 原生表达 checked/unchecked、拖动与颜色定制；`Aler
 1. **Permission**
    - 删 `permission_kicker` 与底部 `permission_note`；标题 + 一句当前状态 rationale + 一个白色 primary action。首次说明可写“拍照需要相机权限”；麦克风说明等真正进入录像授权时再出现。
    - DENIED 保留“重试”；PERMANENTLY_DENIED 保留“打开系统设置”，不再同时放第二个链接。系统权限弹窗是 Android 原生界面，不做 Quetzalcoatl 仿制。
-   - Dark 使用静态黑背景；Morning 若获批可用暖白 palette，但不复制 serif Hero。当前多段结构见源。— [PermissionScreen.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/components/PermissionScreen.kt#L28-L127)
+   - Dark 使用静态黑背景；Morning 若获批可用暖白 palette，但不复制 serif Hero。当前多段结构见源。— [PermissionScreen.kt](../../../core/ui/src/main/java/com/ultracam/app/ui/components/PermissionScreen.kt#L28-L127)
 
 2. **Capture**
    - 预览占主导。顶部只留必要的 flash、manual、settings；Gallery 只保留底部一个入口；Capabilities 移到 Settings。删除常驻 resolution 与 `DUAL_READY` copy；双摄正常用 LED/几何状态表达，只有降级时显示 Amber 单行 rail。
    - Photo/Video、layout、style 分三层按使用频率组织：底部模式 selector + shutter 是第一层；style 是横向 rail；layout/manual/RAW 是按需展开的工具层。工具层关闭时不显示解释或 raw mode label。
    - 保存成功只用 Ice LED 1800ms + TalkBack live region；部分失败/RAW/HDR 多产物才显示一句文本。错误 rail 保留 Retry/Dismiss，但把“点此关闭”改为“关闭”。
-   - PiP drag/pinch、focus、shutter、recording timer 是相机原生 interaction，可保留；不要给它们加 spring/scale。预览与照片上不叠 horizon/grain。— [Capture layout](file:///home/pluto/Project.UltraCam/feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt#L333-L411); [PiP gestures](file:///home/pluto/Project.UltraCam/feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt#L1145-L1182)
+   - PiP drag/pinch、focus、shutter、recording timer 是相机原生 interaction，可保留；不要给它们加 spring/scale。预览与照片上不叠 horizon/grain。— [Capture layout](../../../feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt#L333-L411); [PiP gestures](../../../feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt#L1145-L1182)
 
 3. **Gallery**
    - 保留 header + 3-column edge-to-edge hairline grid；删除 `gallery_system_note`。
    - Empty state 只显示“还没有照片”；删“拍下的成片会出现在这里”。Loading 用语义化静态状态/小 signal，不放居中解释段。
-   - 每格无可见文件名；contentDescription 继续用 item label。缩略图失败的 dash 可以保留为 neutral placeholder。— [GalleryContent](file:///home/pluto/Project.UltraCam/feature/gallery/src/main/java/com/ultracam/app/feature/gallery/GalleryScreen.kt#L262-L399)
+   - 每格无可见文件名；contentDescription 继续用 item label。缩略图失败的 dash 可以保留为 neutral placeholder。— [GalleryContent](../../../feature/gallery/src/main/java/com/ultracam/app/feature/gallery/GalleryScreen.kt#L262-L399)
 
 4. **Detail / re-edit**
    - 图片占主导；toolbar 只留 back/share/delete，可删泛化标题“照片”。Delete 继续用 `AlertDialog`，因为它是不可逆动作；正文压缩成准确后果，不写内部账本实现。
    - Style、intensity、layout 放在图片下方的固定、可滚动 edit dock；不实现“从底部升起”的自定义动画。只读照片隐藏编辑 controls，显示一条“缺少原图”状态，不把整套 disabled controls 留在屏幕。
-   - Save as new 是本页唯一 white primary；saved 用 Ice signal/live region，错误用 Amber + Retry。— [DetailContent](file:///home/pluto/Project.UltraCam/feature/gallery/src/main/java/com/ultracam/app/feature/gallery/DetailScreen.kt#L470-L675); [Delete dialog](file:///home/pluto/Project.UltraCam/feature/gallery/src/main/java/com/ultracam/app/feature/gallery/DetailScreen.kt#L708-L750)
+   - Save as new 是本页唯一 white primary；saved 用 Ice signal/live region，错误用 Amber + Retry。— [DetailContent](../../../feature/gallery/src/main/java/com/ultracam/app/feature/gallery/DetailScreen.kt#L470-L675); [Delete dialog](../../../feature/gallery/src/main/java/com/ultracam/app/feature/gallery/DetailScreen.kt#L708-L750)
 
 5. **Settings**
    - 用 section label + 单行 setting + native `Switch`；默认删所有 descriptions。`前后同拍`、`前置镜像`、`构图网格`、`保留原图`、`水印`、`HEIF`、`HDR` 已足够表达。
    - Disabled HEIF/HDR 只在该行显示短原因；删全局 `settings_formats_note`。Capabilities 作为单行 navigation row。LUT 行只显示名字与必要的 `33³/65³` meta；导入行不再解释“出现在末尾”。
-   - About 只留 `UltraCam <version> · AGPL-3.0`；删本地应用宣传段。若 Morning 获批，主题 selector 应放在 Settings，但只在产品拍板后加入。— [SettingsContent](file:///home/pluto/Project.UltraCam/feature/settings/src/main/java/com/ultracam/app/feature/settings/SettingsScreen.kt#L93-L334)
+   - About 只留 `UltraCam <version> · AGPL-3.0`；删本地应用宣传段。若 Morning 获批，主题 selector 应放在 Settings，但只在产品拍板后加入。— [SettingsContent](../../../feature/settings/src/main/java/com/ultracam/app/feature/settings/SettingsScreen.kt#L93-L334)
 
 6. **Capabilities**
    - 这是用户主动进入的诊断页，允许高信息密度；保留 label/value rows、format levels、camera list 和 Refresh。删底部 AOSP 平台科普段。
    - 默认 reason 只对 `UNVERIFIED/UNSUPPORTED` 显示，`VERIFIED/DECLARED` 的细节放展开/secondary detail；状态必须同时有词，不只靠 Ice/Amber。
-   - 不把网页 rail 变成卡片；继续用 full-width rows + hairlines。设备字符串和尺寸使用 13–14sp mono，允许换行。— [CapabilityScreen.kt](file:///home/pluto/Project.UltraCam/feature/capabilities/src/main/java/com/ultracam/app/feature/capabilities/CapabilityScreen.kt#L73-L188); [FormatRow](file:///home/pluto/Project.UltraCam/feature/capabilities/src/main/java/com/ultracam/app/feature/capabilities/CapabilityScreen.kt#L234-L274)
+   - 不把网页 rail 变成卡片；继续用 full-width rows + hairlines。设备字符串和尺寸使用 13–14sp mono，允许换行。— [CapabilityScreen.kt（历史提交）](https://github.com/PlutoKeating/Project.UltraCam/blob/399d242/feature/capabilities/src/main/java/com/ultracam/app/feature/capabilities/CapabilityScreen.kt#L73-L188); [FormatRow（历史提交）](https://github.com/PlutoKeating/Project.UltraCam/blob/399d242/feature/capabilities/src/main/java/com/ultracam/app/feature/capabilities/CapabilityScreen.kt#L234-L274)
 
 7. **Dialogs and transient states**
    - Delete/LUT removal 保留 Android `AlertDialog`；Dialog 是原生 interruptive confirmation，不应用 hairline rail 替代。按钮只写“取消/删除”或“取消/移除”。— [Android Dialog docs](https://developer.android.com/develop/ui/compose/components/dialog)
@@ -242,7 +242,7 @@ Material `Switch` 原生表达 checked/unchecked、拖动与颜色定制；`Aler
 
 - **Linear/Apple Notes cleanliness 的布局实现：** 用层级、位置、whitespace、hairline 和唯一主操作建立理解，不用在删字后补图标标签或 tooltip。若一组 controls 需要说明才能懂，调整分组与控件类型。
 - **摄影产品例外：** Camera/Detail 的黑色工作区属于功能约束；即使 Morning 获批也保持黑色 media surface，避免环境色改变预览判断。其它 chrome 可使用 Morning palette。— [Morning 是显式例外](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L3-L6)
-- **AX 与视觉极简并行：** 视觉文本减少后，semantics test 的重要性上升；现有 `contentDescription`、`stateDescription`、roles、liveRegion 与 slider progress semantics 是应保留的基础。— [Atoms semantics](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/components/Atoms.kt#L144-L207); [Controls semantics](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/components/Controls.kt#L77-L126)
+- **AX 与视觉极简并行：** 视觉文本减少后，semantics test 的重要性上升；现有 `contentDescription`、`stateDescription`、roles、liveRegion 与 slider progress semantics 是应保留的基础。— [Atoms semantics](../../../core/ui/src/main/java/com/ultracam/app/ui/components/Atoms.kt#L144-L207); [Controls semantics](../../../core/ui/src/main/java/com/ultracam/app/ui/components/Controls.kt#L77-L126)
 - **响应式：** 页面级 compact/medium/expanded 决策集中在 route/content shell；nested controls 根据实际约束布局，不读取设备型号或固定屏幕宽度。— [Android adaptive layouts](https://developer.android.com/develop/ui/compose/layouts/adaptive/support-different-display-sizes)
 
 ### Gaps
@@ -259,8 +259,8 @@ Material `Switch` 原生表达 checked/unchecked、拖动与颜色定制；`Aler
 
 ### Cited Findings
 
-- 现有 `SNAPSHOT.md` 已记录上游仓库、路径、commit、commit/snapshot 时间、字体许可、复制范围和“不要就地修改”；这个边界是正确的。— [SNAPSHOT.md](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/SNAPSHOT.md#L1-L48)
-- 现有说明“UltraCam 从此只认这份记录，不再追踪上游”会掩盖人工升级流程；应改为“runtime/build 只认 vendored snapshot；上游升级由显式 vendoring 操作完成”。— [SNAPSHOT.md](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/SNAPSHOT.md#L1-L4)
+- 现有 `SNAPSHOT.md` 已记录上游仓库、路径、commit、commit/snapshot 时间、字体许可、复制范围和“不要就地修改”；这个边界是正确的。— [SNAPSHOT.md](../../../design/quetzalcoatl/SNAPSHOT.md#L1-L48)
+- 现有说明“UltraCam 从此只认这份记录，不再追踪上游”会掩盖人工升级流程；应改为“runtime/build 只认 vendored snapshot；上游升级由显式 vendoring 操作完成”。— [SNAPSHOT.md](../../../design/quetzalcoatl/SNAPSHOT.md#L1-L4)
 - 本次研究的更新源不是 clean commit；因此当前可描述为 `repo HEAD 9ddac9… + dirty design-system working tree`，不能合法替换成一个 commit ID。规范化 tar hash（排序文件、mtime=epoch、uid/gid=0）为 `a17497f4d3a7243d75f73d7d0bd97e72865ead6d1834f4582a511e70ff806f3f`；当前 vendored 内容（排除 `SNAPSHOT.md`）为 `480c696a1a254dfbd468dfd1610749f51863e68acfe5dce1af9b82fd3f584ae9`。这些 hash 只用于本次 dirty-tree research identification，新快照必须在上游提交后重算。
 
 #### 推荐 `SNAPSHOT.md` schema
@@ -292,7 +292,7 @@ tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 \
 ### Inferences
 
 - **升级门禁：** 上游 `git status --short -- 'Quetzalcoatl design system'` 必须为空；复制整个目录；恢复/更新 `SNAPSHOT.md`；验证 normalized hash；再更新 `docs/DESIGN.md` 与 Compose token tests。dirty source 只能研究，不能发布为版本。
-- **避免双份真相：** `docs/DESIGN.md` 不再抄整张 CSS token 数值；改为记录 snapshot id、Android semantic mapping、native substitutions、route theme policy和明确的 web-only exclusions。实际 Compose 数值只在 `core/ui/.../Tokens.kt`，并在文件头写 `Quetzalcoatl source_commit`。— [当前 Tokens.kt 单一来源意图](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Tokens.kt#L7-L10)
+- **避免双份真相：** `docs/DESIGN.md` 不再抄整张 CSS token 数值；改为记录 snapshot id、Android semantic mapping、native substitutions、route theme policy和明确的 web-only exclusions。实际 Compose 数值只在 `core/ui/.../Tokens.kt`，并在文件头写 `Quetzalcoatl source_commit`。— [当前 Tokens.kt 单一来源意图](../../../core/ui/src/main/java/com/ultracam/app/ui/theme/Tokens.kt#L7-L10)
 - **漂移测试：** 保留/扩展 `ContrastTokenTest`，增加 Dark/Morning semantic contrast、禁止产品层直接出现 design colours、control minimum 48dp 的 component tests；不测试 CSS class 本身。截图基线覆盖每个 destination 的 Dark，Morning 仅在产品批准后加入。
 - **上游 drift 单独记录：** README/guidelines 与 token code 的不一致写进 snapshot notes 的 `Known upstream inconsistencies`，不修改 vendored 文件；下一次升级对照时才能判断是 upstream 修复还是本地误改。
 

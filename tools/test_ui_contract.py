@@ -17,6 +17,24 @@ CURRENT_DOCS = (
     "docs/API.md",
     "docs/QUICK_START.md",
 )
+STALE_UI_CLAIMS = (
+    "### 2. 设备能力报告",
+    "点顶栏第二行第三枚",
+    "能力报告 + 取景页",
+    "冰蓝 LED",
+    "双摄并发就绪",
+    "若报告显示",
+    "点「RAW」按钮",
+    "capture_raw_button",
+    "Device capability report",
+    "device capability page",
+    "five top-bar",
+    "five top bar",
+)
+# VERIFICATION keeps the original evidence from these completed batches verbatim.
+HISTORICAL_STALE_CLAIM_ALLOWLIST = {
+    "docs/VERIFICATION.md": frozenset({9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}),
+}
 SCREENSHOT_TASKS = (
     ":core:ui:testDebugScreenshotTestDefaultTestSuite",
     ":feature:capture:testDebugScreenshotTestDefaultTestSuite",
@@ -29,13 +47,51 @@ def read(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
 
 
-def repository_files() -> list[Path]:
-    excluded = {".git", ".gradle", ".kotlin", ".superpowers", "build"}
-    return [
-        path
-        for path in ROOT.rglob("*")
-        if path.is_file() and not excluded.intersection(path.relative_to(ROOT).parts)
-    ]
+def tracked_text_files() -> list[tuple[Path, str]]:
+    result = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    )
+    files = []
+    for raw_path in result.stdout.split(b"\0"):
+        if not raw_path:
+            continue
+        path = ROOT / raw_path.decode("utf-8")
+        content = path.read_bytes()
+        if b"\0" in content:
+            continue
+        try:
+            text = content.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        files.append((path, text))
+    return files
+
+
+def external_checkout_paths(text: str) -> list[str]:
+    without_urls = re.sub(r"(?i)https?://[^\s)]+", "", text)
+    patterns = (
+        re.compile("/" + r"home/[^/\s]+/"),
+        re.compile("/" + r"Users/[^/\s]+/"),
+        re.compile(r"(?i)(?<![A-Za-z0-9])[A-Z]:[\\/]"),
+        re.compile(r"(?i)file:" + "/" * 3),
+    )
+    return [match.group(0) for pattern in patterns for match in pattern.finditer(without_urls)]
+
+
+def top_level_section_number(text: str, offset: int) -> int | None:
+    section = None
+    for match in re.finditer(r"(?m)^## (\d+)\.", text[:offset]):
+        section = int(match.group(1))
+    return section
+
+
+def section(text: str, heading: str) -> str:
+    start = text.index(heading)
+    next_heading = text.find("\n## ", start + len(heading))
+    return text[start:] if next_heading < 0 else text[start:next_heading]
 
 
 class UiContractTest(unittest.TestCase):
@@ -83,19 +139,28 @@ class UiContractTest(unittest.TestCase):
                 for token in forbidden:
                     self.assertNotIn(token, text, str(path.relative_to(ROOT)))
 
-    def test_current_docs_make_no_stale_capabilities_page_claim(self) -> None:
-        forbidden = (
-            "设备能力报告",
-            "设备能力页",
-            "能力页",
-            "顶栏第二行",
-            "five top-bar",
-            "five top bar",
-        )
-        for path in CURRENT_DOCS:
+    def test_current_sections_make_no_stale_ui_claim(self) -> None:
+        offenders = []
+        for path in (*CURRENT_DOCS, "docs/VERIFICATION.md"):
             text = read(path)
-            for claim in forbidden:
-                self.assertNotIn(claim, text, path)
+            allowed_sections = HISTORICAL_STALE_CLAIM_ALLOWLIST.get(path, frozenset())
+            for claim in STALE_UI_CLAIMS:
+                for match in re.finditer(re.escape(claim), text, flags=re.IGNORECASE):
+                    section_number = top_level_section_number(text, match.start())
+                    if section_number in allowed_sections:
+                        continue
+                    offenders.append(f"{path} §{section_number or 'preamble'}: {claim}")
+        self.assertEqual([], offenders)
+
+    def test_current_device_guides_follow_the_minimal_photo_path(self) -> None:
+        guides = {
+            "docs/QUICK_START.md §4": section(read("docs/QUICK_START.md"), "## 4. 首启应看到什么"),
+            "docs/VERIFICATION.md §5": section(read("docs/VERIFICATION.md"), "## 5. 真机验收清单"),
+        }
+        required = ("CAMERA", "取景", "Tools", "普通快门", "系统相册", "读回")
+        for label, text in guides.items():
+            for phrase in required:
+                self.assertIn(phrase, text, f"{label}: {phrase}")
 
     def test_generated_foundations_stay_inside_theme(self) -> None:
         offenders = []
@@ -130,12 +195,25 @@ class UiContractTest(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
-    def test_tracked_source_contains_no_external_checkout_path(self) -> None:
-        forbidden = "/home/" + "pluto/profile-readme"
+    def test_absolute_checkout_detector_covers_common_platform_paths(self) -> None:
+        fixtures = (
+            "/" + "home/alice/work/project",
+            "/" + "Users/bob/work/project",
+            "C:" + "\\Users\\carol\\work\\project",
+            "D:" + "/work/project",
+            "file:" + "///" + "home/dana/work/project",
+        )
+        for fixture in fixtures:
+            self.assertTrue(external_checkout_paths(fixture), fixture)
+        for allowed in ("https://example.com/home/alice/project", "DCIM/UltraCam", "/tmp/kt"):
+            self.assertEqual([], external_checkout_paths(allowed), allowed)
+
+    def test_tracked_text_contains_no_external_checkout_path(self) -> None:
         offenders = []
-        for path in repository_files():
-            if forbidden in path.read_text(encoding="utf-8", errors="ignore"):
-                offenders.append(str(path.relative_to(ROOT)))
+        for path, text in tracked_text_files():
+            matches = external_checkout_paths(text)
+            if matches:
+                offenders.append(f"{path.relative_to(ROOT)}: {', '.join(matches)}")
         self.assertEqual([], offenders)
 
     def test_verification_records_current_four_suite_gate(self) -> None:
@@ -143,6 +221,15 @@ class UiContractTest(unittest.TestCase):
         self.assertIn("## 23. 极简界面重构宿主门控", verification)
         for task in SCREENSHOT_TASKS:
             self.assertIn(task, verification)
+        for evidence in (
+            "378/378",
+            "37/37",
+            "**0 error / 14 warnings**",
+            "112 个 Kotlin 文件",
+            "252/252",
+            "12/12",
+        ):
+            self.assertIn(evidence, verification)
 
 
 if __name__ == "__main__":

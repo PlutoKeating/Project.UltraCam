@@ -4,7 +4,7 @@
 
 ## 1. 环境与方法
 
-本机环境：Ubuntu 26.04 LTS / x86_64，OpenJDK 17.0.21.1（通过 `JAVA_HOME` 指向 JDK 17 安装目录），Android SDK Platform 37.1，Build Tools 36.0.0。**以下第 1–8 节是 Task 8 多模块收口时的快照**：当时 `adb devices -l` 没有已连接设备，因此那次只执行构建、静态检查与 JVM 测试，不执行真机安装和拍摄验收。后续设备状态已变化——API 34 模拟器与物理机均可用，录像交互的仪器测试结果和仍待完成的真机门控见[第 9 节](#9-录像交互与仪器测试task-6)，不要用本节旧描述推断当前设备情况。
+本机环境：Ubuntu 26.04 LTS / x86_64，OpenJDK 17.0.21.1（通过 `JAVA_HOME` 指向 JDK 17 安装目录），Android SDK Platform 37.1，Build Tools 36.0.0。**第 1–4、6–8 节保留 Task 8 多模块收口快照，第 5 节已更新为当前极简界面真机清单**。后续批次证据按时间追加；当前宿主门控见第 23 节。
 
 | 层 | 手段 | 覆盖内容 |
 |---|---|---|
@@ -63,23 +63,25 @@
 
 按顺序做，每项都写明「预期」和「不符合时看哪里」。
 
-### 1. 启动与权限（M1）
-1. 首次打开 → 出现「需要相机权限」，只有一个白色主按钮；页面组合期间不弹系统授权。
-2. 点主按钮后才弹系统授权；授予后进入取景页。
-3. 首次拒绝后主按钮仍是「重试」，下方另有次要的「去系统设置开启」；只有永久拒绝（系统不再询问）时主按钮才变成「去系统设置开启」。
-- 预期：取景画面立即出现，无黑屏超过 2 秒。
-- 不符合：`MainActivity` 权限流 / `CameraController.openPhoto`。
+### 1. 启动、权限与普通拍照（当前主路径）
+1. 首次打开只显示相机权限说明；点「允许相机访问」后才弹系统 `CAMERA` 授权。
+2. 授予 `CAMERA` 后进入取景。顶部只有 Flash / Settings，底部为最近照片 / 白色快门 / Tools，Photo/Video 位于快门上方。
+3. 普通拍照无需打开 Tools；需要调整时只展开 Manual 或 Layout 一层，再收起回到取景。
+4. 点普通快门。并发可用时一次完成；顺序模式按提示完成后置快门、翻转确认与前置快门。
+5. 保存提示出现后打开系统相册，读回 `Pictures/UltraCam` 新增 JPEG，确认可解码、宽高和字节数非零、`IS_PENDING=0`。
+- 预期：预览、普通快门、保存提示和系统相册读回形成一条连续路径；没有消费者诊断页面作为前置条件。
+- 不符合：`MainActivity` 权限流 / `CaptureScreen` / `CaptureViewModel.shutter` / `CapturePersistenceService`。
 
-### 2. 设备能力报告（M1）
-1. 点顶栏第二行第三枚（九宫格，共五枚控件）。
-2. 记录「前后摄并发」是「支持」还是「不支持」，以及并发组合的分辨率。
-- 预期：真机数值，不是推断；`LEGACY` 机型大概率显示不支持。
-- 这份报告决定后续所有行为，先记下来。
+### 2. 当前界面与物理无障碍
+1. Flash / Settings / 最近照片 / 快门 / Tools 均至少 48dp；Tools 报告收起、展开与当前 Manual/Layout 选择，Flash 区分 Auto/On/Off。
+2. 在亮、暗取景上检查图标与异常状态 rail 的可读性；用 TalkBack 走查顺序和状态朗读。
+3. 320dp 与大字号下打开 Tools，确认 Manual / RAW / Layout、Photo/Video、最近照片与快门仍可到达。
+- 预期：颜色不是唯一状态信号，系统栏不遮挡控件；这些结论必须来自物理设备观察。
 
 ### 3. 双摄照片（M3）
-1. 支持并发：取景页显示冰蓝 LED + 「双摄并发就绪」，小窗在右下角。
-2. 按快门 → 正在拍摄 → 已保存 + 分辨率。
-3. 拖动/双指缩放小窗，松手后停在新位置/新尺寸。
+1. 支持并发：取景中同时看到主画面与右下角小窗，不依赖常驻 ready 文案判断。
+2. 直接按普通快门 → 正在拍摄 → 已保存。
+3. 需要版式时从 Tools 打开 Layout；小窗模式可拖动/双指缩放，松手后停在新位置/新尺寸。
 - 预期：相册里出现一张成片，小窗内容来自前置。
 - 不支持并发：直接出现「请翻转手机」，按引导拍第二张后合成。
 - 不符合：`CameraController.captureBoth` / `PixelCompositor`。
@@ -99,7 +101,9 @@
 - 若提示「缺少原图」：说明拍摄时关掉了「保留原图」。
 
 ### 6. 录制（M6）
-1. 确认设备进入双摄并发视频；开录前依次选择角落画中画、上下分屏、左右分屏、全幅叠化，并检查取景中的前后角色、主次与裁切。
+> 扩展验收；普通拍照复查不要求执行。以下步骤已按当前 Tools 路径更新。
+
+1. 切到 Video；从 Tools 打开 Layout，开录前依次选择角落画中画、上下分屏、左右分屏、全幅叠化，并检查取景中的前后角色、主次与裁切。
 2. 每种版式各录一条短片。开录前调整版式、主次与小窗位置/大小；STARTING、RECORDING、FINALIZING 期间确认版式与主次入口锁定，停止并完成收尾后才可再次修改。
 3. 从系统相册打开或导出每条 MP4，用解码器检查首帧、中间帧和末帧；四种版式、前后角色、主次、方向及裁切必须与开录前取景一致，分屏中的两路圆形参照物不能被拉伸成椭圆。
 4. 另录单后置视频：界面不提供双路版式操作，输出始终为单画面。
@@ -107,7 +111,9 @@
 - 不符合：`DualVideoEffect` / `DualVideoProcessor` / `CameraController.updateComposition` / `RecordingSessionCoordinator`；当前证据状态见[第 20 节](#20-当前验证状态)。
 
 ### 7. 进阶（M7）
-1. 点「RAW」按钮 → 出现「RAW · xxx KB」提示；DCIM/UltraCam 下出现 `.dng`，可用 Lightroom/Snapseed 打开。
+> 扩展验收；普通拍照复查不要求执行。RAW 已移入 Tools。
+
+1. 打开 Tools 点 RAW → 工具层关闭并开始高级拍摄；DCIM/UltraCam 下出现 `.dng`，可用 Lightroom/Snapseed 打开。
 2. 设置里开「HDR 优先」→ 回到取景拍一张 → 成片不做调色（保留增益图），提示以 `HDR ·` 开头。
 3. 设置里开「同时导出 HEIF」→ 拍一张 → 相册出现 `.heic`。若失败会给出提示且不影响 JPEG；HEIC 必须能被系统解码器打开。
 4. 设置里开「方形水印」→ 成片左下角出现等宽小字 + 一条发丝线。
@@ -115,7 +121,7 @@
 
 ### 8. 降级与稳定性（贯穿）
 1. 打开系统相机 App 占用相机，再回到 UltraCam → 应提示「相机被占用，已切换到顺序拍摄」而不是崩溃。
-2. 设置里关掉「前后同拍」→ 取景页出现琥珀色方块（不再有冰蓝 LED）。
+2. 设置里关掉「前后同拍」→ 返回取景后按当前模式与提示完成单后置或顺序拍摄，不显示并发 ready 文案。
 - 预期：任何一级失败都有明确文案，绝不出现「显示成功但相册没东西」。
 
 ## 6. 复现命令
@@ -140,7 +146,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 | 风险 | 观测方法 | 兜底 |
 |---|---|---|
-| 某些机型并发绑定抛 `IllegalArgumentException` | 能力报告 + 取景页降级提示 | 自动切顺序拍摄，文案说明原因 |
+| 某些机型并发绑定抛 `IllegalArgumentException` | `UltraCam` / `CameraX` 日志 + 取景页降级提示 | 自动切顺序拍摄，文案说明原因 |
 | 并发时 HAL 报 `ERROR_CAMERA_DEVICE` | 看门狗监听 `CameraState` | 同上，并记录原因 |
 | HEIF 编码器缺失、HEIC 解码不支持或编码超时 | 提示「HEIF 导出失败」及原因 | 编码前门控；失败删除临时文件与 pending 行，JPEG 已落盘，功能不受影响 |
 | CPU 成片耗时（300 万像素约 1–2 秒） | 快门到「已保存」的间隔 | 期间有「正在合成」遮罩；后续可改多线程分块 |
@@ -1344,6 +1350,21 @@ python3 tools/test_ui_contract.py
 git diff --check
 ```
 
-最终计数、warning 与归档提交记录在
-`.superpowers/sdd/2026-12-04-minimal-ui-redesign/task-8-report.md`。物理普通拍照复查由父会话执行；
-本节不声明 TalkBack 实际朗读、单手可达、取景叠层对比度或硬件媒体输出。
+### 23.1 Task 8 完整宿主结果
+
+以下结果来自本节对应提交的 `git archive` 隔离目录；clean clone 无需读取忽略目录即可复核：
+
+| 门控 | 结果 |
+|---|---|
+| Quetzalcoatl generator | `--check` clean；12 项测试中 7 passed / 5 environment-dependent skipped；来源 25 entries 与固定 commit/tree/hash 一致 |
+| Gradle 根门控 | `BUILD SUCCESSFUL`；620 tasks；宿主单测 **378/378**；Debug APK 47,020,098 bytes |
+| Compose 截图 | core-ui 6/6、Capture 8/8、Gallery/Detail 15/15、Settings 8/8，合计 **37/37** |
+| Lint | **0 error / 14 warnings**：DiscouragedApi ×1、EmptySuperCall ×1、GradleDependency ×2、LockedOrientationActivity ×1、NewerVersionAvailable ×3、ObsoleteSdkInt ×1、OldTargetApi ×1、StaticFieldLeak ×1、UseKtx ×2、VisibleForTests ×1 |
+| Android 测试源码 | app、capture、gallery、settings 的 `compileDebugAndroidTestKotlin` 全通过；未执行 instrumentation |
+| 离线类型检查 | exit 0；编译 **112 个 Kotlin 文件**；生成 183 个资源；保留 10 个不可用传递 artifact warning |
+| 独立纯 JVM | 51 个源码、33 个测试文件，**252/252** |
+| UI 静态合同 | **12/12**；含 workflow 镜像、current/historical section、tracked 绝对路径与 4 screenshot suite |
+| 差异检查 | workflow mirror、Markdown links/anchors、`git diff --check` 均通过 |
+
+完整命令保留在上方代码块；忽略目录中的 Task report 复制 RED/GREEN 与 warning 明细，但不是计数的唯一来源。
+物理普通拍照复查由父会话执行；本节不声明 TalkBack 实际朗读、单手可达、取景叠层对比度或硬件媒体输出。
