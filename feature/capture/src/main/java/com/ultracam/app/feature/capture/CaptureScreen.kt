@@ -116,6 +116,23 @@ internal fun recordingPermissionName(request: RecordingPermissionRequest): Strin
     RecordingPermissionRequest.NOTIFICATIONS -> Manifest.permission.POST_NOTIFICATIONS
 }
 
+internal enum class FlashA11yState { AUTO, ON, OFF }
+
+internal fun flashA11yState(setting: FlashSetting): FlashA11yState = when (setting) {
+    FlashSetting.AUTO -> FlashA11yState.AUTO
+    FlashSetting.ON -> FlashA11yState.ON
+    FlashSetting.OFF -> FlashA11yState.OFF
+}
+
+internal enum class ToolsA11yState { COLLAPSED, EXPANDED, MANUAL_SELECTED, LAYOUT_SELECTED }
+
+internal fun toolsA11yState(panel: CaptureToolPanel): ToolsA11yState = when (panel) {
+    CaptureToolPanel.CLOSED -> ToolsA11yState.COLLAPSED
+    CaptureToolPanel.ROOT -> ToolsA11yState.EXPANDED
+    CaptureToolPanel.MANUAL -> ToolsA11yState.MANUAL_SELECTED
+    CaptureToolPanel.LAYOUT -> ToolsA11yState.LAYOUT_SELECTED
+}
+
 internal fun consumeAndLaunchRecordingPermission(
     event: RecordingPermissionLaunchEvent,
     consume: (Long) -> RecordingPermissionRequest?,
@@ -369,7 +386,7 @@ internal fun CaptureContentFrame(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Qz.Void),
+            .background(Qz.mediaSurface),
     ) {
         CaptureTopBar(
             state = state,
@@ -452,13 +469,18 @@ private fun CaptureTopBar(
             onClick = { if (enabled) onFlash() },
             label = stringResource(R.string.action_flash),
             size = 38,
-            stateDescription = stringResource(
-                if (state.flash == FlashSetting.OFF) R.string.a11y_state_off else R.string.a11y_state_on,
-            ),
+            stateDescription = stringResource(when (flashA11yState(state.flash)) {
+                FlashA11yState.AUTO -> R.string.a11y_state_auto
+                FlashA11yState.ON -> R.string.a11y_state_on
+                FlashA11yState.OFF -> R.string.a11y_state_off
+            }),
             enabled = enabled,
             modifier = Modifier.testTag("capture_flash"),
         ) {
-            GlyphIcon(Glyph.FLASH, color = if (state.flash == FlashSetting.OFF) Qz.InkSupport else Qz.Ice)
+            GlyphIcon(
+                Glyph.FLASH,
+                color = if (state.flash == FlashSetting.OFF) Qz.contentSupporting else Qz.statusAutomatic,
+            )
         }
         CircleButton(
             onClick = onOpenSettings,
@@ -466,7 +488,7 @@ private fun CaptureTopBar(
             size = 38,
             modifier = Modifier.testTag("capture_settings"),
         ) {
-            GlyphIcon(Glyph.SETTINGS, color = Qz.InkSupport)
+            GlyphIcon(Glyph.SETTINGS, color = Qz.contentSupporting)
         }
     }
 }
@@ -503,7 +525,7 @@ private fun StatusLine(
         hint?.let {
             Mono(
                 text = it,
-                color = Qz.Amber,
+                color = Qz.statusNeedsHuman,
                 size = Qz.TypeScale.mono,
                 maxLines = Int.MAX_VALUE,
                 modifier = Modifier
@@ -514,7 +536,7 @@ private fun StatusLine(
         recordingStatus?.let { status ->
             Mono(
                 text = status,
-                color = Qz.Amber,
+                color = Qz.statusNeedsHuman,
                 size = Qz.TypeScale.mono,
                 maxLines = Int.MAX_VALUE,
                 modifier = Modifier
@@ -526,7 +548,7 @@ private fun StatusLine(
         if (state.recordingActive && !state.recordingWithAudio) {
             Mono(
                 text = stringResource(R.string.capture_silent),
-                color = Qz.Amber,
+                color = Qz.statusNeedsHuman,
                 size = Qz.TypeScale.mono,
                 maxLines = Int.MAX_VALUE,
                 modifier = Modifier.testTag("capture_silent"),
@@ -540,7 +562,7 @@ private fun StatusLine(
                 } else {
                     stringResource(R.string.capture_saved) + " · " + savedText
                 },
-                color = Qz.Ice,
+                color = Qz.statusAutomatic,
                 maxLines = Int.MAX_VALUE,
                 modifier = Modifier.testTag("capture_saved"),
             )
@@ -548,7 +570,7 @@ private fun StatusLine(
         if (message != null) {
             Text(
                 text = message,
-                color = Qz.Amber,
+                color = Qz.statusNeedsHuman,
                 style = UltraCamTypography.bodyMedium,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -566,7 +588,7 @@ private fun StatusLine(
                 if (error != null) {
                     Mono(
                         text = stringResource(R.string.action_retry),
-                        color = Qz.Ice,
+                        color = Qz.statusAutomatic,
                         modifier = Modifier
                             .minimumTouchTarget()
                             .clickable(enabled = !state.busy, role = Role.Button) { onRetry() }
@@ -576,7 +598,7 @@ private fun StatusLine(
                 }
                 Mono(
                     text = stringResource(R.string.action_dismiss),
-                    color = Qz.InkQuiet,
+                    color = Qz.contentSecondary,
                     modifier = Modifier
                         .minimumTouchTarget()
                         .clickable(role = Role.Button) {
@@ -700,7 +722,7 @@ private fun ToolAction(
     ) {
         Mono(
             text = label,
-            color = if (enabled) Qz.InkSoft else Qz.InkMuted,
+            color = if (enabled) Qz.contentBody else Qz.contentDisabled,
             size = Qz.TypeScale.monoLarge,
         )
     }
@@ -731,7 +753,7 @@ private fun ManualPanel(
         ) {
             Mono(
                 text = stringResource(R.string.manual_title),
-                color = if (state.manual.enabled) Qz.Amber else Qz.InkSecondary,
+                color = if (state.manual.enabled) Qz.statusNeedsHuman else Qz.contentSecondary,
                 size = Qz.TypeScale.monoLarge,
             )
             Spacer(Modifier.weight(1f))
@@ -748,7 +770,7 @@ private fun ManualPanel(
         if (ranges == null || !ranges.supported) {
             Text(
                 text = stringResource(R.string.manual_unsupported),
-                color = Qz.InkSecondary,
+                color = Qz.contentSecondary,
                 style = UltraCamTypography.bodyMedium,
                 modifier = Modifier.padding(top = Qz.Space.xs),
             )
@@ -757,7 +779,7 @@ private fun ManualPanel(
         if (!state.manual.enabled) {
             Text(
                 text = stringResource(R.string.manual_hint),
-                color = Qz.InkSecondary,
+                color = Qz.contentSecondary,
                 style = UltraCamTypography.bodyMedium,
                 modifier = Modifier.padding(top = Qz.Space.xs),
             )
@@ -839,7 +861,7 @@ private fun LayoutRow(
         )
         Mono(
             text = currentPrimary,
-            color = Qz.InkSecondary,
+            color = Qz.contentSecondary,
             modifier = Modifier
                 .align(Alignment.End)
                 .minimumTouchTarget()
@@ -893,6 +915,19 @@ private fun BottomControls(
                 modifier = Modifier.testTag("capture_shutter"),
             )
             val toolsLabel = stringResource(R.string.action_tools)
+            val toolsState = toolsA11yState(state.toolPanel)
+            val toolsStateLabel = when (toolsState) {
+                ToolsA11yState.COLLAPSED -> stringResource(R.string.a11y_tools_collapsed)
+                ToolsA11yState.EXPANDED -> stringResource(R.string.a11y_tools_expanded)
+                ToolsA11yState.MANUAL_SELECTED -> stringResource(
+                    R.string.a11y_tools_expanded_selected,
+                    stringResource(R.string.capture_tool_manual),
+                )
+                ToolsA11yState.LAYOUT_SELECTED -> stringResource(
+                    R.string.a11y_tools_expanded_selected,
+                    stringResource(R.string.action_layout),
+                )
+            }
             Box(
                 modifier = Modifier
                     .width(64.dp)
@@ -900,6 +935,7 @@ private fun BottomControls(
                     .clickable(enabled = rebindEnabled, role = Role.Button, onClick = onToggleTools)
                     .semantics {
                         contentDescription = toolsLabel
+                        stateDescription = toolsStateLabel
                         if (!rebindEnabled) disabled()
                     }
                     .testTag("capture_tools"),
@@ -907,7 +943,11 @@ private fun BottomControls(
             ) {
                 Mono(
                     text = toolsLabel,
-                    color = if (state.toolPanel == CaptureToolPanel.CLOSED) Qz.InkSupport else Qz.Ice,
+                    color = if (state.toolPanel == CaptureToolPanel.CLOSED) {
+                        Qz.contentSupporting
+                    } else {
+                        Qz.statusAutomatic
+                    },
                     size = Qz.TypeScale.mono,
                 )
             }
@@ -915,7 +955,7 @@ private fun BottomControls(
         if (state.recordingActive) {
             Mono(
                 text = formatDuration(state.recordingSeconds),
-                color = Qz.Amber,
+                color = Qz.statusNeedsHuman,
                 size = Qz.TypeScale.monoLarge,
                 modifier = Modifier
                     .padding(top = Qz.Space.xs)
@@ -951,16 +991,16 @@ private fun LatestGalleryButton(state: CaptureUiState, onOpenGallery: () -> Unit
                 modifier = Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(Qz.Radius.sm))
-                    .border(Qz.Stroke.hair, Qz.LineControl, RoundedCornerShape(Qz.Radius.sm)),
+                    .border(Qz.Stroke.hair, Qz.structuralControl, RoundedCornerShape(Qz.Radius.sm)),
             )
         } else {
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .border(Qz.Stroke.hair, Qz.LineControl, RoundedCornerShape(Qz.Radius.sm)),
+                    .border(Qz.Stroke.hair, Qz.structuralControl, RoundedCornerShape(Qz.Radius.sm)),
                 contentAlignment = Alignment.Center,
             ) {
-                GlyphIcon(Glyph.GALLERY, color = Qz.InkSupport)
+                GlyphIcon(Glyph.GALLERY, color = Qz.contentSupporting)
             }
         }
     }
@@ -1104,7 +1144,7 @@ private fun PhotoPreview(
                     if (layout.preset == LayoutPreset.CORNER_PIP) {
                         Modifier
                             .clip(shape)
-                            .border(1.5.dp, Qz.Ink.copy(alpha = 0.55f), shape)
+                            .border(1.5.dp, Qz.contentPrimary.copy(alpha = 0.55f), shape)
                     } else {
                         Modifier
                     },
@@ -1176,7 +1216,7 @@ private fun VideoPreview(
                     }
                     .size(pipWidth, pipHeight)
                     .clip(shape)
-                    .border(1.dp, Qz.Ice.copy(alpha = 0.38f), shape)
+                    .border(1.dp, Qz.statusAutomatic.copy(alpha = 0.38f), shape)
                     .then(
                         if (enabled) {
                             Modifier.pointerInput(layout) {
@@ -1276,14 +1316,14 @@ private fun GridOverlay() {
                     .offset(x = third * (index + 1))
                     .width(1.dp)
                     .height(maxHeight)
-                    .background(Qz.Ink.copy(alpha = 0.12f)),
+                    .background(Qz.contentPrimary.copy(alpha = 0.12f)),
             )
             Box(
                 Modifier
                     .offset(y = thirdHeight * (index + 1))
                     .height(1.dp)
                     .width(maxWidth)
-                    .background(Qz.Ink.copy(alpha = 0.12f)),
+                    .background(Qz.contentPrimary.copy(alpha = 0.12f)),
             )
         }
     }
@@ -1298,16 +1338,16 @@ private fun FlipPrompt(enabled: Boolean, onFlip: () -> Unit) {
         verticalArrangement = Arrangement.Bottom,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Hairline(color = Qz.Amber.copy(alpha = 0.4f))
+        Hairline(color = Qz.statusNeedsHuman.copy(alpha = 0.4f))
         Text(
             text = stringResource(R.string.flip_title),
-            color = Qz.Ink,
+            color = Qz.contentPrimary,
             style = UltraCamTypography.titleLarge,
             modifier = Modifier.padding(vertical = Qz.Space.sm),
         )
         Text(
             text = stringResource(R.string.flip_body),
-            color = Qz.InkSecondary,
+            color = Qz.contentSecondary,
             style = UltraCamTypography.bodyMedium,
         )
         Box(
@@ -1315,13 +1355,13 @@ private fun FlipPrompt(enabled: Boolean, onFlip: () -> Unit) {
                 .padding(top = Qz.Space.md)
                 .fillMaxWidth()
                 .height(48.dp)
-                .background(Qz.Ink.copy(alpha = 0.06f), RoundedCornerShape(Qz.Radius.sm))
+                .background(Qz.contentPrimary.copy(alpha = 0.06f), RoundedCornerShape(Qz.Radius.sm))
                 .clickable(enabled = enabled, role = Role.Button, onClick = onFlip),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = stringResource(R.string.flip_action),
-                color = Qz.Ink,
+                color = Qz.contentPrimary,
                 style = UltraCamTypography.labelLarge,
             )
         }
@@ -1333,14 +1373,14 @@ private fun BusyOverlay(message: String) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Qz.Void.copy(alpha = 0.55f)),
+            .background(Qz.mediaSurface.copy(alpha = 0.55f)),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Led()
             Mono(
                 text = message,
-                color = Qz.Ink,
+                color = Qz.contentPrimary,
                 size = Qz.TypeScale.monoLarge,
                 modifier = Modifier.padding(top = Qz.Space.sm),
             )

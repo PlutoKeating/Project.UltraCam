@@ -33,21 +33,16 @@ object Qz {
     val selectedControlShape = RoundedCornerShape(GeneratedQzFoundations.RadiusSm)
     val selectedControlColor = statusAutomatic
 
-    // Compatibility names retained while feature screens migrate to semantic roles.
+    // Compatibility names retained only for existing cross-module call sites.
     val Void = mediaSurface
     val Well = mediaWell
     val Elevated = mediaElevated
     val Ink = contentPrimary
     val InkSoft = contentBody
     val InkSupport = contentSupporting
-    val InkSubtle = GeneratedQzFoundations.InkSubtle
     val InkSecondary = contentSecondary
-    val InkQuiet = contentSecondary
     val InkMuted = contentDisabled
-    val Hairline = structuralHairline
-    val HairlineStrong = structuralHairline
     val LineControl = structuralControl
-    val BorderStrong = structuralStrong
     val Ice = statusAutomatic
     val Amber = statusNeedsHuman
 

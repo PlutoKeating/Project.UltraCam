@@ -82,7 +82,7 @@ private val cameraReleaseTimeoutState = concurrentState.copy(
 @Composable
 private fun CapturePreview(
     state: CaptureUiState,
-    previewColor: Color = Qz.Well,
+    previewColor: Color = Qz.mediaWell,
 ) {
     UltraCamTheme {
         CaptureContentFrame(
@@ -133,7 +133,7 @@ fun capture320EnFont130BrightLatestPreview() = CapturePreview(
         latestGalleryThumbnail = latestThumbnail,
         latestGalleryName = "UltraCam_20261204.jpg",
     ),
-    previewColor = Qz.InkSupport,
+    previewColor = Qz.contentSupporting,
 )
 
 @PreviewTest

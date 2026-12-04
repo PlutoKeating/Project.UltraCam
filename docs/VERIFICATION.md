@@ -1,6 +1,6 @@
 # 验证记录
 
-> 记录时间：2026-11-30。对应 Task 8 多模块收口提交，并补记录像可靠性 Task 6 的仪器测试与真机门控（第 9 节）；所有命令都可复现。
+> 本文保留各批次原始证据。普通拍照物理验收见第 22 节；当前极简界面与 11 模块宿主门控见第 23 节。
 
 ## 1. 环境与方法
 
@@ -1316,3 +1316,34 @@ bash tools/jvm_tests.sh
 - 读回：JPEG 1536×2048、459,880 bytes；SHA-256 `db26dbb63fc7eec7380589d5eb8820883efcb06ccd4db4a7086671faf11f1344`。文件头、Exif 和像素解码均有效。
 
 四版式 MP4、双路 DNG/JPEG_R、后台/锁屏和其他硬件组合没有在本轮执行，不能从本节推导为真机已验证。
+
+## 23. 极简界面重构宿主门控（2026-12-04）
+
+本批次删除消费者设备能力页面与 `feature:capabilities`，保留 `core:camera` 的能力探测和真实功能门控。
+当前工程为 11 个 Gradle 模块：1 个 app、7 个 core、3 个 feature。Capture 顶部只保留 Flash / Settings，
+底部为最近照片 / 快门 / Tools；Tools 与 Flash 的状态语义均由宿主测试覆盖。
+
+隔离归档使用以下宿主命令，不启动设备、ADB、模拟器或虚拟机：
+
+```bash
+python3 tools/generate_qz_compose.py --check
+python3 -m unittest tools.test_generate_qz_compose
+QZ_SOURCE_DIR=/path/to/profile-readme python3 tools/generate_qz_compose.py --verify-source
+./gradlew testDebugUnitTest lintDebug assembleDebug \
+  :core:ui:testDebugScreenshotTestDefaultTestSuite \
+  :feature:capture:testDebugScreenshotTestDefaultTestSuite \
+  :feature:gallery:testDebugScreenshotTestDefaultTestSuite \
+  :feature:settings:testDebugScreenshotTestDefaultTestSuite \
+  :app:compileDebugAndroidTestKotlin \
+  :feature:capture:compileDebugAndroidTestKotlin \
+  :feature:gallery:compileDebugAndroidTestKotlin \
+  :feature:settings:compileDebugAndroidTestKotlin
+DSH_OUTPUT_DIR=/dev/shm/ultracam-ui-final python3 tools/typecheck.py
+DSH_OUTPUT_DIR=/dev/shm/ultracam-ui-final bash tools/jvm_tests.sh
+python3 tools/test_ui_contract.py
+git diff --check
+```
+
+最终计数、warning 与归档提交记录在
+`.superpowers/sdd/2026-12-04-minimal-ui-redesign/task-8-report.md`。物理普通拍照复查由父会话执行；
+本节不声明 TalkBack 实际朗读、单手可达、取景叠层对比度或硬件媒体输出。

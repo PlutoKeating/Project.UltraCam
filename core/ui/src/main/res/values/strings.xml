@@ -9,11 +9,8 @@
     <string name="action_back">返回</string>
     <string name="action_flash">闪光灯</string>
     <string name="action_settings">设置</string>
-    <string name="action_gallery">相册</string>
-    <string name="action_raw">拍摄 RAW</string>
     <string name="action_share">分享</string>
     <string name="action_delete">删除</string>
-    <string name="action_manual">手动参数</string>
     <string name="action_layout">版式</string>
     <string name="action_tools">工具</string>
     <string name="action_shutter">快门</string>
@@ -25,12 +22,12 @@
     <!-- 无障碍状态 -->
     <string name="a11y_state_on">已开启</string>
     <string name="a11y_state_off">已关闭</string>
+    <string name="a11y_state_auto">自动</string>
+    <string name="a11y_tools_collapsed">已收起</string>
+    <string name="a11y_tools_expanded">已展开</string>
+    <string name="a11y_tools_expanded_selected">已展开，已选择%1$s</string>
 
     <!-- 拍摄页 -->
-    <string name="capture_mode_dual">前后同拍 · 双流</string>
-    <string name="capture_mode_sequential">顺序拍摄 · 两次快门</string>
-    <string name="capture_mode_single">单摄 · 仅后置</string>
-    <string name="capture_mode_video">录像</string>
     <string name="capture_saved">已保存</string>
     <string name="capture_saved_to_gallery">已保存到相册</string>
     <string name="capture_silent">无声录制</string>
@@ -42,7 +39,6 @@
     <string name="capture_open_latest">打开相册，最近照片：%1$s</string>
     <string name="capture_tool_manual">手动</string>
     <string name="capture_tool_raw">RAW</string>
-    <string name="raw_mode_concurrent">RAW · 并发双摄</string>
     <string name="capture_raw_sequential_fallback">已改用顺序拍摄</string>
     <string name="capture_raw_fallback_saved_count">已改用顺序拍摄，已保存 %1$d 份 RAW</string>
     <string name="capture_original_missing">%1$s：未取得可用画面</string>
@@ -68,19 +64,15 @@
     <string name="mode_video">视频</string>
     <string name="capture_primary_back">后置</string>
     <string name="capture_primary_front">前置</string>
-    <string name="raw_mode_single">RAW · 单后置</string>
-    <string name="raw_mode_dual">RAW · 顺序双</string>
     <string name="style_intensity">强度</string>
 
     <!-- 权限 -->
-    <string name="permission_kicker">相机 · 权限</string>
     <string name="permission_title">相机权限</string>
     <string name="permission_body">用于拍照，所有处理都在本机完成。</string>
     <string name="permission_denied_body">需要相机权限才能继续拍照。</string>
     <string name="permission_action">允许相机访问</string>
     <string name="permission_open_settings">打开系统设置</string>
     <string name="permission_settings_hint">请在系统设置中开启相机权限。</string>
-    <string name="permission_note">照片与原图只写在本机，不会上传。</string>
 
     <string name="manual_title">手动参数</string>
     <string name="manual_auto">自动</string>
@@ -155,7 +147,6 @@
     <string name="gallery_loading">正在读取</string>
     <string name="gallery_empty_title">还没有照片</string>
     <string name="gallery_load_failed">读取相册失败</string>
-    <string name="gallery_delete_failed">删除失败</string>
     <string name="detail_title">照片</string>
     <string name="detail_loading">正在载入</string>
     <string name="detail_missing">照片已不可读</string>

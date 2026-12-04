@@ -9,8 +9,8 @@
 ## 命令
 
 - 安装：`./gradlew assembleDebug` 产出 `app/build/outputs/apk/debug/app-debug.apk`，再 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。前置条件：`JAVA_HOME` 指向 JDK 17、Android SDK Platform 37.1、`ANDROID_HOME` 指向 SDK 根目录。
-- 验证：`./gradlew testDebugUnitTest lintDebug assembleDebug`；离线补充 `python3 tools/typecheck.py` 与 `bash tools/jvm_tests.sh`；Compose 截图校验 `./gradlew :feature:capture:testDebugScreenshotTestDefaultTestSuite :feature:gallery:testDebugScreenshotTestDefaultTestSuite :feature:settings:testDebugScreenshotTestDefaultTestSuite`。
-- 本地运行：装 Debug APK 后手动验收（首启授权 → 取景 → 顶栏「设备能力」页确认并发能力）；日志 `adb logcat -s UltraCam:CameraX:AndroidRuntime:E`。真机清单见 `docs/VERIFICATION.md`。
+- 验证：`./gradlew testDebugUnitTest lintDebug assembleDebug`；离线补充 `python3 tools/typecheck.py` 与 `bash tools/jvm_tests.sh`；Compose 截图校验 `./gradlew :core:ui:testDebugScreenshotTestDefaultTestSuite :feature:capture:testDebugScreenshotTestDefaultTestSuite :feature:gallery:testDebugScreenshotTestDefaultTestSuite :feature:settings:testDebugScreenshotTestDefaultTestSuite`。
+- 本地运行：装 Debug APK 后手动验收（首启授权 → 取景 → 普通拍照 → 系统相册读回）；日志 `adb logcat -s UltraCam:CameraX:AndroidRuntime:E`。真机清单见 `docs/VERIFICATION.md`。
 
 ## 目录
 
@@ -20,7 +20,7 @@
 |---|---|---|
 | `app/` | Application、权限入口、导航、`AppGraph` 组装 | 长期 |
 | `core/` | 7 个共享模块：`model`、`style`、`gallery`、`camera`、`render`、`storage`、`ui` | 长期 |
-| `feature/` | 4 个界面模块：`capture`、`gallery`、`settings`、`capabilities` | 长期 |
+| `feature/` | 3 个界面模块：`capture`、`gallery`、`settings` | 长期 |
 | `design/` | Quetzalcoatl 设计系统快照（tokens、组件、字体、规范） | 长期 |
 | `docs/` | 架构、API、快速开始、设计、调研、验证记录与 CI 模板 | 长期 |
 | `gradle/` | wrapper 与 `libs.versions.toml` 版本目录 | 长期 |
@@ -47,7 +47,7 @@
 
 - AGP 9 已内建 Kotlin：不要再应用 `org.jetbrains.kotlin.android`，否则 Sync 直接失败；Compose 编译器插件 `org.jetbrains.kotlin.plugin.compose` 保留。
 - 只用仓库自带 wrapper（Gradle 9.9.3），不要用系统 Gradle。
-- 12 个模块统一 `compileSdk 37.1` / `minSdk 33`；CameraX 全部锁定 1.7.0，降级会缺 `ConcurrentCamera`。
+- 11 个模块统一 `compileSdk 37.1` / `minSdk 33`；CameraX 全部锁定 1.7.0，降级会缺 `ConcurrentCamera`。
 - 依赖方向 `feature/* → core/*`；跨模块 DTO 只进 `core:model`；`core/*` 不依赖 feature。
 - 照片的前后同框由应用侧合成：CameraX 官方合成模式只支持预览与视频，不支持静态拍照。
 - 提交只署本人 GitHub 账号，禁止任何 agent 作 co-author 或署名。

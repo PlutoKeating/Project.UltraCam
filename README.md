@@ -21,7 +21,7 @@
 它不是 Apple 产品的移植，也不包含 Apple 的任何私有参数或 LUT。
 
 > [!NOTE]
-> M1–M7 原型正在做发布验证。四版式双摄录像与并发 RAW/HDR 已完成实现接线；现有本地报告记录录像几何和生命周期宿主 JVM 测试 8/8。Android MP4 测试源码本批次未执行，物理设备仍未验收。本仓库不含真机样张；构建见 [QUICK_START](docs/QUICK_START.md)，当前证据分层见 [VERIFICATION §20](docs/VERIFICATION.md#20-当前验证状态)。
+> M1–M7 原型正在做发布验证。普通顺序双摄拍照已在物理设备完成并读回 JPEG；四版式 MP4、双路 DNG/JPEG_R 与后台稳定性仍待物理验收。本仓库不含真机样张；构建见 [QUICK_START](docs/QUICK_START.md)，证据分层见 [VERIFICATION](docs/VERIFICATION.md)。
 
 ## 为什么又造一个相机 App
 
@@ -66,7 +66,7 @@ UltraCam 补的就是这块空白：把**照片级**的前后同框做成可复�
 
 ![拍摄界面示意](docs/assets/ui.svg)
 
-<sub>取景、风格条、版式开关同屏完成，不需要进二级菜单。</sub>
+<sub>取景、风格条、最近照片与快门保持在主层；手动、RAW 和版式按需从 Tools 展开。</sub>
 
 ## 它是怎么工作的
 
@@ -96,7 +96,6 @@ core/ui/               共享资源 R、Quetzalcoatl 主题与 Compose 组件
 feature/capture/       取景、快门、风格条、版式、录制与 RAW
 feature/gallery/       相册、详情、再编辑、分享与删除
 feature/settings/      设置开关与 .cube 导入
-feature/capabilities/  设备能力报告
 ```
 
 依赖方向是 `feature/* → core/*`。`app` 依赖全部 feature，以及组装直接使用的 `core:camera`、`core:render`、`core:storage`、`core:style`、`core:ui`；完整边界见 [ARCHITECTURE](docs/ARCHITECTURE.md)。
@@ -138,7 +137,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 没有 adb？把 `app-debug.apk` 拷进手机，用文件管理器点击安装。
 
-首启先显示相机权限说明，点按主按钮后才弹出系统授权；首次拒绝仍可重试，永久拒绝时请去系统设置开启。麦克风拒绝只影响录像声音。取景页顶栏第二行的第三个按钮打开「设备能力报告」；报告列出声明和配置查询结果，最终以绑定成功及实际保存的文件为准。
+首启先显示相机权限说明，点按主按钮后才弹出系统授权；首次拒绝仍可重试，永久拒绝时请去系统设置开启。首次录像再请求麦克风和通知权限，拒绝麦克风仍可无声录像。取景页顶部只有闪光灯与设置；底部为最近照片、快门与 Tools。相机能力由后台探测并直接门控并发、RAW、HDR 与 HEIF，最终以绑定成功及实际保存的文件为准。
 
 ## 技术栈
 
@@ -148,13 +147,13 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | 相机 | CameraX 1.7（并发相机、合成模式、Camera2Interop） |
 | 渲染 | 自建像素管线（Kotlin，含 3D LUT 四面体插值）· RenderEffect 色彩矩阵取景近似 |
 | 存储 | MediaStore + `IS_PENDING`，成片写 `Pictures/UltraCam`，RAW 写 `DCIM/UltraCam` |
-| 依赖 / 构建 | 12 个 Gradle 模块 + 显式依赖图 `AppGraph` · AGP 9.5.3 · Gradle 9.9.3 · Kotlin 2.4.21 · minSdk 33 / compileSdk 37.1 |
+| 依赖 / 构建 | 11 个 Gradle 模块 + 显式依赖图 `AppGraph` · AGP 9.5.3 · Gradle 9.9.3 · Kotlin 2.4.21 · minSdk 33 / compileSdk 37.1 |
 
 ## 路线图
 
 | 里程碑 | 内容 | 状态 |
 |---|---|---|
-| M1 | 工程脚手架、导航、权限、**设备能力报告页** | 原型已实现，发布加固中 |
+| M1 | 工程脚手架、导航、权限、设备能力探测与功能门控 | 原型已实现，发布加固中 |
 | M2 | 单摄拍照 + MediaStore 落盘 | 原型已实现，发布加固中 |
 | M3 | 双摄并发拍摄 + 应用内画中画合成 + 顺序降级 | 原型已实现，发布加固中 |
 | M4 | 风格系统：10 款风格、曲线/LUT、质感与颗粒 | 原型已实现，发布加固中 |
@@ -208,7 +207,7 @@ AOSP 相机逻辑、CameraX 等依赖均为 Apache-2.0，与 AGPL-3.0 兼容。�
 
 ## 参与
 
-- 有设备兼容性情报（尤其是「支持双摄」或「双摄崩溃」的机型）：开 issue，附上「设备能力」页的截图。
+- 有设备兼容性情报（尤其是「支持双摄」或「双摄崩溃」的机型）：开 issue，附上机型、系统版本、复现步骤与 `UltraCam` / `CameraX` 日志。
 - 想贡献代码：先读 [AGENTS.md](AGENTS.md) 与 [docs/API.md](docs/API.md)，再按模块提 PR。
 - 只想要双摄样张：自己拍一张，比看别人的样张更可信。
 
@@ -220,7 +219,7 @@ AOSP 相机逻辑、CameraX 等依赖均为 Apache-2.0，与 AGPL-3.0 兼容。�
 
 The iPhone's Dual Capture is video-only, and OEM "dual view" modes are private to their own camera apps. UltraCam builds the missing piece in the open: photo-grade front+back compositing, with a truthful capability probe and a sequential-capture fallback for devices that lack concurrent streaming.
 
-The repository contains 12 Gradle modules: one `app` assembly module, seven `core/*` modules, and four `feature/*` modules. Features depend on core modules; the app owns navigation and the explicit `AppGraph`.
+The repository contains 11 Gradle modules: one `app` assembly module, seven `core/*` modules, and three `feature/*` modules. Features depend on core modules; the app owns navigation and the explicit `AppGraph`.
 
 Dual video offers corner PiP, top/bottom split, left/right split and full-frame blend. Fixed rear/front inputs feed one layout processor for preview and MP4. Splits center-crop each view. Choose the layout and primary lens before recording; both stay locked through finalization. Rear-only video has no second layer.
 

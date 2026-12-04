@@ -51,8 +51,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## 4. 首启应看到什么
 
 1. 权限说明页 → 点「授予权限」后才弹系统授权 → 授予相机（麦克风可拒绝，只影响录像声音）。拒绝后可点「重试」；永久拒绝时主按钮变为「去系统设置开启」。
-2. 取景页。顶栏第二行第三枚（共五枚，前两枚是手动与闪光灯）九宫格按钮打开「设备能力报告」：本机是否支持前后并发、并发可用分辨率、实时风格、RAW / Ultra HDR / HEIF。
-   报 issue 时请附上这一页。能力报告用于选择测试路径，格式与版式还需检查实际保存的文件。
+2. 取景页。顶部只有闪光灯与设置；底部依次是最近照片、快门与 Tools，Photo/Video 位于快门上方。Tools 每次只展开 Manual、RAW 或 Layout 的一层操作。
+   并发、RAW、Ultra HDR 与 HEIF 由后台能力探测直接门控；报 issue 时请附机型、系统版本、复现步骤和日志，格式与版式仍以实际保存的文件为准。
 3. 若报告显示「不支持并发」，取景页会直接进入顺序拍摄：先拍后置，按提示翻转，再拍前置，最后自动合成。
 
 ### 在设备上核对输出
@@ -70,7 +70,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | 依赖检查要求 compileSdk 37.1 | 本机只装了 android-37.0 | 安装 Android SDK Platform 37.1；所有模块使用相同 compileSdk |
 | 编译报 `Unresolved reference: ConcurrentCamera` | CameraX 版本被降级 | 确认 `camera-*` 全为 1.7.0 |
 | 首次打开黑屏 | 相机被其他 App 占用 | 关闭其他相机应用后重进 |
-| 双摄入口不见了 | 本机不支持并发 | 查看「设备能力」页，属于预期降级 |
+| App 进入顺序拍摄或单后置 | 本机不支持稳定前后并发，或并发绑定失败 | 按界面提示完成顺序拍摄；用 `adb logcat` 记录门控与降级原因 |
 | 双摄几秒后崩溃/黑屏 | HAL 不支持稳定并发 | 已自动降级为顺序拍摄；请提供 `adb logcat -s UltraCam:*` |
 | 快门后仍显示「正在合成」 | 相机回调在后台复制 JPEG 字节，随后由 CPU 渲染并写入相册 | 等待保存提示；如有失败，记录界面错误和日志 |
 | 取景画面偏色但成片不同 | 取景用色彩矩阵近似，成片是完整渲染 | 以风格缩略图与成片为准 |
@@ -102,16 +102,18 @@ bash tools/jvm_tests.sh
 ```
 
 Compose 截图测试使用 AGP 9.5 test suites（引擎 `0.0.1-alpha16`）。任务名由 AGP 生成，可用
-`./gradlew tasks --all | grep -i screenshot` 查看；当前三个 feature 模块为：
+`./gradlew tasks --all | grep -i screenshot` 查看；当前四组宿主截图 suite 为：
 
 ```bash
 # 生成/更新参考图（人工 eyeball 后再提交 src/screenshotTestDefaultDebug/reference）
 ./gradlew :feature:capture:updateDebugScreenshotTestDefaultTestSuite \
+          :core:ui:updateDebugScreenshotTestDefaultTestSuite \
           :feature:gallery:updateDebugScreenshotTestDefaultTestSuite \
           :feature:settings:updateDebugScreenshotTestDefaultTestSuite
 
 # 校验
-./gradlew :feature:capture:testDebugScreenshotTestDefaultTestSuite \
+./gradlew :core:ui:testDebugScreenshotTestDefaultTestSuite \
+          :feature:capture:testDebugScreenshotTestDefaultTestSuite \
           :feature:gallery:testDebugScreenshotTestDefaultTestSuite \
           :feature:settings:testDebugScreenshotTestDefaultTestSuite
 ```

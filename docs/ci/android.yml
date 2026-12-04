@@ -29,7 +29,8 @@ jobs:
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug
       - name: Verify screenshot references
         run: >-
-          ./gradlew :feature:capture:testDebugScreenshotTestDefaultTestSuite
+          ./gradlew :core:ui:testDebugScreenshotTestDefaultTestSuite
+          :feature:capture:testDebugScreenshotTestDefaultTestSuite
           :feature:gallery:testDebugScreenshotTestDefaultTestSuite
           :feature:settings:testDebugScreenshotTestDefaultTestSuite
       - uses: actions/upload-artifact@v4

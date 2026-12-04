@@ -19,23 +19,21 @@ import kotlin.math.pow
 class ContrastTokenTest {
 
     private val surfaces = linkedMapOf(
-        "Void" to Qz.Void,
-        "Well" to Qz.Well,
-        "Elevated" to Qz.Elevated,
+        "mediaSurface" to Qz.mediaSurface,
+        "mediaWell" to Qz.mediaWell,
+        "mediaElevated" to Qz.mediaElevated,
     )
 
     private val normalText = linkedMapOf(
-        "Ink" to Qz.Ink,
-        "InkSoft" to Qz.InkSoft,
-        "InkSupport" to Qz.InkSupport,
-        "InkSubtle" to Qz.InkSubtle,
-        "InkSecondary" to Qz.InkSecondary,
-        "InkQuiet" to Qz.InkQuiet,
+        "contentPrimary" to Qz.contentPrimary,
+        "contentBody" to Qz.contentBody,
+        "contentSupporting" to Qz.contentSupporting,
+        "contentSecondary" to Qz.contentSecondary,
     )
 
     private val accents = linkedMapOf(
-        "Ice" to Qz.Ice,
-        "Amber" to Qz.Amber,
+        "statusAutomatic" to Qz.statusAutomatic,
+        "statusNeedsHuman" to Qz.statusNeedsHuman,
     )
 
     @Test

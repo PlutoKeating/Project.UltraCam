@@ -54,7 +54,10 @@ TESTS=$(
                 # 这些测试通过项目类型间接引用 Android：相机探测/RAW、ContentResolver、含 Bitmap 的 UI 状态。
                 case "${file#$ROOT/}" in
                     core/camera/*/CapabilityCachePolicyTest.kt|core/camera/*/CaptureResultIndexTest.kt|\
-                    core/storage/*/FileStyleRepositoryTest.kt|feature/capture/*/LutPreloadStateTest.kt) continue ;;
+                    core/storage/*/FileStyleRepositoryTest.kt|core/storage/*/MediaStoreGalleryQueryTest.kt|\
+                    core/ui/*/PermissionPresentationTest.kt|\
+                    feature/capture/*/CaptureAccessibilityPresentationTest.kt|feature/capture/*/LutPreloadStateTest.kt|\
+                    feature/settings/*/SettingsPresentationTest.kt) continue ;;
                 esac
                 grep -qE '^import (android|androidx)(\.|$)|RecordingSessionCoordinator' "$file" ||
                     printf '%s\n' "$file"

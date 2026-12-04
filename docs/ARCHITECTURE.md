@@ -21,7 +21,7 @@
 
 | # | 决策 | 结论 |
 |---|---|---|
-| 1 | 设备范围 | 通用探测 + 重点机型优化；首选验证机型为小米/OPPO/vivo/一加等国产旗舰（确切型号以 M1 能力报告为准）；不支持时降级 |
+| 1 | 设备范围 | 通用探测 + 重点机型优化；首选验证机型为小米/OPPO/vivo/一加等国产旗舰；以后台探测、绑定结果和实际媒体为准，不支持时降级 |
 | 2 | 照片产物 | 合成图 + 后台保留两张原图 + sidecar，可事后重排/换风格 |
 | 3 | 版式 | 角落小窗、上下分屏、左右分屏、全幅叠化；可换主次 |
 | 4 | 首版范围 | 照片 PiP + 风格 + 相册；录像、手动参数、RAW/HDR/HEIF、水印、LUT 导入均纳入路线 |
@@ -61,25 +61,23 @@ core/ui/                   共享资源 R、Quetzalcoatl 主题与 Compose 组�
 feature/capture/           取景、快门、风格条、版式、手势、录制、RAW
 feature/gallery/           相册、详情、再编辑、分享、删除
 feature/settings/          设置开关与 .cube 导入
-feature/capabilities/      设备能力报告
 ```
 
 **依赖方向**：`feature/* → core/*`；`core/*` 不依赖 `feature` 或 `app`。包名保持 `com.ultracam.app.core.*` / `com.ultracam.app.feature.*`，共享 UI 保留 `com.ultracam.app.ui.*` 包名，资源 R 的 namespace 为 `com.ultracam.app.core.ui`。
 
 | 消费方 | 直接项目依赖 |
 |---|---|
-| `app` | 全部四个 feature；`core:camera`、`core:render`、`core:storage`、`core:style`、`core:ui` |
+| `app` | 全部三个 feature；`core:camera`、`core:render`、`core:storage`、`core:style`、`core:ui` |
 | `feature:capture` | `core:camera`、`core:render`、`core:storage`、`core:style`、`core:model`、`core:ui`、`core:gallery` |
 | `feature:gallery` | `core:render`、`core:storage`、`core:style`、`core:model`、`core:ui`、`core:gallery` |
 | `feature:settings` | `core:camera`、`core:storage`、`core:style`、`core:model`、`core:ui` |
-| `feature:capabilities` | `core:camera`、`core:model`、`core:ui` |
 | `core:render` | `core:model`、`core:style`、`core:gallery` |
 | `core:storage` | `core:model`、`core:style`、`core:gallery`、`core:camera`（实现 `RecordingPersistence`；`core:camera` 不反向依赖本模块） |
 | `core:camera` / `core:style` / `core:gallery` | `core:model` |
 | `core:ui` | `core:model`（通过 `api` 公开 Compose 组件使用的模型类型） |
 | `core:model` | 无业务项目依赖 |
 
-**落地形态**：12 个 Gradle 模块（1 个 app、7 个 core、4 个 feature）。`AppGraph` 只在 `app` 创建进程级单例；feature 的 ViewModel 在 `app` 导航中装配。模块测试随源码归属，`tools/typecheck.py` 与 `tools/jvm_tests.sh` 动态扫描 `app`、`core/*`、`feature/*`，新增模块无需再改脚本。
+**落地形态**：11 个 Gradle 模块（1 个 app、7 个 core、3 个 feature）。`AppGraph` 只在 `app` 创建进程级单例；feature 的 ViewModel 在 `app` 导航中装配。模块测试随源码归属，`tools/typecheck.py` 与 `tools/jvm_tests.sh` 动态扫描 `app`、`core/*`、`feature/*`，已删除的目录不会进入检查。
 
 **相册的端口边界**：`feature:gallery` 用 `GalleryDataSource` 隔离 MediaStore 查询（`items` / `captureIdOf`），用 `ThumbnailSource` 隔离缩略图加载策略。删除只在详情页经 `DetailViewModel` → `MediaStoreGallery.delete` 完成，相册数据源不提供删除入口；生产实现分别包住这两个查询方法与 `loadThumbnail`；ViewModel 只加载 LazyGrid 实际上报的可见区间加预取窗口，离开窗口的加载 job 会取消，单张解码失败只留空位。已完成 Bitmap 进入上限 24 的 LRU 缓存（约一屏 3×5 加预取），淘汰项同步从界面状态移除，避免 400 张列表把几百 MB 位图留在内存。导航返回时由 `GalleryViewModel.onResume()` 刷新（首次加载失败后返回也会重试），详情页 `DetailViewModel.onResume()` 只刷新 captureId/sidecar/原图元数据，不清空预览、选择或保存提示；两者都不允许自动刷新覆盖用户尚未保存的风格或版式。`SkipFirstResumeEffect` 统一了“首次进入不刷新、返回才刷新”的生命周期规则。
 
@@ -230,14 +228,14 @@ data class StyleParams(
 - 构建：JDK 17、AGP 9.5.3、Gradle 9.9.3、Kotlin 2.4.21、Compose BOM 2026.11.01、CameraX 1.7.0、compileSdk 37.1 / minSdk 33 / targetSdk 36。见 [QUICK_START.md](QUICK_START.md)。
 - 根任务门控：先将 `JAVA_HOME` 指向 JDK 17，再执行 `./gradlew testDebugUnitTest lintDebug assembleDebug`；离线补充检查为 `python3 tools/typecheck.py` 与 `bash tools/jvm_tests.sh`。
 - `.github/workflows/android.yml` 在云端运行三个根任务和截图验证；签名密钥保留在维护者设备，发布脚本校验同一提交的 CI 结果、本机 APK 与摘要，再创建草稿。
-- 验证分层：Gradle 单元测试与 lint → Compose 截图基线（AGP 9.5 test suites，3 个页面 × 6 种宽度/字号/语言组合）→ 离线类型检查 / 纯 JVM 测试 → 仪器测试（Compose 界面契约、录像状态机、照片恢复与事务，API 34 模拟器为 smoke）→ 真机手动验收（HAL、格式、锁屏、通知栏、来电、低存储）。当前环境与结果见 [VERIFICATION.md](VERIFICATION.md)。模拟器只证明界面、状态投影与文件事务，不替代真机 HAL / 格式 / 稳定性结论。
+- 验证分层：Gradle 单元测试与 lint → 四组 Compose 截图基线（`core:ui`、Capture、Gallery/Detail、Settings）→ 离线类型检查 / 纯 JVM 测试 → 仪器测试源码编译与按需执行 → 真机手动验收（HAL、格式、锁屏、通知栏、来电、低存储）。当前环境与结果见 [VERIFICATION.md](VERIFICATION.md)。宿主截图与测试不替代真机 HAL / 格式 / 稳定性结论。
 - 当前双摄输出证据按「实现接线、宿主 JVM、Android MP4、物理设备」分层记录；见 [VERIFICATION.md §20](VERIFICATION.md#20-当前验证状态)。
 
 ## 11. 路线图
 
 | 阶段 | 内容 | 交付判定 |
 |---|---|---|
-| M1 骨架 | 工程脚手架、导航、权限、能力探针页 | 原型已实现，发布加固中 |
+| M1 骨架 | 工程脚手架、导航、权限、能力探测与功能门控 | 原型已实现，发布加固中 |
 | M2 单摄拍照 | Preview + ImageCapture + MediaStore | 原型已实现，发布加固中 |
 | M3 双摄照片 | 并发绑定 + 并行拍摄 + 应用内合成 + 降级 | 原型已实现，发布加固中 |
 | M4 风格系统 | 10 款风格 + 曲线/LUT + 强度/质感/颗粒 | 原型已实现，发布加固中 |

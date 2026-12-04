@@ -10,12 +10,12 @@
 
 #### 文件级精确差异
 
-- 更新源相对 vendored 快照修改了 `AGENTS.md`、`README.md`、`SKILL.md`、`Showcase.html`、`styles.css`、`tokens/typography.css`、`tokens/scale.css`、`components/components.css`，新增 `tokens/morning.css` 与 `tokens/dusk.css`；UltraCam 独有 `SNAPSHOT.md`。默认深色的 `tokens/colors.css`、`tokens/optics.css`、`tokens/base.css`、字体文件、`scripts/optics.js` 和两份 guidelines 没有文件差异。更新入口已显式导入 Dusk 与 Morning。— [更新 styles.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/styles.css#L1-L10); [当前快照记录](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/SNAPSHOT.md#L17-L34)
-- 硬规则从“只能黑色、没有浅色模式”变为“默认黑色；Morning 必须显式选择，不随 OS；Dusk 是作用域受限的可选光学例外”。其余 96/4、颜色语义、发丝线、单一白色主操作、字重和动效规则未变。— [更新 AGENTS.md](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L1-L15); [旧 AGENTS.md](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/AGENTS.md#L1-L11)
-- Morning 令牌定义暖白 `#FFFCF7` 画布、深墨 `#282039` 主文字、`#226378` Ice、`#97420C` Amber、暖色 surfaces/lines，并把网页 Hero 改为 Georgia/Times 衬线；它是显式主题。— [morning.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L1-L56)
-- Dusk 不是一套主题，而是可叠加在 Dark 或 Morning 上的 horizon：它引入橙、棕、紫黑 conic gradients、更强颗粒和 mask。更新硬规则把这些颜色限定在 Dusk 光学层，不能成为状态色。— [dusk.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/dusk.css#L1-L14); [更新 AGENTS.md](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L3-L7)
-- 默认深色 token 值没有变化：Void `#000000`、Ink `#FFFFFF`、InkSoft `#D4D4D4`、InkQuiet `#666666`、Hairline white/7.5%、Ice `#BAE6FD`、Amber `#E5A03D`；六色 spectrum 仍只属于品牌字标。— [更新 colors.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L5-L80)
-- 默认光学参数没有变化：Ice/Amber horizon alpha 上限仍为 0.14/0.11，颗粒 0.024，只有 6px LED 发光，且 web 版本依赖 fixed layer、CSS gradients 与 scroll-written custom properties。— [更新 optics.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/optics.css#L10-L75)
+- 更新源相对 vendored 快照修改了 `AGENTS.md`、`README.md`、`SKILL.md`、`Showcase.html`、`styles.css`、`tokens/typography.css`、`tokens/scale.css`、`components/components.css`，新增 `tokens/morning.css` 与 `tokens/dusk.css`；UltraCam 独有 `SNAPSHOT.md`。默认深色的 `tokens/colors.css`、`tokens/optics.css`、`tokens/base.css`、字体文件、`scripts/optics.js` 和两份 guidelines 没有文件差异。更新入口已显式导入 Dusk 与 Morning。— [更新 styles.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/styles.css#L1-L10); [当前快照记录](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/SNAPSHOT.md#L17-L34)
+- 硬规则从“只能黑色、没有浅色模式”变为“默认黑色；Morning 必须显式选择，不随 OS；Dusk 是作用域受限的可选光学例外”。其余 96/4、颜色语义、发丝线、单一白色主操作、字重和动效规则未变。— [更新 AGENTS.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L1-L15); [旧 AGENTS.md](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/AGENTS.md#L1-L11)
+- Morning 令牌定义暖白 `#FFFCF7` 画布、深墨 `#282039` 主文字、`#226378` Ice、`#97420C` Amber、暖色 surfaces/lines，并把网页 Hero 改为 Georgia/Times 衬线；它是显式主题。— [morning.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L1-L56)
+- Dusk 不是一套主题，而是可叠加在 Dark 或 Morning 上的 horizon：它引入橙、棕、紫黑 conic gradients、更强颗粒和 mask。更新硬规则把这些颜色限定在 Dusk 光学层，不能成为状态色。— [dusk.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/dusk.css#L1-L14); [更新 AGENTS.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L3-L7)
+- 默认深色 token 值没有变化：Void `#000000`、Ink `#FFFFFF`、InkSoft `#D4D4D4`、InkQuiet `#666666`、Hairline white/7.5%、Ice `#BAE6FD`、Amber `#E5A03D`；六色 spectrum 仍只属于品牌字标。— [更新 colors.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L5-L80)
+- 默认光学参数没有变化：Ice/Amber horizon alpha 上限仍为 0.14/0.11，颗粒 0.024，只有 6px LED 发光，且 web 版本依赖 fixed layer、CSS gradients 与 scroll-written custom properties。— [更新 optics.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/optics.css#L10-L75)
 
 #### Typography delta
 
@@ -36,7 +36,7 @@
 | Lead measure | `66ch` | `58ch` | 收窄 |
 | Section measure | `72ch` | `65ch` | 收窄 |
 
-以上数值均来自 token diff；字重、tracking 和 leading 没变。— [更新 typography.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/typography.css#L5-L65); [快照 typography.css](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/tokens/typography.css#L5-L65)
+以上数值均来自 token diff；字重、tracking 和 leading 没变。— [更新 typography.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/typography.css#L5-L65); [快照 typography.css](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/tokens/typography.css#L5-L65)
 
 #### Layout、shape、depth delta
 
@@ -54,26 +54,26 @@
 | Nav blur | 16px | 10px | web-only，降低 |
 | Stage blur | 20px | 6px | web-only，显著降低 |
 
-基础 spacing `0.2/0.4/0.7/1/1.25/1.5/2.25/3.25/4.5/7.5/8.5rem`、其余 radius、stroke 与 motion 没变。— [更新 scale.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L3-L76); [快照 scale.css](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/tokens/scale.css#L3-L75)
+基础 spacing `0.2/0.4/0.7/1/1.25/1.5/2.25/3.25/4.5/7.5/8.5rem`、其余 radius、stroke 与 motion 没变。— [更新 scale.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L3-L76); [快照 scale.css](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/tokens/scale.css#L3-L75)
 
 #### Component delta
 
-- 所有主要 web controls 获得或继承至少 44px 的控制高度；nav links、menu trigger/item、white/outline/copy buttons、links、segments 与 input 均增大 padding、gap 和/或字号。输入 focus outline 从 1px 增到 2px，保持 3px offset。— [更新 components.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/components/components.css#L118-L445); [更新 scale.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L17-L29)
-- Stage pane padding/gap、choice padding/line-height 也增大，并新增 `overflow-wrap:anywhere`，说明更新目标包含大字号和长文本健壮性。— [更新 components.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/components/components.css#L940-L1001)
-- 组件种类没有增加；上游仍没有 checkbox、switch、dropdown、multiline input 或 modal dialog，明确要求产品需要时新增/回写。— [更新 README.md](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/README.md#L186-L191)
+- 所有主要 web controls 获得或继承至少 44px 的控制高度；nav links、menu trigger/item、white/outline/copy buttons、links、segments 与 input 均增大 padding、gap 和/或字号。输入 focus outline 从 1px 增到 2px，保持 3px offset。— [更新 components.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/components/components.css#L118-L445); [更新 scale.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L17-L29)
+- Stage pane padding/gap、choice padding/line-height 也增大，并新增 `overflow-wrap:anywhere`，说明更新目标包含大字号和长文本健壮性。— [更新 components.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/components/components.css#L940-L1001)
+- 组件种类没有增加；上游仍没有 checkbox、switch、dropdown、multiline input 或 modal dialog，明确要求产品需要时新增/回写。— [更新 README.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/README.md#L186-L191)
 
 #### 更新源自身的冲突
 
-- `README.md` 仍写 1180/1260px container、74px nav、7.5/4.5rem section、1.5/1.25rem cell、5px primary radius、16/20px blur；实际 token 已改为 1240/1320、80px、clamped 6–9rem/5rem、1.875/1.5rem、8px、10/6px。— [README 旧值](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/README.md#L123-L139); [scale 实值](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L17-L60)
-- `guidelines/components.md` 仍写 74px nav、5px white button 和旧的较小尺寸；组件 CSS 已由 token/新 padding 驱动。实施时必须以 `tokens/` 与 `components.css` 为准。— [guidelines 旧值](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/guidelines/components.md#L27-L33); [guidelines 按钮旧值](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/guidelines/components.md#L59-L70); [硬规则的 token 优先](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L13-L15)
-- Morning 并未覆盖所有 dark token，例如 `surface-elevated`、`inline-code`、`border-strong`、`ice-rgb`、`amber-rgb`；直接把 CSS 变量继承逻辑搬到 Android 会造成浅色主题中残留黑 surface 或使用 dark optics RGB。— [Morning 覆盖列表](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L2-L34); [Dark 完整列表](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L5-L80)
+- `README.md` 仍写 1180/1260px container、74px nav、7.5/4.5rem section、1.5/1.25rem cell、5px primary radius、16/20px blur；实际 token 已改为 1240/1320、80px、clamped 6–9rem/5rem、1.875/1.5rem、8px、10/6px。— [README 旧值](qz-source://profile-readme/Quetzalcoatl%20design%20system/README.md#L123-L139); [scale 实值](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L17-L60)
+- `guidelines/components.md` 仍写 74px nav、5px white button 和旧的较小尺寸；组件 CSS 已由 token/新 padding 驱动。实施时必须以 `tokens/` 与 `components.css` 为准。— [guidelines 旧值](qz-source://profile-readme/Quetzalcoatl%20design%20system/guidelines/components.md#L27-L33); [guidelines 按钮旧值](qz-source://profile-readme/Quetzalcoatl%20design%20system/guidelines/components.md#L59-L70); [硬规则的 token 优先](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L13-L15)
+- Morning 并未覆盖所有 dark token，例如 `surface-elevated`、`inline-code`、`border-strong`、`ice-rgb`、`amber-rgb`；直接把 CSS 变量继承逻辑搬到 Android 会造成浅色主题中残留黑 surface 或使用 dark optics RGB。— [Morning 覆盖列表](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L2-L34); [Dark 完整列表](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L5-L80)
 - 研究时更新源目录是 dirty working tree：设计系统路径最近一次已提交变更为 `aec10b8aec7199c8738de3627ed0fcc3bf222d29`（2026-11-28），仓库 HEAD 为 `9ddac9a2ff4140a1cf84d2e6ecf01754c6aac455`，但 Morning/Dusk 与上述尺寸改动都仍是未提交文件。现有快照记录的是 `579400a39d497ad2f5a4775b08486a527579f8ca`。— [现有 SNAPSHOT.md](file:///home/pluto/Project.UltraCam/design/quetzalcoatl/SNAPSHOT.md#L5-L15)
 
 ### Inferences
 
-- **权威顺序：** 对更新源内部冲突，按 `AGENTS.md` 的“use tokens”规则采用 `tokens/*.css` 与 `components/components.css`；README/guidelines 的旧数值只作意图说明，不进入 Compose 映射。— [AGENTS.md](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L13-L15)
-- **这次升级的产品意图：** 保留安静、无卡片、低色彩的体系，同时改善字号、长文宽度、可触达尺寸和 daylight 选择；不能把它理解成要给相机 App 增加营销站式大标题、更多渐变或更多容器。— [typography.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/typography.css#L18-L46); [scale.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L17-L29)
-- **Morning 与 Dusk 要分开决策：** Morning 是完整的显式用户主题候选；Dusk 只是可选装饰层。两者不应共用一个 Android “主题”开关。— [更新 README.md](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/README.md#L3-L6)
+- **权威顺序：** 对更新源内部冲突，按 `AGENTS.md` 的“use tokens”规则采用 `tokens/*.css` 与 `components/components.css`；README/guidelines 的旧数值只作意图说明，不进入 Compose 映射。— [AGENTS.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L13-L15)
+- **这次升级的产品意图：** 保留安静、无卡片、低色彩的体系，同时改善字号、长文宽度、可触达尺寸和 daylight 选择；不能把它理解成要给相机 App 增加营销站式大标题、更多渐变或更多容器。— [typography.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/typography.css#L18-L46); [scale.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L17-L29)
+- **Morning 与 Dusk 要分开决策：** Morning 是完整的显式用户主题候选；Dusk 只是可选装饰层。两者不应共用一个 Android “主题”开关。— [更新 README.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/README.md#L3-L6)
 
 ### Gaps
 
@@ -104,11 +104,11 @@
 | Amber semantic | `#E5A03D` | `#97420C` | human/manual/drift/attention + 文字 |
 | Neutral surfaces | `#070707/#0A0A0A/#0E0E0E` | `#FBF5EB/#E7DED4` | Morning elevated 需项目显式裁决 |
 
-Dark 值来自完整 color tokens，Morning 值来自 opt-in override。— [colors.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L8-L64); [morning.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L2-L34)
+Dark 值来自完整 color tokens，Morning 值来自 opt-in override。— [colors.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L8-L64); [morning.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L2-L34)
 
 - Compose `MaterialTheme` 可以统一提供 color scheme、typography、shapes，并让 Material 组件消费这些定制值；UltraCam 已有 `MaterialTheme` 映射，因此无需新增框架或依赖。— [Android Material 3 theming](https://developer.android.com/develop/ui/compose/designsystems/material3); [UltraCam Theme.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Theme.kt#L1-L40)
-- UltraCam 当前 `Qz.InkQuiet = #7B7B7B` 与设计系统实际 `#666666` 冲突；`HairlineStrong = 0x1F2E2E2E` 也没有对应上游 token。令牌层应按 semantic roles 补齐，而不是继续保留项目自造色值。— [UltraCam Tokens.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Tokens.kt#L13-L35); [上游 colors.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L24-L51)
-- 基础 spacing 没变，UltraCam 当前 `4/7/12/17/22/26/39/57/79dp` 是可复用的 Android 映射；新增 web layout clamp 不应进入每个页面。Android 只需补全少数 semantic aliases，如 `screenGutter`、`rowMinHeight`、`sectionGap`，值仍从 Qz primitive 导出。— [UltraCam Tokens.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Tokens.kt#L37-L48); [更新 scale.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L3-L35)
+- UltraCam 当前 `Qz.InkQuiet = #7B7B7B` 与设计系统实际 `#666666` 冲突；`HairlineStrong = 0x1F2E2E2E` 也没有对应上游 token。令牌层应按 semantic roles 补齐，而不是继续保留项目自造色值。— [UltraCam Tokens.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Tokens.kt#L13-L35); [上游 colors.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/colors.css#L24-L51)
+- 基础 spacing 没变，UltraCam 当前 `4/7/12/17/22/26/39/57/79dp` 是可复用的 Android 映射；新增 web layout clamp 不应进入每个页面。Android 只需补全少数 semantic aliases，如 `screenGutter`、`rowMinHeight`、`sectionGap`，值仍从 Qz primitive 导出。— [UltraCam Tokens.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Tokens.kt#L37-L48); [更新 scale.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L3-L35)
 - Web control minimum 是 44px；Android 官方要求所有可交互元素至少 48dp，并建议用 `minimumInteractiveComponentSize` 或 `sizeIn` 保留较小视觉体。UltraCam 已有 48dp `minimumTouchTarget()`，应保留，不降为 44dp。— [Compose accessibility defaults](https://developer.android.com/develop/ui/compose/accessibility/api-defaults); [UltraCam Atoms.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/components/Atoms.kt#L38-L43)
 
 #### Typography 翻译
@@ -124,7 +124,7 @@ Dark 值来自完整 color tokens，Morning 值来自 opt-in override。— [col
 | `labelLarge` | Sora 500, 16sp/24sp | buttons/controls |
 | `labelSmall/meta` | JetBrains Mono 400/500, 13–14sp/18–20sp | 状态、数值、设备报告 |
 
-此 ramp 保留更新源“字号整体增大、body 1.0625rem、control 1rem、meta .875rem、leading 宽松”的意图，并使用 M3 的可定制 type roles；UltraCam 当前 11sp mono、14sp control 已偏离新版。— [更新 typography.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/typography.css#L18-L38); [UltraCam Type.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Type.kt#L33-L90); [Android Material 3 typography](https://developer.android.com/develop/ui/compose/designsystems/material3)
+此 ramp 保留更新源“字号整体增大、body 1.0625rem、control 1rem、meta .875rem、leading 宽松”的意图，并使用 M3 的可定制 type roles；UltraCam 当前 11sp mono、14sp control 已偏离新版。— [更新 typography.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/typography.css#L18-L38); [UltraCam Type.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Type.kt#L33-L90); [Android Material 3 typography](https://developer.android.com/develop/ui/compose/designsystems/material3)
 
 #### 组件对照
 
@@ -146,17 +146,17 @@ Material `Switch` 原生表达 checked/unchecked、拖动与颜色定制；`Aler
 
 #### 明确禁止逐字复制到 Android 的 web-only 设计
 
-- 不复制 `position:fixed` viewport horizon、scroll proximity JS、`requestAnimationFrame`、CSS custom-property light response。Android 页面应静态、稳定；摄影画面上不能覆盖改变观感的光学层。— [optics.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/optics.css#L47-L75); [scripts 入口说明](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/README.md#L91-L101)
-- 不复制全屏 SVG turbulence grain、mask-image、conic-gradient Dusk、P3 CSS colour、backdrop-filter。它们是 web 渲染技巧，会增加 GPU/合成成本并污染照片/取景判断。Dusk 若以后启用，只能成为非摄影空状态的静态、低透明度品牌背景，而且不能产生状态语义。— [dusk.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/dusk.css#L1-L14); [optics.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/optics.css#L38-L45)
-- 不复制 Morning 的 Georgia/Times Hero。UltraCam 没有营销 Hero，Android 也不保证这些字体；继续用 Sora + 系统 CJK fallback。— [morning.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L36-L50); [UltraCam Type.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Type.kt#L13-L26)
-- 不复制 `.qz-wordmark` 的六条 CSS text bands、hover、pointer cursor、sticky nav、`ch` measures、web breakpoints、half-pixel SVG positioning或 `text-wrap:balance`。UltraCam 的品牌标题保持单色；Android focus/pressed/selected 替代 hover；布局按可用 window/composable constraints。— [wordmark 限制](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/guidelines/components.md#L35-L50); [Android adaptive layouts](https://developer.android.com/develop/ui/compose/layouts/adaptive/support-different-display-sizes)
+- 不复制 `position:fixed` viewport horizon、scroll proximity JS、`requestAnimationFrame`、CSS custom-property light response。Android 页面应静态、稳定；摄影画面上不能覆盖改变观感的光学层。— [optics.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/optics.css#L47-L75); [scripts 入口说明](qz-source://profile-readme/Quetzalcoatl%20design%20system/README.md#L91-L101)
+- 不复制全屏 SVG turbulence grain、mask-image、conic-gradient Dusk、P3 CSS colour、backdrop-filter。它们是 web 渲染技巧，会增加 GPU/合成成本并污染照片/取景判断。Dusk 若以后启用，只能成为非摄影空状态的静态、低透明度品牌背景，而且不能产生状态语义。— [dusk.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/dusk.css#L1-L14); [optics.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/optics.css#L38-L45)
+- 不复制 Morning 的 Georgia/Times Hero。UltraCam 没有营销 Hero，Android 也不保证这些字体；继续用 Sora + 系统 CJK fallback。— [morning.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/morning.css#L36-L50); [UltraCam Type.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Type.kt#L13-L26)
+- 不复制 `.qz-wordmark` 的六条 CSS text bands、hover、pointer cursor、sticky nav、`ch` measures、web breakpoints、half-pixel SVG positioning或 `text-wrap:balance`。UltraCam 的品牌标题保持单色；Android focus/pressed/selected 替代 hover；布局按可用 window/composable constraints。— [wordmark 限制](qz-source://profile-readme/Quetzalcoatl%20design%20system/guidelines/components.md#L35-L50); [Android adaptive layouts](https://developer.android.com/develop/ui/compose/layouts/adaptive/support-different-display-sizes)
 - 不把 web 1px 当作物理屏幕 1px。Compose 结构线统一 1dp，Canvas stroke 用 density 换算；不要散落 `0.5dp` 对齐 hack。
 - 不照搬“只有 opacity/color 动”的 web 实现去禁用 Android 系统级 ripple、overscroll、dialog 或 system permission transitions；保留平台反馈，但产品自定义动画不位移、不缩放、不弹跳。Material 3/Compose 已提供平台 ripple 与 overscroll。— [Android Material 3 system UI](https://developer.android.com/develop/ui/compose/designsystems/material3)
 
 ### Inferences
 
-- **Morning 推荐策略：** Dark 继续默认且 Capture/Detail viewer 永远使用 dark media workspace；如果产品决定提供 Morning，只让 Permission、Gallery chrome、Settings、Capabilities 使用显式 app preference，不跟随 OS。照片/取景像素本身不着色。这个 route exception 应写入 `docs/DESIGN.md`。— [更新 AGENTS.md](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L3-L6)
-- **Dusk 推荐策略：** 本轮 Android 重构不实现。它是可选装饰且依赖 web masks/grain；极简目标、摄影准确性与性能都不需要它。保留在 vendored source，不进入 `Qz` product tokens。— [dusk.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/dusk.css#L1-L14)
+- **Morning 推荐策略：** Dark 继续默认且 Capture/Detail viewer 永远使用 dark media workspace；如果产品决定提供 Morning，只让 Permission、Gallery chrome、Settings、Capabilities 使用显式 app preference，不跟随 OS。照片/取景像素本身不着色。这个 route exception 应写入 `docs/DESIGN.md`。— [更新 AGENTS.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L3-L6)
+- **Dusk 推荐策略：** 本轮 Android 重构不实现。它是可选装饰且依赖 web masks/grain；极简目标、摄影准确性与性能都不需要它。保留在 vendored source，不进入 `Qz` product tokens。— [dusk.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/dusk.css#L1-L14)
 - **DX 结构：** 保持 `core:ui` 单一 token source；给 `UltraCamTheme(theme: QzTheme = Dark)` 增加完整 Dark/Morning palettes 时再加 enum，不引入设计系统框架。Material components 从 `MaterialTheme` 取颜色/字体/shape，自绘相机控件从 `Qz` semantic token 取值。— [当前 Theme.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Theme.kt#L11-L39)
 - **AX 不随删字删除：** 可见副标签可以删，但 control 的 localized `contentDescription`、role、stateDescription、live region、progress semantics 必须保留。Compose 官方也要求图标提供文本描述，并用正确 API取得默认语义。— [Compose accessibility defaults](https://developer.android.com/develop/ui/compose/accessibility/api-defaults)
 
@@ -187,7 +187,7 @@ Material `Switch` 原生表达 checked/unchecked、拖动与颜色定制；`Aler
 | 保存 LED 1600ms | 更新 token feedback 1800ms，代码已 delay 1800ms | 文档统一 1800ms |
 | “状态色之外还有说明文字” | 用户要求删 explanatory/secondary copy | 改成“颜色 + geometry/position/accessible state”；可见文字只在歧义或错误时出现 |
 
-证据：— [现有 DESIGN dark/quiet/type/shape](file:///home/pluto/Project.UltraCam/docs/DESIGN.md#L12-L80); [现有 DESIGN detail/feedback](file:///home/pluto/Project.UltraCam/docs/DESIGN.md#L94-L100); [现有 checklist](file:///home/pluto/Project.UltraCam/docs/DESIGN.md#L134-L145); [更新 AGENTS.md](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L1-L15); [更新 scale.css](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L41-L66)
+证据：— [现有 DESIGN dark/quiet/type/shape](file:///home/pluto/Project.UltraCam/docs/DESIGN.md#L12-L80); [现有 DESIGN detail/feedback](file:///home/pluto/Project.UltraCam/docs/DESIGN.md#L94-L100); [现有 checklist](file:///home/pluto/Project.UltraCam/docs/DESIGN.md#L134-L145); [更新 AGENTS.md](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L1-L15); [更新 scale.css](qz-source://profile-readme/Quetzalcoatl%20design%20system/tokens/scale.css#L41-L66)
 
 - 当前 Theme 强制单一 dark theme，MainActivity 也固定浅色 system-bar icons，若采用 Morning 必须一起改 system bar appearance；否则 Morning 只会改 content 而破坏系统栏可读性。— [Theme.kt](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/theme/Theme.kt#L7-L39); [MainActivity.kt](file:///home/pluto/Project.UltraCam/app/src/main/java/com/ultracam/app/MainActivity.kt#L48-L74)
 - 当前 settings 每个 toggle 都有常驻 description，另有 formats note、about paragraph、LUT import description；Gallery 也常驻 system note。这些正是用户要求删除的 explanatory/secondary copy。— [SettingsScreen.kt](file:///home/pluto/Project.UltraCam/feature/settings/src/main/java/com/ultracam/app/feature/settings/SettingsScreen.kt#L114-L200); [Settings LUT/about](file:///home/pluto/Project.UltraCam/feature/settings/src/main/java/com/ultracam/app/feature/settings/SettingsScreen.kt#L200-L319); [GalleryScreen.kt](file:///home/pluto/Project.UltraCam/feature/gallery/src/main/java/com/ultracam/app/feature/gallery/GalleryScreen.kt#L316-L381)
@@ -241,7 +241,7 @@ Material `Switch` 原生表达 checked/unchecked、拖动与颜色定制；`Aler
 ### Inferences
 
 - **Linear/Apple Notes cleanliness 的布局实现：** 用层级、位置、whitespace、hairline 和唯一主操作建立理解，不用在删字后补图标标签或 tooltip。若一组 controls 需要说明才能懂，调整分组与控件类型。
-- **摄影产品例外：** Camera/Detail 的黑色工作区属于功能约束；即使 Morning 获批也保持黑色 media surface，避免环境色改变预览判断。其它 chrome 可使用 Morning palette。— [Morning 是显式例外](file:///home/pluto/profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L3-L6)
+- **摄影产品例外：** Camera/Detail 的黑色工作区属于功能约束；即使 Morning 获批也保持黑色 media surface，避免环境色改变预览判断。其它 chrome 可使用 Morning palette。— [Morning 是显式例外](qz-source://profile-readme/Quetzalcoatl%20design%20system/AGENTS.md#L3-L6)
 - **AX 与视觉极简并行：** 视觉文本减少后，semantics test 的重要性上升；现有 `contentDescription`、`stateDescription`、roles、liveRegion 与 slider progress semantics 是应保留的基础。— [Atoms semantics](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/components/Atoms.kt#L144-L207); [Controls semantics](file:///home/pluto/Project.UltraCam/core/ui/src/main/java/com/ultracam/app/ui/components/Controls.kt#L77-L126)
 - **响应式：** 页面级 compact/medium/expanded 决策集中在 route/content shell；nested controls 根据实际约束布局，不读取设备型号或固定屏幕宽度。— [Android adaptive layouts](https://developer.android.com/develop/ui/compose/layouts/adaptive/support-different-display-sizes)
 

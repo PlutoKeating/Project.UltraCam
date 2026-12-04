@@ -18,7 +18,6 @@
 | `:feature:capture` | `com.ultracam.app.feature.capture` | 取景、拍摄、风格条、版式与录制 |
 | `:feature:gallery` | `com.ultracam.app.feature.gallery` | 相册、详情、再编辑、分享与删除 |
 | `:feature:settings` | `com.ultracam.app.feature.settings` | 设置开关与 `.cube` 导入 |
-| `:feature:capabilities` | `com.ultracam.app.feature.capabilities` | 设备能力报告 |
 
 依赖方向与直接项目依赖见 [ARCHITECTURE.md §3](ARCHITECTURE.md#3-分层与模块)。feature 不依赖 `app`，`core/*` 不依赖 feature。
 
@@ -115,7 +114,7 @@ data class FormatCapability(val level: CapabilityLevel, val reason: String?)  //
 
 - `ConcurrentFormatProbe` 使用 Camera2 整对查询（平台 API 30+，项目 minSdk 33），按真实相机 ID、同一格式和各自可用尺寸组合探测。RAW_SENSOR 与 JPEG_R 分别判定；JPEG_R 需 API 34+。
 - 单摄与顺序拍摄按镜头角色声明门控；并发高级格式还要求该格式为 `VERIFIED`。未通过并发 JPEG_R 的设备使用普通 JPEG 并给出 HDR 原因。
-- HEIF 同时要求系统存在 HEVC 编码器且 `ImageDecoder` 支持 `image/heic`；任一缺失即 `UNSUPPORTED`，设置页与能力报告共用同一结论。
+- HEIF 同时要求系统存在 HEVC 编码器且 `ImageDecoder` 支持 `image/heic`；任一缺失即 `UNSUPPORTED`，设置页与拍摄功能门控共用同一结论。
 - 模拟器或单台设备的探测结果不能升级为其他机型的 `VERIFIED`。
 - 配置查询不验证成片内容；DNG 仍需匹配元数据，JPEG_R 仍需在实收字节中检查增益图。
 
@@ -734,8 +733,7 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 `savedInstanceState`；系统弹窗尚未回答时进程死亡，重建后回到 `EXPLAIN`，不会误判永久拒绝。纯映射函数
 `permissionStateAfterResult` 由 `app/src/test` 的 JVM 测试覆盖。
 
-**无障碍契约**：图标按钮（含 `ScreenHeader` 返回、`PermissionScreen` 主按钮与打开设置、相机页五枚
-顶栏钮、快门、RAW、分享/删除）都有本地化 `contentDescription` 与 `Role.Button`；`CircleButton`
+**无障碍契约**：图标按钮（含 `ScreenHeader` 返回、`PermissionScreen` 主按钮与打开设置、相机页闪光灯/设置、快门、最近照片、Tools、分享/删除）都有本地化 `contentDescription` 与 `Role.Button`；`CircleButton`
 的 `enabled` 直接落在按钮语义节点上（不是外层 wrapper）。开关行使用 `toggleable(Role.Switch)`
 的原生开关状态；分段行是 `selectable(Role.Tab)`，风格项是 `selectable(Role.RadioButton)`，选中状态
 由原生 `selected` 语义朗读，不再额外叠加 `stateDescription`。`StyleStrip` 外层使用
@@ -744,12 +742,10 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 状态/错误文本使用 `liveRegion`。装饰性 `GlyphIcon` 与风格缩略图不再自行提供 `contentDescription`，
 由外层控件统一朗读。
 
-相机顶栏分两行：第一行是模式/分辨率信息（占满可用宽度；320dp + fontScale 1.3 下按需换行，不省略、
-不截断），第二行是 Manual、闪光灯、设备能力、设置、相册五枚 48dp 控件；360dp 窄屏也能完整显示，
-不压缩图标命中区。分辨率标签直接来自 `CaptureResolutionPolicy.resolve`，与真实绑定一致：并发显示
-按比例收进 1920×1440 后的每路尺寸（16:9 为 1920×1080，不再显示并发传感器全尺寸）；单摄显示后置
-传感器上限；顺序显示后置与前置两路尺寸，前置元数据缺失时显示 `FALLBACK`（1920×1440）而不是从标签里
-消失。状态/错误提示同样允许换行，`maxLines` 只在确有语义边界时限制。
+相机顶栏只保留闪光灯与设置。Photo/Video 位于快门上方；底部固定最近照片、快门与 Tools。
+Tools 在 ROOT、MANUAL、LAYOUT 中只组合一层，RAW 点击即执行并关闭；Tools 语义报告收起、展开与当前选中层，
+闪光灯语义分别报告 AUTO、ON、OFF。常态界面不显示分辨率与并发就绪文案；分辨率策略和真实绑定测试仍由
+`CaptureResolutionPolicy.resolve` 保留。异常、顺序翻转、录像阶段与部分成功提示允许换行。
 `SegmentedRow` 的选项在可用宽度不足时换行到下一行，保持每个选项至少 48dp，不压缩字形或裁剪标签。
 
 `StyleStrip` 的风格名通过 `StylePreset.name(chinese)` 选择语言。语言裁决统一走
@@ -774,7 +770,6 @@ fun Modifier.minimumTouchTarget(): Modifier                  // sizeIn(min 48dp)
 |---|---|---|
 | `feature/capture` | 取景、快门、版式、风格条、翻转引导、录制、RAW | `CaptureUiState`（不可变快照）+ `SequentialStage`；录制状态只有一份 `recording: RecordingState`，`recordingActive` / `recordingPhase` / `recordingSeconds` 均为其投影 |
 | `feature/gallery` | 相册栅格、详情、再编辑、分享、删除 | `GalleryUiState` / `DetailUiState` |
-| `feature/capabilities` | 设备能力报告 | `CapabilityUiState` |
 | `feature/settings` | 设置开关与 `.cube` 导入 | `SettingsSnapshot` / `LutUiState` |
 
 界面 Composable 不直接调用 `CameraController`；`feature:capture` 的 `PreviewHost` 实现 `CameraPreviewHost` 并持有 `PreviewView`，ViewModel 通过 `CameraPreviewHost` 与 `CameraController` 交互。
@@ -823,10 +818,9 @@ sidecar / 原图元数据，不进入 loading、不清空预览、选择或保�
 `action_dismiss` 关闭提示（不把“重试”伪装成清空错误），再次删除必须重新确认。
 载入/渲染失败只显示错误与重试，不再同时显示「照片不可读」或「缺少原图」。详情页的删除、
 设置页的 LUT 移除都必须先弹确认对话框，取消路径不调用 ViewModel；删除进行中禁用删除、
-保存动作与对话框确认，重复调用被 ViewModel 挡住。只读详情把风格条、强度滑杆、版式分段、
-主画面切换与另存为一起禁用（`SliderRow`/`HairlineSlider` 新增 `enabled`，禁用时不挂手势、
-只保留 disabled 语义），查看、分享与删除仍然可用。相册与设置页共用
-「RAW/视频在系统相册、HEIF/HDR 取决于设备能力」的中英文说明。
+保存动作与对话框确认，重复调用被 ViewModel 挡住。只读详情不组合风格条、强度滑杆、版式分段、
+主画面切换或另存为节点，只保留一条缺少原图说明；查看、分享与删除仍然可用。
+RAW/视频的系统媒体位置与 HEIF/HDR 条件只在设置页 Storage/Formats 区域说明。
 
 `CaptureUiState` 的录制投影与动作门控：
 

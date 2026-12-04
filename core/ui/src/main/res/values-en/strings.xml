@@ -7,11 +7,8 @@
     <string name="action_back">Back</string>
     <string name="action_flash">Flash</string>
     <string name="action_settings">Settings</string>
-    <string name="action_gallery">Gallery</string>
-    <string name="action_raw">Capture RAW</string>
     <string name="action_share">Share</string>
     <string name="action_delete">Delete</string>
-    <string name="action_manual">Manual controls</string>
     <string name="action_layout">Layout</string>
     <string name="action_tools">Tools</string>
     <string name="action_shutter">Shutter</string>
@@ -23,12 +20,12 @@
     <!-- Accessibility state -->
     <string name="a11y_state_on">On</string>
     <string name="a11y_state_off">Off</string>
+    <string name="a11y_state_auto">Auto</string>
+    <string name="a11y_tools_collapsed">Collapsed</string>
+    <string name="a11y_tools_expanded">Expanded</string>
+    <string name="a11y_tools_expanded_selected">Expanded, %1$s selected</string>
 
     <!-- Capture -->
-    <string name="capture_mode_dual">Dual stream</string>
-    <string name="capture_mode_sequential">Sequential · two shutters</string>
-    <string name="capture_mode_single">Single camera · back only</string>
-    <string name="capture_mode_video">Recording</string>
     <string name="capture_saved">Saved</string>
     <string name="capture_saved_to_gallery">Saved to gallery</string>
     <string name="capture_silent">Silent recording</string>
@@ -40,7 +37,6 @@
     <string name="capture_open_latest">Open gallery. Latest photo: %1$s</string>
     <string name="capture_tool_manual">Manual</string>
     <string name="capture_tool_raw">RAW</string>
-    <string name="raw_mode_concurrent">RAW · Concurrent dual</string>
     <string name="capture_raw_sequential_fallback">Captured sequentially</string>
     <string name="capture_raw_fallback_saved_count">Switched to sequential capture; RAW files saved: %1$d</string>
     <string name="capture_original_missing">%1$s: no usable frame</string>
@@ -66,19 +62,15 @@
     <string name="mode_video">Video</string>
     <string name="capture_primary_back">Back</string>
     <string name="capture_primary_front">Front</string>
-    <string name="raw_mode_single">RAW · Single back</string>
-    <string name="raw_mode_dual">RAW · Sequential dual</string>
     <string name="style_intensity">Intensity</string>
 
     <!-- Permission -->
-    <string name="permission_kicker">CAMERA · PERMISSION</string>
     <string name="permission_title">Camera access</string>
     <string name="permission_body">Take photos. Processing stays on this phone.</string>
     <string name="permission_denied_body">Camera access is required to keep taking photos.</string>
     <string name="permission_action">Allow camera</string>
     <string name="permission_open_settings">Open system settings</string>
     <string name="permission_settings_hint">Turn on camera access in system settings.</string>
-    <string name="permission_note">Photos and originals stay on this device. Nothing is uploaded.</string>
 
     <!-- Manual -->
     <string name="manual_title">Manual</string>
@@ -155,7 +147,6 @@
     <string name="gallery_loading">Loading</string>
     <string name="gallery_empty_title">No photos</string>
     <string name="gallery_load_failed">Could not load the gallery</string>
-    <string name="gallery_delete_failed">Delete failed</string>
     <string name="detail_title">Photo</string>
     <string name="detail_loading">Loading</string>
     <string name="detail_missing">Photo is no longer readable</string>

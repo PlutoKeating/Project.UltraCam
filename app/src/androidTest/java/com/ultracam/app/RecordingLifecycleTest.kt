@@ -28,6 +28,7 @@ import com.ultracam.app.feature.capture.BusyReason
 import com.ultracam.app.feature.capture.CaptureContent
 import com.ultracam.app.feature.capture.CaptureError
 import com.ultracam.app.feature.capture.CaptureErrorKind
+import com.ultracam.app.feature.capture.CaptureToolPanel
 import com.ultracam.app.feature.capture.CaptureUiState
 import com.ultracam.app.feature.capture.PreviewHost
 import com.ultracam.app.ui.theme.UltraCamTheme
@@ -172,7 +173,7 @@ class RecordingLifecycleTest {
         val ranges = ManualRanges(100, 800, 1_000_000L, 100_000_000L, 10f, true)
         val manual = ManualSettings(enabled = true, iso = 400, shutterNanos = 10_000_000L, focusDiopters = 5f)
         val manualState = state(RecordingPhase.RECORDING, 1_000_000_000L).copy(
-            manualOpen = true,
+            toolPanel = CaptureToolPanel.MANUAL,
             manualRanges = ranges,
             manual = manual,
         )
@@ -180,18 +181,16 @@ class RecordingLifecycleTest {
         val flow = MutableStateFlow(manualState)
         render(flow, calls)
 
-        listOf(
-            "capture_manual_segmented",
-            "capture_manual_iso",
-            "capture_manual_shutter",
-            "capture_manual_focus",
-        ).forEach { composeRule.onNodeWithTag(it).assertIsNotEnabled() }
-
-        // 录制中即使点到手动面板的开关，回调也必须被门控挡住；滑杆本身语义为 disabled。
-        composeRule.onNodeWithTag("capture_manual_segmented").onChildren()[0].performClick()
+        composeRule.onNodeWithTag("capture_manual_panel").assertDoesNotExist()
         assertEquals(0, calls.manualEnabled.get())
 
-        advance(flow, manualState.copy(recording = RecordingState(RecordingPhase.IDLE, 0L, null, null)))
+        advance(
+            flow,
+            manualState.copy(
+                recording = RecordingState(RecordingPhase.IDLE, 0L, null, null),
+                toolPanel = CaptureToolPanel.MANUAL,
+            ),
+        )
         composeRule.onNodeWithTag("capture_manual_iso").assertIsEnabled()
         composeRule.onNodeWithTag("capture_manual_segmented").onChildren()[0].performClick()
         assertEquals(1, calls.manualEnabled.get())
