@@ -118,6 +118,9 @@
 }
 
 .qz-nav-links > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--qz-control-height);
   transition: color var(--qz-duration-fast) var(--qz-ease);
 }
 
@@ -142,12 +145,13 @@
 .qz-menu-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.5rem;
   cursor: pointer;
   user-select: none;
   font-family: var(--qz-font-mono);
   font-size: var(--qz-text-meta);
-  padding: 0.25rem 0.6rem;
+  padding: 0.4rem 0.75rem;
+  min-height: var(--qz-control-height);
   border-radius: var(--qz-radius-sm);
   border: 1px solid var(--qz-line-control);
   color: var(--qz-ink-soft);
@@ -155,8 +159,8 @@
 }
 
 .qz-menu-trigger svg {
-  width: 11px;
-  height: 11px;
+  width: 0.85em;
+  height: 0.85em;
   opacity: 0.72;
 }
 
@@ -170,8 +174,8 @@
   position: absolute;
   top: calc(100% + 0.5rem);
   inset-inline-end: 0;
-  min-width: 158px;
-  padding: 0.3rem;
+  min-width: 11rem;
+  padding: 0.4rem;
   border-radius: var(--qz-radius-lg);
   border: 1px solid var(--qz-line-control);
   background: var(--qz-surface);
@@ -187,9 +191,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.8rem;
-  padding: 0.42rem 0.65rem;
+  padding: 0.5rem 0.8rem;
+  min-height: var(--qz-control-height);
   border-radius: var(--qz-radius-sm);
-  font-size: 0.82rem;
+  font-size: var(--qz-text-ui);
   color: var(--qz-ink-support);
   transition: background var(--qz-duration-instant) var(--qz-ease), color var(--qz-duration-instant) var(--qz-ease);
 }
@@ -206,7 +211,7 @@
 
 .qz-menu-item-meta {
   font-family: var(--qz-font-mono);
-  font-size: 0.7rem;
+  font-size: var(--qz-text-micro);
   color: #737373;
 }
 
@@ -220,9 +225,10 @@
   background: #ffffff;
   color: #000000;
   font-family: var(--qz-font-sans);
-  font-size: var(--qz-text-caption);
+  font-size: var(--qz-text-control);
   font-weight: 500;
-  padding: 0.56rem 1.1rem;
+  padding: 0.65rem 1.35rem;
+  min-height: var(--qz-control-height);
   border-radius: var(--qz-radius-md);
   transition: opacity var(--qz-duration-fast) var(--qz-ease);
 }
@@ -240,7 +246,7 @@
 .qz-btn-outline {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.6rem;
   flex-shrink: 0;
   cursor: pointer;
   border: 1px solid var(--qz-border-strong);
@@ -249,7 +255,8 @@
   font-family: var(--qz-font-sans);
   font-size: var(--qz-text-control);
   font-weight: 500;
-  padding: 0.62rem 1.15rem;
+  padding: 0.65rem 1.35rem;
+  min-height: var(--qz-control-height);
   border-radius: var(--qz-radius-lg);
   transition: border-color var(--qz-duration-fast) var(--qz-ease), background var(--qz-duration-fast) var(--qz-ease);
 }
@@ -265,19 +272,20 @@
 }
 
 .qz-btn-outline svg {
-  width: 15px;
-  height: 15px;
+  width: 1.1em;
+  height: 1.1em;
 }
 
 /* Tertiary: a text link with a direction arrow. */
 .qz-link-arrow {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  font-size: 0.92rem;
+  gap: 0.6rem;
+  font-size: var(--qz-text-control);
   font-weight: 400;
   color: var(--qz-ink-support);
-  padding: 0.55rem 0.75rem;
+  padding: 0.65rem 0.875rem;
+  min-height: var(--qz-control-height);
   transition: color var(--qz-duration-fast) var(--qz-ease);
 }
 
@@ -286,8 +294,8 @@
 }
 
 .qz-link-arrow svg {
-  width: 15px;
-  height: 15px;
+  width: 1.1em;
+  height: 1.1em;
 }
 
 html[dir="rtl"] .qz-dir-arrow {
@@ -298,9 +306,10 @@ html[dir="rtl"] .qz-dir-arrow {
 .qz-btn-copy {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.45rem;
   flex-shrink: 0;
-  padding: 0.22rem 0.5rem;
+  padding: 0.4rem 0.7rem;
+  min-height: var(--qz-control-height);
   border-radius: var(--qz-radius-sm);
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: transparent;
@@ -326,8 +335,8 @@ html[dir="rtl"] .qz-dir-arrow {
 }
 
 .qz-btn-copy svg {
-  width: 0.85em;
-  height: 0.85em;
+  width: 1em;
+  height: 1em;
 }
 
 /* ═══ Segmented control ════════════════════════════════════════════════ */
@@ -350,7 +359,8 @@ html[dir="rtl"] .qz-dir-arrow {
   font-family: var(--qz-font-sans);
   font-size: var(--qz-text-meta);
   font-weight: 500;
-  padding: 0.32rem 0.8rem;
+  padding: 0.5rem 0.95rem;
+  min-height: var(--qz-control-height);
   border-radius: var(--qz-radius-sm);
   transition: color var(--qz-duration-fast) var(--qz-ease), background var(--qz-duration-fast) var(--qz-ease);
 }
@@ -377,8 +387,8 @@ a.qz-segment {
 .qz-input {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0 0.85rem;
+  gap: 0.75rem;
+  padding: 0 1rem;
   border-radius: var(--qz-radius-lg);
   border: 1px solid var(--qz-line-control);
   background: var(--qz-glass-bar);
@@ -392,20 +402,21 @@ a.qz-segment {
 
 .qz-input:focus-within {
   border-color: var(--qz-line-hover);
-  outline: 1px solid var(--qz-focus);
+  outline: 2px solid var(--qz-focus);
   outline-offset: 3px;
 }
 
 .qz-input svg {
-  width: 15px;
-  height: 15px;
+  width: 1.125rem;
+  height: 1.125rem;
   flex-shrink: 0;
 }
 
 .qz-input input {
   flex: 1;
   min-width: 0;
-  min-height: 2.5rem;
+  min-height: var(--qz-control-height);
+  line-height: 1.5;
   border: 0;
   outline: 0;
   background: transparent;
@@ -429,7 +440,8 @@ a.qz-segment {
   display: flex;
   align-items: center;
   gap: 1rem;
-  padding: 0.4rem 0.42rem 0.4rem 1.25rem;
+  padding-block: 0.5rem;
+  padding-inline: 1.5rem 0.5rem;
   border-radius: var(--qz-radius-xl);
   border: 1px solid var(--qz-line-control);
   background: var(--qz-glass-bar);
@@ -453,7 +465,7 @@ a.qz-segment {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.9rem;
+  gap: 1.125rem;
   width: 100%;
 }
 
@@ -932,10 +944,10 @@ html[dir="rtl"] .qz-rail.is-grid > .qz-cell {
 }
 
 .qz-stage-pane {
-  padding: 2rem 2.1rem 2.75rem;
+  padding: 2.25rem 2.25rem 3rem;
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 1.75rem;
   min-width: 0;
 }
 
@@ -956,7 +968,8 @@ html[dir="rtl"] .qz-rail.is-grid > .qz-cell {
 }
 
 .qz-choice {
-  padding: 0.9rem;
+  padding: 1rem;
+  overflow-wrap: anywhere;
   border-inline-end: 1px solid rgba(255, 255, 255, 0.07);
 }
 
@@ -976,14 +989,14 @@ html[dir="rtl"] .qz-rail.is-grid > .qz-cell {
   font-size: var(--qz-text-caption);
   font-weight: 500;
   color: #ffffff;
-  margin-bottom: 0.3rem;
+  margin-bottom: 0.5rem;
 }
 
 .qz-choice p {
   margin: 0;
   font-size: var(--qz-text-micro);
   color: var(--qz-ink-secondary);
-  line-height: 1.45;
+  line-height: 1.6;
 }
 
 /* ═══ Diagram ══════════════════════════════════════════════════════════ */

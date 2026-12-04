@@ -1,48 +1,48 @@
-# Quetzalcoatl — 快照记录
+# Quetzalcoatl snapshot provenance
 
-> 本目录是 **Quetzalcoatl design system** 的一次性完整快照。UltraCam 从此只认这份记录，不再追踪上游。
+This directory vendors the complete `Quetzalcoatl design system/` subtree from the pinned source revision. `SNAPSHOT.md` is UltraCam provenance metadata and is not part of the source tree.
 
-## 来源
+## Source
 
-| 项 | 值 |
+| Field | Value |
 | --- | --- |
-| 上游仓库 | https://github.com/PlutoKeating/PlutoKeating |
-| 上游路径 | `Quetzalcoatl design system/` |
-| 上游提交 | `579400a39d497ad2f5a4775b08486a527579f8ca` |
-| 提交时间 | 2026-11-28T08:01:07Z |
-| 快照时间 | 2026-11-29 |
-| 版权 | PlutoKeating |
-| 字体许可 | SIL OFL 1.1（`fonts/LICENSE-sora.txt`、`fonts/LICENSE-jetbrains-mono.txt`） |
+| Repository | `PlutoKeating/profile-readme` |
+| Subtree | `Quetzalcoatl design system/` |
+| Source commit | `ef1c139d0d7900e5d175c230d04873ce36234e89` |
+| Source tree | `e08476f2e00d3a63790d2c29d8abe52e56b11964` |
+| Commit time | `2026-12-04T01:26:57+08:00` |
+| Source entries | `25` including the `CLAUDE.md` symlink |
+| Mapping revision | `1` |
 
-## 快照范围
+The normalized manifest is the UTF-8 concatenation of `sha256`, two spaces, relative POSIX path, and newline for every source entry in lexical order. Symlinks are read through to the vendored target. The normalized archive is the concatenation of relative POSIX path, NUL, decimal byte count, NUL, and entry bytes in the same order. `SNAPSHOT.md` is excluded from both values.
 
-整目录逐字复制，未做任何修改：
+| Artifact | SHA-256 |
+| --- | --- |
+| Normalized manifest | `5198150c170b8746452c858c21533613f3c32da0c01c602b4d4f1dfbad12d0c0` |
+| Normalized archive | `df1465caa69328ae4a094f39f071a84cdb2832ce84bde845cc3a07cf81512522` |
 
+## Fonts
+
+The source WOFF2 files remain part of the vendored design-system snapshot. Android uses separately converted TTF resources already stored under `core/ui/src/main/res/font/`; the two formats are recorded independently and are not expected to have identical bytes.
+
+| Family | Weight | Format and repository-relative path | SHA-256 | License |
+| --- | ---: | --- | --- | --- |
+| JetBrains Mono | 400 | WOFF2 `fonts/jetbrains-mono-latin-400-normal.woff2` | `14425ba9c695763c1547f48a206b7aa60350a33ae23de09f0407877f3fcd89eb` | SIL OFL 1.1, `fonts/LICENSE-jetbrains-mono.txt` |
+| JetBrains Mono | 500 | WOFF2 `fonts/jetbrains-mono-latin-500-normal.woff2` | `cb182feeed4d798ff6961d3c79f7026279448fca0676438aaecb21f3fc39553a` | SIL OFL 1.1, `fonts/LICENSE-jetbrains-mono.txt` |
+| Sora | 400 | WOFF2 `fonts/sora-latin-400-normal.woff2` | `98141d7eaa6e9ee35e0827d279018cd33c3e59c6650541ec7de1c692efd93942` | SIL OFL 1.1, `fonts/LICENSE-sora.txt` |
+| Sora | 500 | WOFF2 `fonts/sora-latin-500-normal.woff2` | `edd010ebf2f4940b52d8b98296a499c0a783d838e427fa301c67f80959c1f441` | SIL OFL 1.1, `fonts/LICENSE-sora.txt` |
+| Sora | 600 | WOFF2 `fonts/sora-latin-600-normal.woff2` | `fa9ab76f30510ad92153c6d6d72d0508884b85e9f0148abdfa963231b2a4845a` | SIL OFL 1.1, `fonts/LICENSE-sora.txt` |
+| JetBrains Mono | 400 | TTF `core/ui/src/main/res/font/jbmono_regular.ttf` | `ce55e8c081d5416f3cc44db4832a45e7361cc23890320c2740731f450b2432f5` | SIL OFL 1.1, `fonts/LICENSE-jetbrains-mono.txt` |
+| JetBrains Mono | 500 | TTF `core/ui/src/main/res/font/jbmono_medium.ttf` | `897c9ac657679e0122b5966c43b8b15e057ac3194789c6c958b630aa1a737c68` | SIL OFL 1.1, `fonts/LICENSE-jetbrains-mono.txt` |
+| Sora | 400 | TTF `core/ui/src/main/res/font/sora_regular.ttf` | `b26e1996f5cbc1817bdaea3426d9b7883bbf136b728521caa18705ac33b9930b` | SIL OFL 1.1, `fonts/LICENSE-sora.txt` |
+| Sora | 500 | TTF `core/ui/src/main/res/font/sora_medium.ttf` | `b78619a7a0bf0e7b18189d4d4caea6befa1b7dd3dfe05bfffdf35e017f6a1584` | SIL OFL 1.1, `fonts/LICENSE-sora.txt` |
+| Sora | 600 | TTF `core/ui/src/main/res/font/sora_semibold.ttf` | `601bf7dd63a8c90ab9711b45b71942a760b138147d4bd335e5d87d4c5982d428` | SIL OFL 1.1, `fonts/LICENSE-sora.txt` |
+
+## Reproduction
+
+Use a clean checkout at the source commit, verify the subtree tree ID, then replace this directory with the complete subtree. Do not merge files from a working tree. Recreate this provenance file and run:
+
+```text
+python3 -m unittest tools.test_generate_qz_compose
+python3 tools/generate_qz_compose.py --check
 ```
-AGENTS.md               硬性规则（11 条，违反其一即不是 Quetzalcoatl）
-CLAUDE.md               指向 AGENTS.md
-README.md               艺术方向、原则、视觉基础、目录与用法
-SKILL.md                agent 使用清单
-Showcase.html           活样张页
-styles.css              唯一入口
-tokens/                 colors / typography / scale / optics / base / fonts
-components/components.css
-guidelines/components.md  组件结构与状态
-guidelines/diagrams.md    图的画法（本项目图示的唯一依据）
-scripts/optics.js       滚动耦合的光学响应
-fonts/                  Sora 400/500/600、JetBrains Mono 400/500（Latin 子集）
-```
-
-## 为什么不再追踪上游
-
-本项目是 Android 客户端，不是在维护设计系统本身。固定一个版本可以保证：
-
-- 图示与将来的 Compose 主题处于同一套数值上，不会因为上游改动而漂移；
-- 构建可复现，不依赖外部仓库；
-- 需要升级时，整目录替换并更新本文件即可。
-
-## 使用约束
-
-- **不要就地修改**本目录下的 token 或组件样式。UltraCam 的适配写在 `docs/DESIGN.md`，通过映射层使用系统，而不是改写系统本身。
-- 新增的组件、状态或图示语法，先记在 `docs/DESIGN.md`，再考虑是否回写上游。
-- `Showcase.html` 需要在其所在目录打开才能加载 `styles.css` 与字体。
