@@ -227,8 +227,12 @@ data class CaptureUiState(
     /** 只有双摄并发视频才真的存在 CameraX 合成层；单后置录像没有 composition。 */
     val composedVideo: Boolean get() = videoMode && dualVideoAllowed
 
-    /** 照片始终可编排双路版式；视频仅在双摄合成输出存在时显示并接受版式。 */
-    val layoutControlsVisible: Boolean get() = !videoMode || composedVideo
+    /** 照片仅并发/顺序双路可编排；视频仅在双摄合成输出存在时显示并接受版式。 */
+    val layoutControlsVisible: Boolean get() = if (videoMode) {
+        composedVideo
+    } else {
+        mode == CaptureMode.CONCURRENT || mode == CaptureMode.SEQUENTIAL
+    }
 
     /**
      * 快门的真实可用性：视频录制中只保留「停止」；顺序拍摄等待翻转时禁用；
@@ -291,6 +295,7 @@ data class CaptureUiState(
     fun withToolPanel(panel: CaptureToolPanel): CaptureUiState = when {
         panel == CaptureToolPanel.CLOSED -> copy(toolPanel = panel)
         !rebindEnabled -> copy(toolPanel = CaptureToolPanel.CLOSED)
+        panel == CaptureToolPanel.LAYOUT && !layoutControlsVisible -> this
         else -> copy(toolPanel = panel)
     }
 

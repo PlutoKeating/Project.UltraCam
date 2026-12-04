@@ -137,6 +137,14 @@ fun capture320EnFont130BrightLatestPreview() = CapturePreview(
 )
 
 @PreviewTest
+@Preview(name = "320dp en font 1.3 tools", widthDp = 320, heightDp = 640, fontScale = 1.3f,
+    locale = "en", showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+fun capture320EnFont130ToolsPreview() = CapturePreview(
+    concurrentState.copy(toolPanel = CaptureToolPanel.ROOT),
+)
+
+@PreviewTest
 @Preview(name = "360dp en sequential flip", widthDp = 360, heightDp = 740, fontScale = 1.0f,
     locale = "en", showBackground = true, backgroundColor = 0xFF000000)
 @Composable

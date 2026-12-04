@@ -236,7 +236,7 @@ class CaptureInteractionTest {
 
         composeRule.onNodeWithTag("capture_error_message").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_status_actions").assertIsDisplayed()
-        composeRule.onNodeWithTag("capture_style_strip").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_style_strip").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_tool_panel").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_mode_row").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_shutter").assertIsDisplayed()
@@ -346,6 +346,21 @@ class CaptureInteractionTest {
         composeRule.onNodeWithTag("capture_swap").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_tool_layout").assertIsNotEnabled()
         composeRule.onNodeWithTag("capture_video_pip_gesture").assertDoesNotExist()
+    }
+
+    @Test
+    fun singleCameraPhotoDisablesLayoutToolAndDoesNotCommit() {
+        val state = dualState.copy(
+            mode = CaptureMode.SINGLE_BACK,
+            hint = CaptureHint.SINGLE_ONLY,
+            toolPanel = CaptureToolPanel.ROOT,
+        )
+        var commits = 0
+        render(state = { state }, onLayoutChange = { commits += 1 })
+
+        composeRule.onNodeWithTag("capture_tool_root").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_tool_layout").assertIsNotEnabled().performClick()
+        composeRule.runOnIdle { assertEquals(0, commits) }
     }
 
     @Test

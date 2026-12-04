@@ -630,7 +630,8 @@ private fun CaptureToolsLayer(
             CaptureToolPanel.ROOT -> Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Qz.Space.md),
+                    .padding(horizontal = Qz.Space.md)
+                    .testTag("capture_tool_root"),
                 horizontalArrangement = Arrangement.spacedBy(Qz.Space.xs),
             ) {
                 ToolAction(
@@ -670,7 +671,7 @@ private fun CaptureToolsLayer(
                 onPreset = onLayoutPreset,
                 onSwap = onSwap,
                 enabled = state.rebindEnabled && state.layoutControlsVisible,
-                swapEnabled = state.rebindEnabled,
+                swapEnabled = state.rebindEnabled && state.layoutControlsVisible,
             )
 
             CaptureToolPanel.CLOSED -> Unit

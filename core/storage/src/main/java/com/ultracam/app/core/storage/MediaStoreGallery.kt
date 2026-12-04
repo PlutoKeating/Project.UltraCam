@@ -32,6 +32,23 @@ data class GalleryItem(
     val captureId: String? = null,
 )
 
+internal data class GalleryItemsQuerySpec(
+    val selection: String,
+    val selectionArgs: List<String>,
+    val sortOrder: String,
+)
+
+internal fun galleryItemsQuerySpec(relativePath: String): GalleryItemsQuerySpec {
+    val directory = relativePath.trimEnd('/') + "/"
+    return GalleryItemsQuerySpec(
+        selection = "${MediaStore.Images.Media.RELATIVE_PATH} = ? AND " +
+            "${MediaStore.Images.Media.IS_PENDING} = 0",
+        selectionArgs = listOf(directory),
+        sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC, " +
+            "${MediaStore.Images.Media._ID} DESC",
+    )
+}
+
 /** 一条已发布的 UltraCam 照片：captureId 与它的 MediaStore 行。 */
 data class PublishedPhoto(val captureId: String, val uri: Uri)
 
@@ -207,16 +224,14 @@ class MediaStoreGallery internal constructor(
             MediaStore.Images.Media.HEIGHT,
             MediaStore.Images.ImageColumns.DESCRIPTION,
         )
-        val selection = "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? AND " +
-            "${MediaStore.Images.Media.IS_PENDING} = 0"
-        val args = arrayOf("$RELATIVE_PATH%")
+        val query = galleryItemsQuerySpec(RELATIVE_PATH)
         val result = ArrayList<GalleryItem>()
         resolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             projection,
-            selection,
-            args,
-            "${MediaStore.Images.Media.DATE_ADDED} DESC",
+            query.selection,
+            query.selectionArgs.toTypedArray(),
+            query.sortOrder,
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
             val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)

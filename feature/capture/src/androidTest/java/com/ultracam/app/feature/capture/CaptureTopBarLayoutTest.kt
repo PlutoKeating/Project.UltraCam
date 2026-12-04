@@ -1,6 +1,7 @@
 package com.ultracam.app.feature.capture
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -52,8 +53,8 @@ class CaptureTopBarLayoutTest {
     fun topBarAt320DpFontScale1_3ContainsOnlyFlashAndSettings() {
         render(normal, 320, 1.3f)
 
-        assertInsideWidth("capture_flash", 320)
-        assertInsideWidth("capture_settings", 320)
+        assertInsideSafeBounds("capture_flash", 320, 640)
+        assertInsideSafeBounds("capture_settings", 320, 640)
         composeRule.onNodeWithTag("capture_top_gallery").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_top_manual").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_mode_label").assertDoesNotExist()
@@ -72,9 +73,10 @@ class CaptureTopBarLayoutTest {
             "capture_tool_manual",
             "capture_tool_raw",
             "capture_tool_layout",
-        ).forEach { tag -> assertInsideWidth(tag, 320) }
+            "capture_mode_row",
+        ).forEach { tag -> assertInsideSafeBounds(tag, 320, 640) }
+        composeRule.onNodeWithTag("capture_tool_root").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_style_strip").assertIsDisplayed()
-        composeRule.onNodeWithTag("capture_mode_row").assertIsDisplayed()
     }
 
     private fun render(state: CaptureUiState, widthDp: Int, fontScale: Float) {
@@ -82,7 +84,11 @@ class CaptureTopBarLayoutTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
                 UltraCamTheme {
-                    Box(Modifier.width(widthDp.dp)) {
+                    Box(
+                        Modifier
+                            .width(widthDp.dp)
+                            .height(640.dp),
+                    ) {
                         CaptureContent(
                             state = state,
                             host = PreviewHost(context),
@@ -116,11 +122,15 @@ class CaptureTopBarLayoutTest {
         }
     }
 
-    private fun assertInsideWidth(tag: String, widthDp: Int) {
+    private fun assertInsideSafeBounds(tag: String, widthDp: Int, heightDp: Int) {
         val node = composeRule.onNodeWithTag(tag)
         node.assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
-        val right = node.fetchSemanticsNode().boundsInRoot.right
+        val bounds = node.fetchSemanticsNode().boundsInRoot
         val contentWidth = with(composeRule.density) { widthDp.dp.toPx() }
-        assertTrue("$tag ends at $right, expected <= $contentWidth", right <= contentWidth + 1f)
+        val contentHeight = with(composeRule.density) { heightDp.dp.toPx() }
+        assertTrue("$tag starts left of safe bounds: ${bounds.left}", bounds.left >= -1f)
+        assertTrue("$tag starts above safe bounds: ${bounds.top}", bounds.top >= -1f)
+        assertTrue("$tag ends at ${bounds.right}, expected <= $contentWidth", bounds.right <= contentWidth + 1f)
+        assertTrue("$tag ends at ${bounds.bottom}, expected <= $contentHeight", bounds.bottom <= contentHeight + 1f)
     }
 }

@@ -1247,13 +1247,23 @@ class CaptureViewModelTest {
     }
 
     @Test
-    fun layoutAvailabilityKeepsPhotosAndDualVideoEditableButRejectsSingleVideo() {
+    fun layoutAvailabilityRequiresTwoPhotoStreamsOrComposedVideo() {
         val split = CompositeLayout.DEFAULT.copy(preset = LayoutPreset.TOP_BOTTOM)
-        val photo = CaptureUiState(videoMode = false, dualVideoAllowed = false)
+        val concurrentPhoto = CaptureUiState(mode = CaptureMode.CONCURRENT)
+        val sequentialPhoto = CaptureUiState(mode = CaptureMode.SEQUENTIAL)
+        val singlePhoto = CaptureUiState(mode = CaptureMode.SINGLE_BACK)
         val dualVideo = CaptureUiState(videoMode = true, dualVideoAllowed = true)
         val singleVideo = CaptureUiState(videoMode = true, dualVideoAllowed = false)
 
-        assertEquals(split, photo.withCommittedLayout(split)?.layout)
+        assertEquals(split, concurrentPhoto.withCommittedLayout(split)?.layout)
+        assertEquals(split, sequentialPhoto.withCommittedLayout(split)?.layout)
+        assertNull(singlePhoto.withCommittedLayout(split))
+        assertEquals(
+            CaptureToolPanel.ROOT,
+            singlePhoto.copy(toolPanel = CaptureToolPanel.ROOT)
+                .withToolPanel(CaptureToolPanel.LAYOUT)
+                .toolPanel,
+        )
         assertEquals(split, dualVideo.withCommittedLayout(split)?.layout)
         assertNull(singleVideo.withCommittedLayout(split))
     }
