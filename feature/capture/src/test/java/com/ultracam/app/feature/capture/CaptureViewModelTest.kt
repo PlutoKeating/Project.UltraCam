@@ -1,5 +1,6 @@
 package com.ultracam.app.feature.capture
 
+import android.Manifest
 import android.content.Context
 import com.ultracam.app.core.camera.CameraCapabilityProbe
 import com.ultracam.app.core.camera.CameraCapabilityState
@@ -47,6 +48,7 @@ import com.ultracam.app.core.style.CubeLut
 import com.ultracam.app.core.style.LutEntry
 import com.ultracam.app.core.ui.R
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.SavedStateHandle
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -837,29 +839,61 @@ class CaptureViewModelTest {
         val harness = harness()
         harness.audioPermissionGranted = true
         harness.viewModel.setVideoMode(true)
+        val launches = mutableListOf<Pair<RecordingPermissionRequest, String>>()
 
         harness.viewModel.shutter()
         harness.viewModel.shutter()
 
+        val microphone = requireNotNull(harness.viewModel.state.value.recordingPermissionLaunch)
         assertEquals(
             RecordingPermissionRequest.MICROPHONE,
-            harness.viewModel.state.value.recordingPermissionRequest,
+            microphone.request,
         )
+        consumeAndLaunchRecordingPermission(
+            event = microphone,
+            consume = harness.viewModel::consumeRecordingPermissionLaunch,
+            launch = { request, permission -> launches += request to permission },
+        )
+        consumeAndLaunchRecordingPermission(
+            event = microphone,
+            consume = harness.viewModel::consumeRecordingPermissionLaunch,
+            launch = { request, permission -> launches += request to permission },
+        )
+        assertEquals(
+            listOf(RecordingPermissionRequest.MICROPHONE to Manifest.permission.RECORD_AUDIO),
+            launches,
+        )
+        assertNull(harness.viewModel.state.value.recordingPermissionLaunch)
+        assertEquals(
+            RecordingPermissionPhase.MICROPHONE,
+            harness.viewModel.state.value.recordingPermissionPhase,
+        )
+        assertFalse(harness.viewModel.state.value.shutterEnabled)
         verify(exactly = 0) { harness.coordinator.launch(any(), any(), any(), any()) }
 
         harness.viewModel.onMicrophonePermissionResult()
         harness.viewModel.onMicrophonePermissionResult()
 
+        val notifications = requireNotNull(harness.viewModel.state.value.recordingPermissionLaunch)
         assertEquals(
             RecordingPermissionRequest.NOTIFICATIONS,
-            harness.viewModel.state.value.recordingPermissionRequest,
+            notifications.request,
+        )
+        consumeAndLaunchRecordingPermission(
+            event = notifications,
+            consume = harness.viewModel::consumeRecordingPermissionLaunch,
+            launch = { request, permission -> launches += request to permission },
+        )
+        assertEquals(
+            RecordingPermissionRequest.NOTIFICATIONS to Manifest.permission.POST_NOTIFICATIONS,
+            launches.last(),
         )
         verify(exactly = 0) { harness.coordinator.launch(any(), any(), any(), any()) }
 
         harness.viewModel.onNotificationPermissionResult()
         harness.viewModel.onNotificationPermissionResult()
 
-        assertNull(harness.viewModel.state.value.recordingPermissionRequest)
+        assertNull(harness.viewModel.state.value.recordingPermissionLaunch)
         assertTrue(harness.viewModel.state.value.recordingWithAudio)
         verify(exactly = 1) { harness.coordinator.launch(any(), any(), any(), true) }
         harness.close()
@@ -872,7 +906,9 @@ class CaptureViewModelTest {
         harness.viewModel.setVideoMode(true)
 
         harness.viewModel.shutter()
+        harness.consumePermissionLaunch(RecordingPermissionRequest.MICROPHONE)
         harness.viewModel.onMicrophonePermissionResult()
+        harness.consumePermissionLaunch(RecordingPermissionRequest.NOTIFICATIONS)
         harness.viewModel.onNotificationPermissionResult()
 
         assertFalse(harness.viewModel.state.value.recordingWithAudio)
@@ -888,10 +924,72 @@ class CaptureViewModelTest {
 
         harness.viewModel.shutter()
 
-        assertNull(harness.viewModel.state.value.recordingPermissionRequest)
+        assertNull(harness.viewModel.state.value.recordingPermissionLaunch)
         coVerify(exactly = 1) { harness.coordinator.stop() }
         verify(exactly = 0) { harness.coordinator.launch(any(), any(), any(), any()) }
         harness.close()
+    }
+
+    @Test
+    fun startingAndFinalizingShutterTapsDoNotStopOrRequestPermissions() {
+        for (phase in listOf(RecordingPhase.STARTING, RecordingPhase.FINALIZING)) {
+            val harness = harness()
+            harness.viewModel.setVideoMode(true)
+            harness.coordinatorState.value = RecordingState(phase, 0L, null, null)
+
+            assertFalse("$phase shutter must be disabled", harness.viewModel.state.value.shutterEnabled)
+            harness.viewModel.shutter()
+            harness.viewModel.shutter()
+
+            assertNull(harness.viewModel.state.value.recordingPermissionLaunch)
+            coVerify(exactly = 0) { harness.coordinator.stop() }
+            verify(exactly = 0) { harness.coordinator.launch(any(), any(), any(), any()) }
+            harness.close()
+        }
+    }
+
+    @Test
+    fun consumedPermissionLaunchSurvivesProcessRestoreAndResultsContinueTheSequence() {
+        val firstHandle = SavedStateHandle()
+        val first = harness(savedStateHandle = firstHandle)
+        first.viewModel.setVideoMode(true)
+        first.viewModel.shutter()
+        first.consumePermissionLaunch(RecordingPermissionRequest.MICROPHONE)
+        val afterMicrophoneLaunch = firstHandle.snapshot()
+        first.close()
+
+        val afterRotation = harness(savedStateHandle = SavedStateHandle(afterMicrophoneLaunch))
+        assertNull("consumed microphone event must not relaunch", afterRotation.viewModel.state.value.recordingPermissionLaunch)
+        assertEquals(
+            RecordingPermissionPhase.MICROPHONE,
+            afterRotation.viewModel.state.value.recordingPermissionPhase,
+        )
+        afterRotation.viewModel.onMicrophonePermissionResult()
+        assertEquals(
+            RecordingPermissionPhase.NOTIFICATIONS,
+            afterRotation.viewModel.state.value.recordingPermissionPhase,
+        )
+        afterRotation.consumePermissionLaunch(RecordingPermissionRequest.NOTIFICATIONS)
+        val afterNotificationLaunch = afterRotation.savedStateHandle.snapshot()
+        afterRotation.close()
+
+        val afterProcessRestore = harness(savedStateHandle = SavedStateHandle(afterNotificationLaunch))
+        afterProcessRestore.audioPermissionGranted = false
+        assertNull(
+            "consumed notification event must await its restored ActivityResult",
+            afterProcessRestore.viewModel.state.value.recordingPermissionLaunch,
+        )
+        afterProcessRestore.viewModel.onNotificationPermissionResult()
+        afterProcessRestore.viewModel.onNotificationPermissionResult()
+
+        assertEquals(
+            RecordingPermissionPhase.IDLE,
+            afterProcessRestore.viewModel.state.value.recordingPermissionPhase,
+        )
+        verify(exactly = 1) {
+            afterProcessRestore.coordinator.launch(any(), any(), any(), false)
+        }
+        afterProcessRestore.close()
     }
 
     @Test
@@ -903,7 +1001,9 @@ class CaptureViewModelTest {
 
         assertTrue(harness.viewModel.state.value.shutterEnabled)
         harness.viewModel.shutter()
+        harness.consumePermissionLaunch(RecordingPermissionRequest.MICROPHONE)
         harness.viewModel.onMicrophonePermissionResult()
+        harness.consumePermissionLaunch(RecordingPermissionRequest.NOTIFICATIONS)
         harness.viewModel.onNotificationPermissionResult()
         val layout = harness.viewModel.state.value.layout
         verify(exactly = 1) { harness.coordinator.launch(any(), any(), layout, any()) }
@@ -923,7 +1023,9 @@ class CaptureViewModelTest {
         assertTrue(harness.viewModel.state.value.shutterEnabled)
 
         harness.viewModel.shutter()
+        harness.consumePermissionLaunch(RecordingPermissionRequest.MICROPHONE)
         harness.viewModel.onMicrophonePermissionResult()
+        harness.consumePermissionLaunch(RecordingPermissionRequest.NOTIFICATIONS)
         harness.viewModel.onNotificationPermissionResult()
 
         verify(exactly = 1) { harness.coordinator.launch(any(), any(), any(), any()) }
@@ -1094,8 +1196,13 @@ class CaptureViewModelTest {
         harness.close()
     }
 
-    private fun harness(capabilities: CameraCapabilities = capabilities()): Harness =
-        Harness(capabilities)
+    private fun harness(
+        capabilities: CameraCapabilities = capabilities(),
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    ): Harness = Harness(capabilities, savedStateHandle = savedStateHandle)
+
+    private fun SavedStateHandle.snapshot(): Map<String, Any?> =
+        keys().associateWith { key -> get<Any?>(key) }
 
     private fun singleBackCapabilities(): CameraCapabilities = CameraCapabilities(
         hasBack = true,
@@ -1179,6 +1286,7 @@ class CaptureViewModelTest {
     private class Harness(
         capabilities: CameraCapabilities,
         probe: CameraCapabilityProbe = FakeProbe(capabilities),
+        val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) {
         val handoff = mockk<CameraHandoff>(relaxed = true)
         val still = mockk<ConcurrentStillCapture>(relaxed = true)
@@ -1228,7 +1336,15 @@ class CaptureViewModelTest {
                 appContext = context,
                 compositionRecorder = recorder,
                 audioPermissionGranted = { audioPermissionGranted },
+                savedStateHandle = savedStateHandle,
             )
+        }
+
+        fun consumePermissionLaunch(expected: RecordingPermissionRequest) {
+            val event = requireNotNull(viewModel.state.value.recordingPermissionLaunch)
+            assertEquals(expected, event.request)
+            assertEquals(expected, viewModel.consumeRecordingPermissionLaunch(event.id))
+            assertNull(viewModel.state.value.recordingPermissionLaunch)
         }
 
         fun close() {

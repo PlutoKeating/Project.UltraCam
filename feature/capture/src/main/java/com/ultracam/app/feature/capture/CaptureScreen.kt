@@ -114,6 +114,15 @@ internal fun recordingPermissionName(request: RecordingPermissionRequest): Strin
     RecordingPermissionRequest.NOTIFICATIONS -> Manifest.permission.POST_NOTIFICATIONS
 }
 
+internal fun consumeAndLaunchRecordingPermission(
+    event: RecordingPermissionLaunchEvent,
+    consume: (Long) -> RecordingPermissionRequest?,
+    launch: (RecordingPermissionRequest, String) -> Unit,
+) {
+    val request = consume(event.id) ?: return
+    launch(request, recordingPermissionName(request))
+}
+
 @Composable
 fun CaptureRoute(
     viewModel: CaptureViewModel,
@@ -137,11 +146,17 @@ fun CaptureRoute(
         ActivityResultContracts.RequestPermission(),
     ) { viewModel.onNotificationPermissionResult() }
 
-    androidx.compose.runtime.LaunchedEffect(state.recordingPermissionRequest) {
-        when (val request = state.recordingPermissionRequest) {
-            RecordingPermissionRequest.MICROPHONE -> microphoneLauncher.launch(recordingPermissionName(request))
-            RecordingPermissionRequest.NOTIFICATIONS -> notificationLauncher.launch(recordingPermissionName(request))
-            null -> Unit
+    androidx.compose.runtime.LaunchedEffect(state.recordingPermissionLaunch?.id) {
+        state.recordingPermissionLaunch?.let { event ->
+            consumeAndLaunchRecordingPermission(
+                event = event,
+                consume = viewModel::consumeRecordingPermissionLaunch,
+            ) { request, permission ->
+                when (request) {
+                    RecordingPermissionRequest.MICROPHONE -> microphoneLauncher.launch(permission)
+                    RecordingPermissionRequest.NOTIFICATIONS -> notificationLauncher.launch(permission)
+                }
+            }
         }
     }
     androidx.compose.runtime.DisposableEffect(host, owner) {

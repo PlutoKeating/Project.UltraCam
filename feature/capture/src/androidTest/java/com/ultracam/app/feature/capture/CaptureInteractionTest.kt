@@ -93,14 +93,27 @@ class CaptureInteractionTest {
     )
 
     @Test
-    fun recordingPermissionRequestsMapToMicrophoneThenNotifications() {
-        assertEquals(
-            Manifest.permission.RECORD_AUDIO,
-            recordingPermissionName(RecordingPermissionRequest.MICROPHONE),
+    fun recordingPermissionProjectionConsumesEachLaunchEventOnce() {
+        val launches = mutableListOf<String>()
+        val consumed = mutableSetOf<Long>()
+        val events = listOf(
+            RecordingPermissionLaunchEvent(1L, RecordingPermissionRequest.MICROPHONE),
+            RecordingPermissionLaunchEvent(2L, RecordingPermissionRequest.NOTIFICATIONS),
         )
+
+        events.forEach { event ->
+            repeat(2) {
+                consumeAndLaunchRecordingPermission(
+                    event = event,
+                    consume = { id -> event.request.takeIf { consumed.add(id) } },
+                    launch = { _, permission -> launches += permission },
+                )
+            }
+        }
+
         assertEquals(
-            Manifest.permission.POST_NOTIFICATIONS,
-            recordingPermissionName(RecordingPermissionRequest.NOTIFICATIONS),
+            listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS),
+            launches,
         )
     }
 

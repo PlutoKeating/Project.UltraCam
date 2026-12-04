@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ultracam.app.core.camera.CameraCapabilityProbe
@@ -85,11 +86,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class SequentialStage { IDLE, AWAITING_FLIP, AWAITING_SECOND_SHUTTER }
-
-enum class RecordingPermissionRequest {
-    MICROPHONE,
-    NOTIFICATIONS,
-}
 
 /**
  * 忙碌遮罩的原因。界面按枚举选择 `core:ui` 资源，ViewModel 不持有用户可见字符串。
@@ -186,7 +182,8 @@ data class CaptureUiState(
     val recording: RecordingState = RecordingState(RecordingPhase.IDLE, 0L, null, null),
     /** 本次录制是否带音轨，由启动时的 RECORD_AUDIO 权限决定，仅用于界面提示。 */
     val recordingWithAudio: Boolean = false,
-    val recordingPermissionRequest: RecordingPermissionRequest? = null,
+    val recordingPermissionPhase: RecordingPermissionPhase = RecordingPermissionPhase.IDLE,
+    val recordingPermissionLaunch: RecordingPermissionLaunchEvent? = null,
     val busyReason: BusyReason? = null,
     val hint: CaptureHint = CaptureHint.NO_CAMERA,
     val sequentialStage: SequentialStage = SequentialStage.IDLE,
@@ -236,7 +233,10 @@ data class CaptureUiState(
      * 照片拍摄在 pending 期间禁用，避免同一帧内重复提交。
      */
     val shutterEnabled: Boolean get() = when {
-        videoMode -> canShoot || recordingActive
+        videoMode && recordingPermissionPhase != RecordingPermissionPhase.IDLE -> false
+        videoMode && recording.phase == RecordingPhase.RECORDING -> true
+        videoMode && recordingActive -> false
+        videoMode -> canShoot
         sequentialStage == SequentialStage.AWAITING_FLIP -> false
         else -> canShoot && !shutterPending
     }
@@ -323,6 +323,7 @@ class CaptureViewModel(
     private val concurrentStill: ConcurrentStillCapture,
     private val coordinator: RecordingSessionCoordinator,
     private val appContext: Context,
+    savedStateHandle: SavedStateHandle = SavedStateHandle(),
     /** 视频合成设置的提交端口；生产委托 CameraController，测试注入 fake。 */
     private val compositionRecorder: CompositionSettingsRecorder =
         CameraCompositionSettingsRecorder(controller),
@@ -332,7 +333,14 @@ class CaptureViewModel(
     },
 ) : ViewModel() {
 
-    private val mutableState = MutableStateFlow(CaptureUiState(settings = settings.snapshot.value))
+    private val recordingPermissions = RecordingPermissionCoordinator(savedStateHandle)
+    private val mutableState = MutableStateFlow(
+        CaptureUiState(
+            settings = settings.snapshot.value,
+            recordingPermissionPhase = recordingPermissions.phase,
+            recordingPermissionLaunch = recordingPermissions.launchEvent,
+        ),
+    )
     val state: StateFlow<CaptureUiState> = mutableState.asStateFlow()
 
     private var host: CameraPreviewHost? = null
@@ -345,9 +353,7 @@ class CaptureViewModel(
     private var sequentialPrimaryHdr = false
     /** 顺序拍摄主/副两路各自的 HDR 绑定状态；非顺序会话为 null。 */
     private var sequentialHdr: SequentialHdrBindings? = null
-    private var pendingRecordingStart = false
-    private var microphonePrompted = false
-    private var notificationPrompted = false
+    private var recordingLaunchPending = false
     private var thumbnailJob: Job? = null
     private var thumbnailGeneration = 0
     private var lutPreloadJob: Job? = null
@@ -427,7 +433,7 @@ class CaptureViewModel(
                 val active = recordingState.phase in activeStates
                 mutableState.value = mutableState.value.copy(recording = recordingState)
                 if (recordingState.phase != RecordingPhase.IDLE) {
-                    pendingRecordingStart = false
+                    recordingLaunchPending = false
                 }
                 when {
                     recordingState.phase == RecordingPhase.SAVED && previous != RecordingPhase.SAVED ->
@@ -1439,52 +1445,51 @@ class CaptureViewModel(
     // ------------------------------------------------------------------ 录制
 
     private fun toggleRecording() {
-        if (mutableState.value.recordingActive) {
-            // 通知与页面共用同一个停止入口。终态流程由 coordinator 自己的作用域执行，
-            // 这里只发一次请求；取消页面 job 不会打断 Finalize 与资源释放。
-            viewModelScope.launch { coordinator.stop() }
-            return
+        when (mutableState.value.recording.phase) {
+            RecordingPhase.RECORDING -> {
+                // 通知与页面共用同一个停止入口。终态流程由 coordinator 自己的作用域执行。
+                viewModelScope.launch { coordinator.stop() }
+                return
+            }
+            RecordingPhase.STARTING,
+            RecordingPhase.FINALIZING,
+            -> return
+            else -> Unit
         }
-        if (pendingRecordingStart) return
-        pendingRecordingStart = true
-        requestNextRecordingPermission()
+        if (recordingLaunchPending || recordingPermissions.awaitingResult) return
+        val event = recordingPermissions.begin() ?: return
+        mutableState.value = mutableState.value.copy(
+            recordingPermissionPhase = recordingPermissions.phase,
+            recordingPermissionLaunch = event,
+        )
     }
 
-    private fun requestNextRecordingPermission() {
-        when {
-            !microphonePrompted -> {
-                microphonePrompted = true
-                mutableState.value = mutableState.value.copy(
-                    recordingPermissionRequest = RecordingPermissionRequest.MICROPHONE,
-                )
-            }
-            !notificationPrompted -> {
-                notificationPrompted = true
-                mutableState.value = mutableState.value.copy(
-                    recordingPermissionRequest = RecordingPermissionRequest.NOTIFICATIONS,
-                )
-            }
-            else -> startRecordingInternal()
-        }
+    fun consumeRecordingPermissionLaunch(eventId: Long): RecordingPermissionRequest? {
+        val request = recordingPermissions.consume(eventId) ?: return null
+        mutableState.value = mutableState.value.copy(
+            recordingPermissionPhase = recordingPermissions.phase,
+            recordingPermissionLaunch = null,
+        )
+        return request
     }
 
     /** 麦克风允许或拒绝都继续通知权限；音轨以真正启动时的授权状态为准。 */
     fun onMicrophonePermissionResult() {
-        if (
-            !pendingRecordingStart ||
-            mutableState.value.recordingPermissionRequest != RecordingPermissionRequest.MICROPHONE
-        ) return
-        mutableState.value = mutableState.value.copy(recordingPermissionRequest = null)
-        requestNextRecordingPermission()
+        val event = recordingPermissions.onMicrophoneResult() ?: return
+        mutableState.value = mutableState.value.copy(
+            recordingPermissionPhase = recordingPermissions.phase,
+            recordingPermissionLaunch = event,
+        )
     }
 
     /** 页面在通知权限结果回调后调用；允许与拒绝都进入同一个启动路径。 */
     fun onNotificationPermissionResult() {
-        if (
-            !pendingRecordingStart ||
-            mutableState.value.recordingPermissionRequest != RecordingPermissionRequest.NOTIFICATIONS
-        ) return
-        mutableState.value = mutableState.value.copy(recordingPermissionRequest = null)
+        if (!recordingPermissions.onNotificationResult()) return
+        mutableState.value = mutableState.value.copy(
+            recordingPermissionPhase = recordingPermissions.phase,
+            recordingPermissionLaunch = null,
+        )
+        recordingLaunchPending = true
         startRecordingInternal()
     }
 
