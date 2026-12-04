@@ -79,7 +79,7 @@ class CaptureRoutePermissionTest {
         restoration.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
                 UltraCamTheme {
-                    CaptureRoute(harness.viewModel, {}, {}, {})
+                    CaptureRoute(harness.viewModel, {}, {})
                 }
             }
         }
@@ -114,7 +114,7 @@ class CaptureRoutePermissionTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
                 UltraCamTheme {
-                    CaptureRoute(harness.viewModel, {}, {}, {})
+                    CaptureRoute(harness.viewModel, {}, {})
                 }
             }
         }

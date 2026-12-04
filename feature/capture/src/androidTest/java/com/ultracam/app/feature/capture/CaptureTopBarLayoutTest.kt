@@ -201,7 +201,6 @@ class CaptureTopBarLayoutTest {
                                 onRaw = {},
                                 onOpenGallery = {},
                                 onOpenSettings = {},
-                                onOpenCapabilities = {},
                                 onDismissError = {},
                                 onDismissNote = {},
                                 onRetry = {},
@@ -237,7 +236,6 @@ class CaptureTopBarLayoutTest {
         listOf(
             "capture_manual",
             "capture_flash",
-            "capture_capabilities",
             "capture_settings",
             "capture_gallery",
         ).forEach { tag ->

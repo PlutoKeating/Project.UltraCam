@@ -128,7 +128,6 @@ fun CaptureRoute(
     viewModel: CaptureViewModel,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenCapabilities: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -198,7 +197,6 @@ fun CaptureRoute(
         onRaw = viewModel::captureRaw,
         onOpenGallery = onOpenGallery,
         onOpenSettings = onOpenSettings,
-        onOpenCapabilities = onOpenCapabilities,
         onDismissError = viewModel::clearError,
         onDismissNote = viewModel::clearDegradeNote,
         onRetry = viewModel::retryAfterError,
@@ -269,7 +267,6 @@ fun CaptureContent(
     onRaw: () -> Unit,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenCapabilities: () -> Unit,
     onDismissError: () -> Unit,
     onDismissNote: () -> Unit,
     onRetry: () -> Unit,
@@ -313,7 +310,6 @@ fun CaptureContent(
         onRaw = onRaw,
         onOpenGallery = onOpenGallery,
         onOpenSettings = onOpenSettings,
-        onOpenCapabilities = onOpenCapabilities,
         onDismissError = onDismissError,
         onDismissNote = onDismissNote,
         onRetry = onRetry,
@@ -344,7 +340,6 @@ internal fun CaptureContentFrame(
     onRaw: () -> Unit,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenCapabilities: () -> Unit,
     onDismissError: () -> Unit,
     onDismissNote: () -> Unit,
     onRetry: () -> Unit,
@@ -368,7 +363,6 @@ internal fun CaptureContentFrame(
             onFlash = onFlash,
             onOpenGallery = onOpenGallery,
             onOpenSettings = onOpenSettings,
-            onOpenCapabilities = onOpenCapabilities,
             onToggleManual = onToggleManual,
         )
 
@@ -443,7 +437,6 @@ private fun CaptureTopBar(
     onFlash: () -> Unit,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenCapabilities: () -> Unit,
     onToggleManual: () -> Unit,
 ) {
     Column(
@@ -526,14 +519,6 @@ private fun CaptureTopBar(
                 modifier = Modifier.testTag("capture_flash"),
             ) {
                 GlyphIcon(Glyph.FLASH, color = if (state.flash == FlashSetting.OFF) Qz.InkSupport else Qz.Ice)
-            }
-            CircleButton(
-                onClick = onOpenCapabilities,
-                label = stringResource(R.string.action_capabilities),
-                size = 38,
-                modifier = Modifier.testTag("capture_capabilities"),
-            ) {
-                GlyphIcon(Glyph.GRID, color = Qz.InkSupport)
             }
             CircleButton(
                 onClick = onOpenSettings,

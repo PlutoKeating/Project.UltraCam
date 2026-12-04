@@ -6,7 +6,6 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_back">Back</string>
     <string name="action_flash">Flash</string>
-    <string name="action_capabilities">Device capability report</string>
     <string name="action_settings">Settings</string>
     <string name="action_gallery">Gallery</string>
     <string name="action_raw">Capture RAW</string>
@@ -145,53 +144,6 @@
         <item quantity="other">RAW %1$d files · %2$d KB</item>
     </plurals>
 
-    <!-- Capabilities -->
-    <string name="capability_title">Device capability report</string>
-    <string name="capability_probing">Probing cameras</string>
-    <string name="capability_concurrent">Front + back concurrent</string>
-    <string name="capability_pair">Concurrent pair</string>
-    <string name="capability_realtime_style">Live style effect</string>
-    <string name="capability_ultra_hdr">Ultra HDR</string>
-    <string name="capability_raw">RAW output</string>
-    <string name="capability_heif">HEIF export</string>
-    <string name="capability_supported">Yes</string>
-    <string name="capability_unsupported">No</string>
-    <string name="capability_probe_failed">Probe failed</string>
-    <string name="capability_cameras">Cameras</string>
-    <string name="capability_refresh">Probe again</string>
-    <string name="capability_concurrent_verified">Concurrency verified</string>
-    <string name="capability_concurrent_size">Concurrent JPEG size</string>
-    <string name="capability_format_matrix">Format matrix</string>
-    <string name="capability_format_jpeg">JPEG</string>
-    <string name="capability_format_raw">RAW</string>
-    <string name="capability_format_ultra_hdr">Ultra HDR</string>
-    <string name="capability_format_heif">HEIF</string>
-    <string name="capability_level_declared">Declared</string>
-    <string name="capability_level_verified">Verified</string>
-    <string name="capability_level_unverified">Unverified</string>
-    <string name="capability_level_unsupported">Unsupported</string>
-    <string name="capability_reason_not_probed">Not probed</string>
-    <string name="capability_reason_jpeg_no_pair">JPEG available; no concurrent front/back pair</string>
-    <string name="capability_reason_jpeg_bind_verified">Concurrent front/back bound successfully</string>
-    <string name="capability_reason_jpeg_query_rejected">The exact session query rejected concurrent JPEG</string>
-    <string name="capability_reason_jpeg_query_pending">Concurrent JPEG has not been queried yet</string>
-    <string name="capability_reason_jpeg_declared">Concurrent front/back declared but not yet bound</string>
-    <string name="capability_reason_raw_missing">No RAW_SENSOR output sizes declared</string>
-    <string name="capability_reason_raw_single_no_pair">Single-camera RAW available; no concurrent front/back pair</string>
-    <string name="capability_reason_raw_front_missing">Single-camera RAW available; the front camera does not declare RAW</string>
-    <string name="capability_reason_raw_query_rejected">The exact session query rejected concurrent RAW</string>
-    <string name="capability_reason_hdr_requires_android_14">JPEG_R requires Android 14 or newer</string>
-    <string name="capability_reason_hdr_missing">No JPEG_R output sizes declared</string>
-    <string name="capability_reason_hdr_single_no_pair">Single-camera Ultra HDR available; no concurrent front/back pair</string>
-    <string name="capability_reason_hdr_front_missing">Single-camera Ultra HDR available; the front camera does not declare JPEG_R</string>
-    <string name="capability_reason_hdr_query_rejected">The exact session query rejected concurrent JPEG_R</string>
-    <string name="capability_reason_query_verified">API 35+ exact session query passed</string>
-    <string name="capability_reason_query_needs_api_35">This system version cannot query concurrent sessions exactly</string>
-    <string name="capability_reason_query_unavailable">The device does not expose a session configuration query version</string>
-    <string name="capability_reason_heif_available">HEVC encoder available</string>
-    <string name="capability_reason_heif_missing">No HEVC encoder or HEIC decoder</string>
-    <string name="capability_platform_note">Concurrent front and back capture is optional for devices. AOSP only guarantees 720p preview plus 1440p stills for concurrent streams, and vendors may skip it entirely. These values come from the camera service on this device, not from app guesses.</string>
-
     <!-- Gallery -->
     <string name="gallery_title">Gallery</string>
     <string name="gallery_loading">Loading</string>
@@ -218,11 +170,12 @@
     <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="settings_section_capture">Capture</string>
-    <string name="settings_section_export">Export</string>
-    <string name="settings_section_styles">Style assets</string>
-    <string name="settings_section_device">Device</string>
-    <string name="settings_lut_import">Import a .cube style</string>
-    <string name="settings_lut_import_desc">A 33³ or 65³ 3D LUT; imported LUTs appear at the end of the style strip</string>
+    <string name="settings_section_formats">Formats</string>
+    <string name="settings_section_looks">Looks</string>
+    <string name="settings_section_storage">Storage</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_lut_import">Import LUT</string>
+    <string name="settings_lut_import_desc">.cube · 33³ / 65³</string>
     <string name="settings_lut_importing">Parsing</string>
     <string name="settings_lut_remove">Remove</string>
     <string name="settings_lut_remove_desc">Remove %1$s</string>
@@ -232,24 +185,16 @@
     <string name="settings_lut_delete_failed">Could not remove the LUT</string>
     <string name="settings_lut_parse_failed">Could not parse this .cube file</string>
     <string name="settings_lut_read_failed">Could not read the LUT file</string>
-    <string name="settings_formats_note">RAW (DNG) and videos are written to DCIM/UltraCam in the system gallery; HEIF and HDR depend on this device\'s encoder and camera format support.</string>
     <string name="settings_dual">Front and back together</string>
-    <string name="settings_dual_desc">Turn off to use the back camera alone: simplest and most stable</string>
     <string name="settings_mirror">Mirror the front camera</string>
-    <string name="settings_mirror_desc">Make selfies look the way they did in the viewfinder</string>
     <string name="settings_grid">Composition grid</string>
-    <string name="settings_grid_desc">Overlay rule-of-thirds lines on the preview</string>
     <string name="settings_keep_originals">Keep originals</string>
-    <string name="settings_keep_originals_desc">Originals stay in private storage so styles and layouts can be changed later</string>
-    <string name="settings_watermark">Square watermark</string>
-    <string name="settings_watermark_desc">Add one line of monospace text at the lower left</string>
-    <string name="settings_heif">Also export HEIF</string>
-    <string name="settings_heif_desc">Encode an extra .heic with the device HEVC encoder; failures never affect the JPEG</string>
-    <string name="settings_heif_unsupported">No HEVC encoder or HEIC decoder on this device; export is disabled</string>
+    <string name="settings_keep_originals_off_reason">Turning this off removes style and layout re-editing</string>
+    <string name="settings_watermark">Watermark</string>
+    <string name="settings_heif">HEIF</string>
+    <string name="settings_heif_unsupported">No HEVC encoder or HEIC decoder</string>
     <string name="settings_ultra_hdr">Prefer HDR</string>
-    <string name="settings_ultra_hdr_desc">Keep the camera gain map: this mode is not styled</string>
-    <string name="settings_ultra_hdr_unsupported">JPEG_R is not supported on this device; HDR is disabled</string>
-    <string name="settings_probe_error">Capability probe failed; format toggles stay available</string>
-    <string name="settings_open_capabilities">Open the device capability report</string>
-    <string name="settings_about_body">UltraCam is a local app: photos, originals and parameters stay on the device. No account, no upload.</string>
+    <string name="settings_ultra_hdr_unsupported">JPEG_R is not supported on this device</string>
+    <string name="settings_storage_photos">Photos · Pictures/UltraCam</string>
+    <string name="settings_storage_raw_video">RAW &amp; video · DCIM/UltraCam</string>
 </resources>

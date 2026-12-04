@@ -142,7 +142,6 @@ class CaptureEnglishCopyTest {
                         onRaw = {},
                         onOpenGallery = {},
                         onOpenSettings = {},
-                        onOpenCapabilities = {},
                         onDismissError = {},
                         onDismissNote = {},
                         onRetry = {},

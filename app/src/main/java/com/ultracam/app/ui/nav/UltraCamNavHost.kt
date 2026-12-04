@@ -19,8 +19,6 @@ import com.ultracam.app.AppGraph
 import com.ultracam.app.UltraCamApplication
 import com.ultracam.app.feature.capture.CaptureRoute
 import com.ultracam.app.feature.capture.CaptureViewModel
-import com.ultracam.app.feature.capabilities.CapabilityScreen
-import com.ultracam.app.feature.capabilities.CapabilityViewModel
 import com.ultracam.app.feature.gallery.DetailScreen
 import com.ultracam.app.feature.gallery.DetailViewModel
 import com.ultracam.app.feature.gallery.GalleryScreen
@@ -35,7 +33,6 @@ object Routes {
     const val CAPTURE = "capture"
     const val GALLERY = "gallery"
     const val DETAIL = "detail"
-    const val CAPABILITIES = "capabilities"
     const val SETTINGS = "settings"
 
     fun detail(uri: String): String = "$DETAIL?uri=${Uri.encode(uri)}"
@@ -76,7 +73,6 @@ fun UltraCamNavHost(graph: AppGraph) {
                 viewModel = viewModel,
                 onOpenGallery = { navController.navigate(Routes.GALLERY) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                onOpenCapabilities = { navController.navigate(Routes.CAPABILITIES) },
             )
         }
 
@@ -129,15 +125,6 @@ fun UltraCamNavHost(graph: AppGraph) {
             DetailScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
         }
 
-        composable(Routes.CAPABILITIES) {
-            val viewModel: CapabilityViewModel = viewModel(
-                factory = viewModelFactory {
-                    initializer { CapabilityViewModel(graph.probe) }
-                },
-            )
-            CapabilityScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
-        }
-
         composable(Routes.SETTINGS) {
             val settings by graph.settings.snapshot.collectAsStateWithLifecycle()
             val lutViewModel: LutViewModel = viewModel(
@@ -158,7 +145,6 @@ fun UltraCamNavHost(graph: AppGraph) {
                 onImportLut = lutViewModel::import,
                 onDeleteLut = lutViewModel::delete,
                 onBack = { navController.popBackStack() },
-                onOpenCapabilities = { navController.navigate(Routes.CAPABILITIES) },
             )
         }
     }

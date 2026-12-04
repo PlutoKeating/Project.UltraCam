@@ -60,7 +60,6 @@ class LocalePresetNameTest {
                         onRaw = {},
                         onOpenGallery = {},
                         onOpenSettings = {},
-                        onOpenCapabilities = {},
                         onDismissError = {},
                         onDismissNote = {},
                         onRetry = {},

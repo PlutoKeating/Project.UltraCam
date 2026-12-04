@@ -97,7 +97,6 @@ class RecordingLifecycleTest {
                     onRaw = { calls.raw.incrementAndGet() },
                     onOpenGallery = {},
                     onOpenSettings = {},
-                    onOpenCapabilities = {},
                     onDismissError = {},
                     onDismissNote = {},
                     onRetry = { calls.retry.incrementAndGet() },

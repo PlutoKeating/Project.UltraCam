@@ -296,7 +296,6 @@ class GallerySettingsFlowTest {
                     onImportLut = {},
                     onDeleteLut = { deleted += it },
                     onBack = {},
-                    onOpenCapabilities = {},
                 )
             }
         }
@@ -315,7 +314,7 @@ class GallerySettingsFlowTest {
     }
 
     @Test
-    fun settingsExplainsSystemGalleryAndDeviceDependentFormats() {
+    fun settingsKeepsMediaLocationsInStorage() {
         composeRule.setContent {
             UltraCamTheme {
                 SettingsScreen(
@@ -325,16 +324,16 @@ class GallerySettingsFlowTest {
                     onImportLut = {},
                     onDeleteLut = {},
                     onBack = {},
-                    onOpenCapabilities = {},
                 )
             }
         }
 
         composeRule.onNodeWithTag("settings_scroll")
-            .performScrollToNode(hasTestTag("settings_formats_note"))
-        composeRule.onNodeWithTag("settings_formats_note")
-            .assertTextEquals(context.getString(R.string.settings_formats_note))
-        composeRule.onNodeWithTag("gallery_system_note").assertDoesNotExist()
+            .performScrollToNode(hasTestTag("settings_storage_raw_video"))
+        composeRule.onNodeWithTag("settings_storage_photos")
+            .assertTextEquals(context.getString(R.string.settings_storage_photos))
+        composeRule.onNodeWithTag("settings_storage_raw_video")
+            .assertTextEquals(context.getString(R.string.settings_storage_raw_video))
     }
 
     @Test

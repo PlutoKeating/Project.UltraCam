@@ -80,7 +80,6 @@ class SettingsNarrowLayoutTest {
                         SettingsContent(
                             settings = SettingsSnapshot(),
                             lutState = lutState,
-                            probeError = null,
                             heifSupported = true,
                             ultraHdrSupported = true,
                             versionName = "1.0.0",
@@ -88,7 +87,6 @@ class SettingsNarrowLayoutTest {
                             onImportLutClick = {},
                             onDeleteLut = {},
                             onBack = {},
-                            onOpenCapabilities = {},
                         )
                     }
                 }

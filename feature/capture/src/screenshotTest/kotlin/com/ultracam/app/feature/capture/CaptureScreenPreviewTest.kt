@@ -100,7 +100,6 @@ private fun CapturePreview(state: CaptureUiState) {
             onRaw = {},
             onOpenGallery = {},
             onOpenSettings = {},
-            onOpenCapabilities = {},
             onDismissError = {},
             onDismissNote = {},
             onRetry = {},

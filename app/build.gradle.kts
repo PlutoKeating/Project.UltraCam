@@ -101,7 +101,6 @@ dependencies {
     implementation(project(":feature:capture"))
     implementation(project(":feature:gallery"))
     implementation(project(":feature:settings"))
-    implementation(project(":feature:capabilities"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

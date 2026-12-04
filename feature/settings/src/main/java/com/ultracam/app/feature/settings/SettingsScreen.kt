@@ -24,10 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ultracam.app.core.ui.R
@@ -35,7 +33,6 @@ import com.ultracam.app.core.camera.CameraCapabilityState
 import com.ultracam.app.core.model.CapabilityLevel
 import com.ultracam.app.core.model.CaptureFormat
 import com.ultracam.app.core.model.SettingsSnapshot
-import com.ultracam.app.core.storage.AppSettings
 import com.ultracam.app.core.style.LutEntry
 import com.ultracam.app.ui.components.Hairline
 import com.ultracam.app.ui.components.Mono
@@ -53,14 +50,12 @@ fun SettingsScreen(
     onImportLut: (android.net.Uri) -> Unit,
     onDeleteLut: (String) -> Unit,
     onBack: () -> Unit,
-    onOpenCapabilities: () -> Unit,
 ) {
     val context = LocalContext.current
     val versionName = remember(context) {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     }
     val capabilities by CameraCapabilityState.capabilities.collectAsStateWithLifecycle()
-    val probeError by CameraCapabilityState.probeError.collectAsStateWithLifecycle()
     val heifSupported = capabilities
         ?.formatCapability(CaptureFormat.HEIF)
         ?.level != CapabilityLevel.UNSUPPORTED
@@ -73,7 +68,6 @@ fun SettingsScreen(
     SettingsContent(
         settings = settings,
         lutState = lutState,
-        probeError = probeError,
         heifSupported = heifSupported,
         ultraHdrSupported = ultraHdrSupported,
         versionName = versionName,
@@ -81,7 +75,6 @@ fun SettingsScreen(
         onImportLutClick = { picker.launch(arrayOf("*/*")) },
         onDeleteLut = onDeleteLut,
         onBack = onBack,
-        onOpenCapabilities = onOpenCapabilities,
     )
 }
 
@@ -93,7 +86,6 @@ fun SettingsScreen(
 internal fun SettingsContent(
     settings: SettingsSnapshot,
     lutState: LutUiState,
-    probeError: String?,
     heifSupported: Boolean,
     ultraHdrSupported: Boolean,
     versionName: String,
@@ -101,7 +93,6 @@ internal fun SettingsContent(
     onImportLutClick: () -> Unit,
     onDeleteLut: (String) -> Unit,
     onBack: () -> Unit,
-    onOpenCapabilities: () -> Unit,
 ) {
     var pendingRemoval by remember { mutableStateOf<LutEntry?>(null) }
     Column(
@@ -117,8 +108,15 @@ internal fun SettingsContent(
 
             SectionTitle(stringResource(R.string.settings_section_capture))
             ToggleRow(
+                label = stringResource(R.string.settings_grid),
+                description = null,
+                checked = settings.gridEnabled,
+                onCheckedChange = { enabled -> onChange { it.copy(gridEnabled = enabled) } },
+            )
+            Hairline()
+            ToggleRow(
                 label = stringResource(R.string.settings_dual),
-                description = stringResource(R.string.settings_dual_desc),
+                description = null,
                 checked = settings.dualCaptureEnabled,
                 onCheckedChange = { enabled -> onChange { it.copy(dualCaptureEnabled = enabled) } },
                 modifier = Modifier.testTag("settings_dual"),
@@ -126,48 +124,33 @@ internal fun SettingsContent(
             Hairline()
             ToggleRow(
                 label = stringResource(R.string.settings_mirror),
-                description = stringResource(R.string.settings_mirror_desc),
+                description = null,
                 checked = settings.mirrorFront,
                 onCheckedChange = { enabled -> onChange { it.copy(mirrorFront = enabled) } },
             )
             Hairline()
             ToggleRow(
-                label = stringResource(R.string.settings_grid),
-                description = stringResource(R.string.settings_grid_desc),
-                checked = settings.gridEnabled,
-                onCheckedChange = { enabled -> onChange { it.copy(gridEnabled = enabled) } },
+                label = stringResource(R.string.settings_watermark),
+                description = null,
+                checked = settings.watermarkEnabled,
+                onCheckedChange = { enabled -> onChange { it.copy(watermarkEnabled = enabled) } },
             )
             Hairline()
             ToggleRow(
                 label = stringResource(R.string.settings_keep_originals),
-                description = stringResource(R.string.settings_keep_originals_desc),
+                description = if (settings.keepOriginals) null else {
+                    stringResource(R.string.settings_keep_originals_off_reason)
+                },
                 checked = settings.keepOriginals,
                 onCheckedChange = { enabled -> onChange { it.copy(keepOriginals = enabled) } },
             )
             Hairline()
 
             Spacer(Modifier.height(Qz.Space.xl))
-            SectionTitle(stringResource(R.string.settings_section_export))
-            if (probeError != null) {
-                Text(
-                    text = stringResource(R.string.settings_probe_error) + " · " + probeError,
-                    color = Qz.Amber,
-                    style = UltraCamTypography.bodyMedium,
-                    modifier = Modifier.padding(vertical = Qz.Space.xs),
-                )
-            }
-            ToggleRow(
-                label = stringResource(R.string.settings_watermark),
-                description = stringResource(R.string.settings_watermark_desc),
-                checked = settings.watermarkEnabled,
-                onCheckedChange = { enabled -> onChange { it.copy(watermarkEnabled = enabled) } },
-            )
-            Hairline()
+            SectionTitle(stringResource(R.string.settings_section_formats))
             ToggleRow(
                 label = stringResource(R.string.settings_heif),
-                description = if (heifSupported) {
-                    stringResource(R.string.settings_heif_desc)
-                } else {
+                description = if (heifSupported) null else {
                     stringResource(R.string.settings_heif_unsupported)
                 },
                 checked = settings.exportHeif,
@@ -177,9 +160,7 @@ internal fun SettingsContent(
             Hairline()
             ToggleRow(
                 label = stringResource(R.string.settings_ultra_hdr),
-                description = if (ultraHdrSupported) {
-                    stringResource(R.string.settings_ultra_hdr_desc)
-                } else {
+                description = if (ultraHdrSupported) null else {
                     stringResource(R.string.settings_ultra_hdr_unsupported)
                 },
                 checked = settings.ultraHdrPreferred,
@@ -187,22 +168,14 @@ internal fun SettingsContent(
                 onCheckedChange = { enabled -> onChange { it.copy(ultraHdrPreferred = enabled) } },
             )
             Hairline()
-            Text(
-                text = stringResource(R.string.settings_formats_note),
-                color = Qz.InkSecondary,
-                style = UltraCamTypography.bodyMedium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = Qz.Space.sm)
-                    .testTag("settings_formats_note"),
-            )
 
             Spacer(Modifier.height(Qz.Space.xl))
-            SectionTitle(stringResource(R.string.settings_section_styles))
+            SectionTitle(stringResource(R.string.settings_section_looks))
             val lutImportLabel = stringResource(R.string.settings_lut_import)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .minimumTouchTarget()
                     .clickable(
                         enabled = !lutState.importing,
                         role = Role.Button,
@@ -221,17 +194,16 @@ internal fun SettingsContent(
                         } else {
                             stringResource(R.string.settings_lut_import)
                         },
-                        color = Qz.Ink,
+                        color = Qz.contentPrimary,
                         style = UltraCamTypography.bodyLarge,
                     )
                     Text(
                         text = stringResource(R.string.settings_lut_import_desc),
-                        color = Qz.InkSecondary,
+                        color = Qz.contentSecondary,
                         style = UltraCamTypography.bodyMedium,
                         modifier = Modifier.padding(top = Qz.Space.xxs),
                     )
                 }
-                Mono(text = "→", color = Qz.InkQuiet, size = Qz.TypeScale.monoLarge)
             }
             Hairline()
             for (entry in lutState.entries) {
@@ -242,13 +214,17 @@ internal fun SettingsContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = entry.displayName, color = Qz.InkSoft, style = UltraCamTypography.bodyMedium)
-                        Mono(text = "LUT ${entry.size}³", color = Qz.InkQuiet)
+                        Text(
+                            text = entry.displayName,
+                            color = Qz.contentSupporting,
+                            style = UltraCamTypography.bodyMedium,
+                        )
+                        Mono(text = ".cube · ${entry.size}³", color = Qz.contentSecondary)
                     }
                     val removeLabel = stringResource(R.string.settings_lut_remove_desc, entry.displayName)
                     Mono(
                         text = stringResource(R.string.settings_lut_remove),
-                        color = Qz.Amber,
+                        color = Qz.statusNeedsHuman,
                         modifier = Modifier
                             .minimumTouchTarget()
                             .clickable(role = Role.Button) { pendingRemoval = entry }
@@ -263,7 +239,7 @@ internal fun SettingsContent(
             if (lutState.message != null) {
                 Mono(
                     text = lutState.message,
-                    color = Qz.Ice,
+                    color = Qz.statusAutomatic,
                     maxLines = Int.MAX_VALUE,
                     modifier = Modifier
                         .padding(top = Qz.Space.xs)
@@ -274,47 +250,42 @@ internal fun SettingsContent(
             if (lutState.error != null) {
                 Text(
                     text = lutState.error,
-                    color = Qz.Amber,
+                    color = Qz.statusNeedsHuman,
                     style = UltraCamTypography.bodyMedium,
                 )
             }
 
             Spacer(Modifier.height(Qz.Space.xl))
-            SectionTitle(stringResource(R.string.settings_section_device))
-            val capabilitiesLabel = stringResource(R.string.settings_open_capabilities)
-            Row(
+            SectionTitle(stringResource(R.string.settings_section_storage))
+            Text(
+                text = stringResource(R.string.settings_storage_photos),
+                color = Qz.contentSupporting,
+                style = UltraCamTypography.bodyLarge,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button, onClick = onOpenCapabilities)
-                    .semantics {
-                        contentDescription = capabilitiesLabel
-                    }
-                    .padding(vertical = Qz.Space.md),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_open_capabilities),
-                    color = Qz.Ink,
-                    style = UltraCamTypography.bodyLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                Mono(text = "→", color = Qz.InkQuiet, size = Qz.TypeScale.monoLarge)
-            }
+                    .padding(vertical = Qz.Space.sm)
+                    .testTag("settings_storage_photos"),
+            )
             Hairline()
+            Text(
+                text = stringResource(R.string.settings_storage_raw_video),
+                color = Qz.contentSupporting,
+                style = UltraCamTypography.bodyLarge,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = Qz.Space.sm)
+                    .testTag("settings_storage_raw_video"),
+            )
 
             Spacer(Modifier.height(Qz.Space.xl))
-            Text(
-                text = stringResource(R.string.settings_about_body),
-                color = Qz.InkSecondary,
-                style = UltraCamTypography.bodyMedium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_about"),
-            )
-            Spacer(Modifier.height(Qz.Space.sm))
+            SectionTitle(stringResource(R.string.settings_section_about))
             Mono(
                 text = "ULTRACAM $versionName · AGPL-3.0",
-                color = Qz.InkSecondary,
+                color = Qz.contentSecondary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = Qz.Space.sm)
+                    .testTag("settings_about"),
             )
             Spacer(Modifier.height(Qz.Space.breath))
         }
@@ -342,9 +313,9 @@ private fun LutRemovalDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("settings_lut_remove_dialog"),
-        containerColor = Qz.Elevated,
-        titleContentColor = Qz.Ink,
-        textContentColor = Qz.InkSupport,
+        containerColor = Qz.mediaSurface,
+        titleContentColor = Qz.contentPrimary,
+        textContentColor = Qz.contentSupporting,
         title = {
             Text(
                 text = stringResource(R.string.settings_lut_remove_title),
@@ -362,7 +333,10 @@ private fun LutRemovalDialog(
                 onClick = onConfirm,
                 modifier = Modifier.testTag("settings_lut_remove_confirm"),
             ) {
-                Text(text = stringResource(R.string.settings_lut_remove_confirm), color = Qz.Amber)
+                Text(
+                    text = stringResource(R.string.settings_lut_remove_confirm),
+                    color = Qz.statusNeedsHuman,
+                )
             }
         },
         dismissButton = {
@@ -370,7 +344,7 @@ private fun LutRemovalDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("settings_lut_remove_cancel"),
             ) {
-                Text(text = stringResource(R.string.action_cancel), color = Qz.InkSoft)
+                Text(text = stringResource(R.string.action_cancel), color = Qz.contentSupporting)
             }
         },
     )
@@ -378,6 +352,6 @@ private fun LutRemovalDialog(
 
 @Composable
 private fun SectionTitle(text: String) {
-    Mono(text = text.uppercase(), color = Qz.InkQuiet)
+    Mono(text = text.uppercase(), color = Qz.contentSecondary)
     Spacer(Modifier.height(Qz.Space.xs))
 }

@@ -4,23 +4,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
 import com.ultracam.app.core.model.SettingsSnapshot
+import com.ultracam.app.core.style.LutEntry
 import com.ultracam.app.ui.theme.UltraCamTheme
 
 @Composable
-private fun SettingsPreview() {
+private fun SettingsPreview(
+    heifSupported: Boolean = true,
+    ultraHdrSupported: Boolean = true,
+    lutState: LutUiState = LutUiState(),
+) {
     UltraCamTheme {
         SettingsContent(
             settings = SettingsSnapshot(),
-            lutState = LutUiState(),
-            probeError = null,
-            heifSupported = true,
-            ultraHdrSupported = true,
+            lutState = lutState,
+            heifSupported = heifSupported,
+            ultraHdrSupported = ultraHdrSupported,
             versionName = "1.0.0",
             onChange = {},
             onImportLutClick = {},
             onDeleteLut = {},
             onBack = {},
-            onOpenCapabilities = {},
         )
     }
 }
@@ -49,7 +52,10 @@ fun settings320ZhFont100Preview() = SettingsPreview()
     backgroundColor = 0xFF000000,
 )
 @Composable
-fun settings320EnFont130Preview() = SettingsPreview()
+fun settings320EnFont130Preview() = SettingsPreview(
+    heifSupported = false,
+    ultraHdrSupported = false,
+)
 
 @PreviewTest
 @Preview(
@@ -81,14 +87,25 @@ fun settings360ZhFont130Preview() = SettingsPreview()
 @Preview(
     name = "412dp zh font 1.0",
     widthDp = 412,
-    heightDp = 800,
+    heightDp = 1200,
     fontScale = 1.0f,
     locale = "zh-rCN",
     showBackground = true,
     backgroundColor = 0xFF000000,
 )
 @Composable
-fun settings412ZhFont100Preview() = SettingsPreview()
+fun settings412ZhFont100Preview() = SettingsPreview(
+    lutState = LutUiState(
+        entries = listOf(
+            LutEntry(
+                id = "city-night",
+                displayName = "City Night 65",
+                size = 65,
+                importedAtMillis = 0,
+            ),
+        ),
+    ),
+)
 
 @PreviewTest
 @Preview(

@@ -457,7 +457,6 @@ class CaptureInteractionTest {
                     onRaw = {},
                     onOpenGallery = {},
                     onOpenSettings = {},
-                    onOpenCapabilities = {},
                     onDismissError = onDismissError,
                     onDismissNote = {},
                     onRetry = onRetry,

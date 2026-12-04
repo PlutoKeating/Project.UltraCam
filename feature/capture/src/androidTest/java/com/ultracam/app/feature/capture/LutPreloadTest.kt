@@ -88,7 +88,6 @@ class LutPreloadTest {
                     viewModel = viewModel,
                     onOpenGallery = {},
                     onOpenSettings = {},
-                    onOpenCapabilities = {},
                 )
             }
         }
@@ -135,7 +134,6 @@ class LutPreloadTest {
                     viewModel = viewModel,
                     onOpenGallery = {},
                     onOpenSettings = {},
-                    onOpenCapabilities = {},
                 )
             }
         }
