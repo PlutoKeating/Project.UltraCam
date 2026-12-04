@@ -27,7 +27,7 @@ private val readOnlyState = DetailUiState(
 
 private val errorState = DetailUiState(
     loading = false,
-    canReEdit = true,
+    canReEdit = false,
     error = "Could not load this photo",
     errorRetryable = true,
 )
@@ -89,3 +89,24 @@ fun detail320EnReadOnlyPreview() = DetailPreview(readOnlyState)
 )
 @Composable
 fun detail360EnErrorPreview() = DetailPreview(errorState)
+
+@PreviewTest
+@Preview(
+    name = "360dp en font 1.0 delete confirmation",
+    widthDp = 360,
+    heightDp = 740,
+    fontScale = 1.0f,
+    locale = "en",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun detail360EnDeleteConfirmationPreview() {
+    UltraCamTheme {
+        DeletePhotoDialog(
+            confirmEnabled = true,
+            onDismiss = {},
+            onConfirm = {},
+        )
+    }
+}

@@ -153,7 +153,7 @@
     <string name="detail_title">照片</string>
     <string name="detail_loading">正在载入</string>
     <string name="detail_missing">照片已不可读</string>
-    <string name="detail_no_original">这张照片缺少原图，只能查看</string>
+    <string name="detail_no_original">缺少原图，无法再编辑</string>
     <string name="detail_load_failed">照片载入失败</string>
     <string name="detail_render_failed">渲染失败</string>
     <string name="detail_save_failed">保存失败</string>

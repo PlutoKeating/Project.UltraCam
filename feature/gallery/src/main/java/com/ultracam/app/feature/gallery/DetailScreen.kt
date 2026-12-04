@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,8 +62,7 @@ import com.ultracam.app.ui.components.Glyph
 import com.ultracam.app.ui.components.GlyphIcon
 import com.ultracam.app.ui.components.Hairline
 import com.ultracam.app.ui.components.Mono
-import com.ultracam.app.ui.components.ScreenHeader
-import com.ultracam.app.ui.components.SegmentedRow
+import com.ultracam.app.ui.components.ModeSelector
 import com.ultracam.app.ui.components.SkipFirstResumeEffect
 import com.ultracam.app.ui.components.SliderRow
 import com.ultracam.app.ui.components.StyleStrip
@@ -488,44 +486,28 @@ internal fun DetailContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Qz.Void),
+            .background(Qz.mediaSurface),
     ) {
-        ScreenHeader(
-            title = stringResource(R.string.detail_title),
+        DetailToolbar(
             onBack = onBack,
-            action = {
-                Row {
-                    CircleButton(
-                        onClick = onShare,
-                        label = stringResource(R.string.action_share),
-                        size = 36,
-                    ) {
-                        GlyphIcon(Glyph.SHARE, color = Qz.InkSoft, size = 16.dp)
-                    }
-                    Spacer(Modifier.width(Qz.Space.xs))
-                    CircleButton(
-                        onClick = { confirmDelete = true },
-                        label = stringResource(R.string.action_delete),
-                        size = 36,
-                        modifier = Modifier.testTag("detail_delete"),
-                        enabled = !state.deleting,
-                    ) {
-                        GlyphIcon(Glyph.TRASH, color = Qz.Amber, size = 16.dp)
-                    }
-                }
-            },
+            onShare = onShare,
+            onDelete = { confirmDelete = true },
+            deleteEnabled = !state.deleting,
         )
 
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(Qz.Space.md),
+                .padding(horizontal = Qz.Space.xs, vertical = Qz.Space.xxs),
             contentAlignment = Alignment.Center,
         ) {
             val preview = state.preview
             when {
-                state.loading -> Mono(text = stringResource(R.string.detail_loading), color = Qz.Ice)
+                state.loading -> Mono(
+                    text = stringResource(R.string.detail_loading),
+                    color = Qz.statusAutomatic,
+                )
                 preview != null -> Image(
                     bitmap = preview.asImageBitmap(),
                     contentDescription = stringResource(R.string.detail_title),
@@ -535,131 +517,38 @@ internal fun DetailContent(
                 state.error != null -> Spacer(Modifier.fillMaxSize())
                 else -> Mono(
                     text = stringResource(R.string.detail_missing),
-                    color = Qz.Amber,
+                    color = Qz.statusNeedsHuman,
                     modifier = Modifier.testTag("detail_missing"),
                 )
             }
         }
 
-        Hairline()
-        DetailStyleStrip(
+        DetailFeedback(
             state = state,
-            enabled = canEdit,
-            onSelect = onSelectStyle,
+            onRetry = onRetry,
+            onDismissError = onDismissError,
         )
-        Column(modifier = Modifier.padding(horizontal = Qz.Space.md)) {
-            SliderRow(
-                label = stringResource(R.string.style_intensity),
-                value = state.style.intensity,
-                formatted = "${(state.style.intensity * 100).toInt()}%",
-                onValueChange = onIntensity,
-                modifier = Modifier.testTag("detail_intensity"),
-                enabled = canEdit,
+
+        if (canEdit) {
+            DetailEditDock(
+                state = state,
+                onSelectStyle = onSelectStyle,
+                onIntensity = onIntensity,
+                onLayoutPreset = onLayoutPreset,
+                onSwapPrimary = onSwapPrimary,
+                onSaveAsNew = onSaveAsNew,
             )
-            Column(
+        } else if (state.error == null) {
+            Hairline()
+            Text(
+                text = stringResource(R.string.detail_no_original),
+                color = Qz.contentSupporting,
+                style = UltraCamTypography.bodyMedium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = Qz.Space.xs),
-                verticalArrangement = Arrangement.spacedBy(Qz.Space.xs),
-            ) {
-                SegmentedRow(
-                    options = listOf(
-                        stringResource(R.string.layout_pip),
-                        stringResource(R.string.layout_top_bottom),
-                        stringResource(R.string.layout_left_right),
-                        stringResource(R.string.layout_blend),
-                    ),
-                    selectedIndex = CompositeLayout.PRESET_ORDER.indexOf(state.layout.preset),
-                    onSelect = { onLayoutPreset(CompositeLayout.PRESET_ORDER[it]) },
-                    modifier = Modifier.testTag("detail_layout"),
-                    enabled = canEdit,
-                )
-                val swapLabel = stringResource(R.string.action_swap_primary)
-                val currentPrimary = if (state.layout.primaryIsBack) {
-                    stringResource(R.string.swap_back)
-                } else {
-                    stringResource(R.string.swap_front)
-                }
-                Mono(
-                    text = currentPrimary,
-                    color = if (canEdit) Qz.InkSecondary else Qz.InkQuiet,
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .minimumTouchTarget()
-                        .clickable(enabled = canEdit, role = Role.Button, onClick = onSwapPrimary)
-                        .semantics {
-                            contentDescription = "$swapLabel · $currentPrimary"
-                        }
-                        .testTag("detail_swap"),
-                )
-            }
-            if (!canEdit && state.error == null) {
-                Text(
-                    text = stringResource(R.string.detail_no_original),
-                    color = Qz.InkSecondary,
-                    style = UltraCamTypography.bodyMedium,
-                    modifier = Modifier.testTag("detail_read_only"),
-                )
-            }
-            if (state.saved) {
-                Text(
-                    text = stringResource(R.string.detail_saved),
-                    color = Qz.Ice,
-                    style = UltraCamTypography.bodyMedium,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-            val error = state.error
-            if (error != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = error,
-                        color = Qz.Amber,
-                        style = UltraCamTypography.bodyMedium,
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics { liveRegion = LiveRegionMode.Polite }
-                            .testTag("detail_error"),
-                    )
-                    if (state.errorRetryable) {
-                        DetailRetryAction(onRetry = onRetry)
-                    } else {
-                        DetailDismissAction(onDismiss = onDismissError)
-                    }
-                }
-            }
-            Spacer(Modifier.height(Qz.Space.xs))
-            val saveEnabled = canEdit && !state.saving && !state.deleting
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .background(
-                        if (saveEnabled) Qz.Ink else Qz.Ink.copy(alpha = 0.10f),
-                        RoundedCornerShape(Qz.Radius.sm),
-                    )
-                    .clickable(
-                        enabled = saveEnabled,
-                        role = Role.Button,
-                        onClick = onSaveAsNew,
-                    )
-                    .testTag("detail_save"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = if (state.saving) {
-                        stringResource(R.string.detail_saving)
-                    } else {
-                        stringResource(R.string.detail_save_as_new)
-                    },
-                    color = if (saveEnabled) Qz.Void else Qz.InkQuiet,
-                    style = UltraCamTypography.labelLarge,
-                )
-            }
-            Spacer(Modifier.height(Qz.Space.lg))
+                    .padding(horizontal = Qz.Space.md, vertical = Qz.Space.lg)
+                    .testTag("detail_read_only"),
+            )
         }
     }
 
@@ -676,11 +565,181 @@ internal fun DetailContent(
 }
 
 @Composable
+private fun DetailToolbar(
+    onBack: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+    deleteEnabled: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircleButton(
+            onClick = onBack,
+            label = stringResource(R.string.action_back),
+            size = 36,
+            modifier = Modifier.testTag("screen_header_back"),
+        ) {
+            GlyphIcon(Glyph.BACK, color = Qz.contentBody, size = 16.dp)
+        }
+        Row {
+            CircleButton(
+                onClick = onShare,
+                label = stringResource(R.string.action_share),
+                size = 36,
+                modifier = Modifier.testTag("detail_share"),
+            ) {
+                GlyphIcon(Glyph.SHARE, color = Qz.contentBody, size = 16.dp)
+            }
+            Spacer(Modifier.width(Qz.Space.xs))
+            CircleButton(
+                onClick = onDelete,
+                label = stringResource(R.string.action_delete),
+                size = 36,
+                modifier = Modifier.testTag("detail_delete"),
+                enabled = deleteEnabled,
+            ) {
+                GlyphIcon(Glyph.TRASH, color = Qz.statusNeedsHuman, size = 16.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailFeedback(
+    state: DetailUiState,
+    onRetry: () -> Unit,
+    onDismissError: () -> Unit,
+) {
+    if (state.saved) {
+        Text(
+            text = stringResource(R.string.detail_saved),
+            color = Qz.statusAutomatic,
+            style = UltraCamTypography.bodyMedium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+    val error = state.error ?: return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = error,
+            color = Qz.statusNeedsHuman,
+            style = UltraCamTypography.bodyMedium,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("detail_error"),
+        )
+        if (state.errorRetryable) {
+            DetailRetryAction(onRetry = onRetry)
+        } else {
+            DetailDismissAction(onDismiss = onDismissError)
+        }
+    }
+}
+
+@Composable
+private fun DetailEditDock(
+    state: DetailUiState,
+    onSelectStyle: (com.ultracam.app.core.model.StylePreset) -> Unit,
+    onIntensity: (Float) -> Unit,
+    onLayoutPreset: (LayoutPreset) -> Unit,
+    onSwapPrimary: () -> Unit,
+    onSaveAsNew: () -> Unit,
+) {
+    Hairline()
+    DetailStyleStrip(state = state, onSelect = onSelectStyle)
+    Column(modifier = Modifier.padding(horizontal = Qz.Space.md)) {
+        SliderRow(
+            label = stringResource(R.string.style_intensity),
+            value = state.style.intensity,
+            formatted = "${(state.style.intensity * 100).toInt()}%",
+            onValueChange = onIntensity,
+            modifier = Modifier.testTag("detail_intensity"),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = Qz.Space.xs),
+            verticalArrangement = Arrangement.spacedBy(Qz.Space.xs),
+        ) {
+            ModeSelector(
+                options = listOf(
+                    stringResource(R.string.layout_pip),
+                    stringResource(R.string.layout_top_bottom),
+                    stringResource(R.string.layout_left_right),
+                    stringResource(R.string.layout_blend),
+                ),
+                selectedIndex = CompositeLayout.PRESET_ORDER.indexOf(state.layout.preset),
+                onSelect = { onLayoutPreset(CompositeLayout.PRESET_ORDER[it]) },
+                modifier = Modifier.testTag("detail_layout"),
+            )
+            val swapLabel = stringResource(R.string.action_swap_primary)
+            val currentPrimary = if (state.layout.primaryIsBack) {
+                stringResource(R.string.swap_back)
+            } else {
+                stringResource(R.string.swap_front)
+            }
+            Mono(
+                text = currentPrimary,
+                color = Qz.contentSecondary,
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .minimumTouchTarget()
+                    .clickable(role = Role.Button, onClick = onSwapPrimary)
+                    .semantics { contentDescription = "$swapLabel · $currentPrimary" }
+                    .testTag("detail_swap"),
+            )
+        }
+        val saveEnabled = !state.saving && !state.deleting
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(Qz.controlMinimum)
+                .background(
+                    color = if (saveEnabled) Qz.contentPrimary else Qz.mediaElevated,
+                    shape = Qz.primaryActionShape,
+                )
+                .clickable(
+                    enabled = saveEnabled,
+                    role = Role.Button,
+                    onClick = onSaveAsNew,
+                )
+                .testTag("detail_save"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = if (state.saving) {
+                    stringResource(R.string.detail_saving)
+                } else {
+                    stringResource(R.string.detail_save_as_new)
+                },
+                color = if (saveEnabled) Qz.mediaSurface else Qz.contentDisabled,
+                style = UltraCamTypography.labelLarge,
+            )
+        }
+        Spacer(Modifier.height(Qz.Space.lg))
+    }
+}
+
+@Composable
 private fun DetailRetryAction(onRetry: () -> Unit) {
     val label = stringResource(R.string.action_retry)
     Mono(
         text = label,
-        color = Qz.Ice,
+        color = Qz.statusAutomatic,
         modifier = Modifier
             .minimumTouchTarget()
             .clickable(role = Role.Button, onClick = onRetry)
@@ -695,7 +754,7 @@ private fun DetailDismissAction(onDismiss: () -> Unit) {
     val label = stringResource(R.string.action_dismiss)
     Mono(
         text = label,
-        color = Qz.Ice,
+        color = Qz.statusAutomatic,
         modifier = Modifier
             .minimumTouchTarget()
             .clickable(role = Role.Button, onClick = onDismiss)
@@ -706,7 +765,7 @@ private fun DetailDismissAction(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun DeletePhotoDialog(
+internal fun DeletePhotoDialog(
     confirmEnabled: Boolean,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
@@ -714,9 +773,9 @@ private fun DeletePhotoDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("detail_delete_dialog"),
-        containerColor = Qz.Elevated,
-        titleContentColor = Qz.Ink,
-        textContentColor = Qz.InkSupport,
+        containerColor = Qz.mediaElevated,
+        titleContentColor = Qz.contentPrimary,
+        textContentColor = Qz.contentSupporting,
         title = {
             Text(
                 text = stringResource(R.string.detail_delete_title),
@@ -735,7 +794,7 @@ private fun DeletePhotoDialog(
                 enabled = confirmEnabled,
                 modifier = Modifier.testTag("detail_delete_confirm"),
             ) {
-                Text(text = stringResource(R.string.detail_delete_confirm), color = Qz.Amber)
+                Text(text = stringResource(R.string.detail_delete_confirm), color = Qz.statusNeedsHuman)
             }
         },
         dismissButton = {
@@ -743,7 +802,7 @@ private fun DeletePhotoDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("detail_delete_cancel"),
             ) {
-                Text(text = stringResource(R.string.action_cancel), color = Qz.InkSoft)
+                Text(text = stringResource(R.string.action_cancel), color = Qz.contentBody)
             }
         },
     )

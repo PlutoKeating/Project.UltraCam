@@ -5,9 +5,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -84,7 +88,35 @@ class GallerySafetyTest {
     }
 
     @Test
-    fun readOnlyDetailDisablesEveryEditControl() {
+    fun editableDetailKeepsToolbarAndInlineDockInTaskOrder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        renderDetail(state = DetailUiState(loading = false, canReEdit = true))
+
+        composeRule.onNodeWithText(context.getString(R.string.detail_title)).assertDoesNotExist()
+        listOf(R.string.action_back, R.string.action_share, R.string.action_delete).forEach { label ->
+            composeRule.onNodeWithContentDescription(context.getString(label)).assertExists()
+        }
+
+        val orderedTags = listOf(
+            "detail_style_strip",
+            "detail_intensity",
+            "detail_layout",
+            "detail_swap",
+            "detail_save",
+        )
+        val tops = orderedTags.map { tag ->
+            composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+        }
+        assertTrue(
+            "edit dock order must be Style → Intensity → Layout → Primary → Save",
+            tops.zipWithNext().all { (first, second) -> first < second },
+        )
+        composeRule.onAllNodesWithText(context.getString(R.string.detail_save_as_new)).assertCountEquals(1)
+    }
+
+    @Test
+    fun readOnlyDetailDoesNotComposeAnyEditControl() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
         renderDetail(state = DetailUiState(loading = false, canReEdit = false))
 
         listOf(
@@ -94,11 +126,13 @@ class GallerySafetyTest {
             "detail_swap",
             "detail_save",
         ).forEach { tag ->
-            composeRule.onNodeWithTag(tag).assertIsNotEnabled()
+            composeRule.onAllNodesWithTag(tag).assertCountEquals(0)
         }
-        composeRule.onNodeWithTag("detail_read_only").assertExists()
-        // 查看/分享/删除仍然可用：只读不等于把整页锁死。
-        composeRule.onNodeWithTag("detail_delete").assertExists()
+        composeRule.onNodeWithTag("detail_read_only")
+            .assertTextEquals(context.getString(R.string.detail_no_original))
+        composeRule.onAllNodesWithText(context.getString(R.string.detail_save_as_new)).assertCountEquals(0)
+        composeRule.onNodeWithContentDescription(context.getString(R.string.action_share)).assertExists()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.action_delete)).assertExists()
     }
 
     @Test

@@ -153,7 +153,7 @@
     <string name="detail_title">Photo</string>
     <string name="detail_loading">Loading</string>
     <string name="detail_missing">Photo is no longer readable</string>
-    <string name="detail_no_original">No original frames kept for this photo, view only</string>
+    <string name="detail_no_original">Original frames are missing. Editing is unavailable.</string>
     <string name="detail_load_failed">Could not load this photo</string>
     <string name="detail_render_failed">Rendering failed</string>
     <string name="detail_save_failed">Save failed</string>
