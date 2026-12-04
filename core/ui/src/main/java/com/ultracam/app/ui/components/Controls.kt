@@ -46,12 +46,20 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ultracam.app.core.model.StylePreset
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
+
+internal object StyleStripVisualContract {
+    val fallbackDotSize = Qz.led
+    val selectedRingSize = 32.dp
+    val selectedFallbackColor = Qz.statusAutomatic
+    val unselectedFallbackColor = Qz.contentPrimary.copy(alpha = 0.22f)
+}
 
 /** 发丝线滑杆：白色 14% 轨道 + 白点，已选段用冰蓝。 */
 @Composable
@@ -367,24 +375,31 @@ fun StyleStrip(
                                 contentDescription = null,
                                 modifier = Modifier
                                     .size(26.dp)
-                                    .clip(contract.selectedShape),
+                                    .clip(contract.selectedShape)
+                                    .testTag("style_thumbnail_${preset.id}"),
                                 contentScale = ContentScale.Crop,
                             )
                         } else {
                             Box(
                                 Modifier
-                                    .size(18.dp)
+                                    .size(StyleStripVisualContract.fallbackDotSize)
                                     .clip(contract.selectedShape)
                                     .background(
-                                        Qz.contentPrimary.copy(alpha = if (selected) 0.9f else 0.22f),
-                                    ),
+                                        when {
+                                            !enabled -> Qz.contentDisabled
+                                            selected -> StyleStripVisualContract.selectedFallbackColor
+                                            else -> StyleStripVisualContract.unselectedFallbackColor
+                                        },
+                                    )
+                                    .testTag("style_fallback_${preset.id}"),
                             )
                         }
                         if (selected) {
                             Box(
                                 Modifier
-                                    .size(32.dp)
-                                    .border(Qz.Stroke.hair, selectionColor, contract.selectedShape),
+                                    .size(StyleStripVisualContract.selectedRingSize)
+                                    .border(Qz.Stroke.hair, selectionColor, contract.selectedShape)
+                                    .testTag("style_selected_ring_${preset.id}"),
                             )
                         }
                     }

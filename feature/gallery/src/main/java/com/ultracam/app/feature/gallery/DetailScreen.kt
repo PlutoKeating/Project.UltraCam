@@ -524,22 +524,22 @@ internal fun DetailContent(
                             onRetry = onRetry,
                             onDismissError = onDismissError,
                         )
-                        Column(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = false)
-                                .verticalScroll(rememberScrollState())
+                                .weight(1f)
                                 .testTag("detail_edit_dock"),
                         ) {
-                            DetailEditDock(
+                            DetailScrollableControls(
                                 state = state,
+                                firstSectionMinimumHeight = maxHeight,
                                 onSelectStyle = onSelectStyle,
                                 onIntensity = onIntensity,
                                 onLayoutPreset = onLayoutPreset,
                                 onSwapPrimary = onSwapPrimary,
-                                onSaveAsNew = onSaveAsNew,
                             )
                         }
+                        DetailSaveAction(state = state, onSaveAsNew = onSaveAsNew)
                     }
                 } else {
                     DetailFeedback(
@@ -696,28 +696,51 @@ private fun DetailFeedback(
 }
 
 @Composable
-private fun DetailEditDock(
+private fun DetailScrollableControls(
     state: DetailUiState,
+    firstSectionMinimumHeight: androidx.compose.ui.unit.Dp,
     onSelectStyle: (com.ultracam.app.core.model.StylePreset) -> Unit,
     onIntensity: (Float) -> Unit,
     onLayoutPreset: (LayoutPreset) -> Unit,
     onSwapPrimary: () -> Unit,
-    onSaveAsNew: () -> Unit,
 ) {
-    Hairline()
-    DetailStyleStrip(state = state, onSelect = onSelectStyle)
-    Column(modifier = Modifier.padding(horizontal = Qz.Space.md)) {
-        SliderRow(
-            label = stringResource(R.string.style_intensity),
-            value = state.style.intensity,
-            formatted = "${(state.style.intensity * 100).toInt()}%",
-            onValueChange = onIntensity,
-            modifier = Modifier.testTag("detail_intensity"),
-        )
+    val fitsStyleAndIntensity = firstSectionMinimumHeight >= Qz.controlMinimum * 4
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = Qz.Space.xs),
+                .heightIn(min = firstSectionMinimumHeight),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column {
+                DetailStyleStrip(state = state, onSelect = onSelectStyle)
+                if (fitsStyleAndIntensity) {
+                    DetailIntensity(state = state, onIntensity = onIntensity)
+                }
+            }
+            Hairline()
+        }
+
+        if (!fitsStyleAndIntensity) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = firstSectionMinimumHeight),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                DetailIntensity(state = state, onIntensity = onIntensity)
+                Hairline()
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
             verticalArrangement = Arrangement.spacedBy(Qz.Space.xs),
         ) {
             ModeSelector(
@@ -748,34 +771,58 @@ private fun DetailEditDock(
                     .testTag("detail_swap"),
             )
         }
-        val saveEnabled = !state.saving && !state.deleting
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(Qz.controlMinimum)
-                .background(
-                    color = if (saveEnabled) Qz.contentPrimary else Qz.mediaElevated,
-                    shape = Qz.primaryActionShape,
-                )
-                .clickable(
-                    enabled = saveEnabled,
-                    role = Role.Button,
-                    onClick = onSaveAsNew,
-                )
-                .testTag("detail_save"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = if (state.saving) {
-                    stringResource(R.string.detail_saving)
-                } else {
-                    stringResource(R.string.detail_save_as_new)
-                },
-                color = if (saveEnabled) Qz.mediaSurface else Qz.contentDisabled,
-                style = UltraCamTypography.labelLarge,
+    }
+}
+
+@Composable
+private fun DetailIntensity(
+    state: DetailUiState,
+    onIntensity: (Float) -> Unit,
+) {
+    Column(modifier = Modifier.padding(horizontal = Qz.Space.md)) {
+        SliderRow(
+            label = stringResource(R.string.style_intensity),
+            value = state.style.intensity,
+            formatted = "${(state.style.intensity * 100).toInt()}%",
+            onValueChange = onIntensity,
+            modifier = Modifier.testTag("detail_intensity"),
+        )
+    }
+}
+
+@Composable
+private fun DetailSaveAction(
+    state: DetailUiState,
+    onSaveAsNew: () -> Unit,
+) {
+    val saveEnabled = !state.saving && !state.deleting
+    Hairline()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs)
+            .height(Qz.controlMinimum)
+            .background(
+                color = if (saveEnabled) Qz.contentPrimary else Qz.mediaElevated,
+                shape = Qz.primaryActionShape,
             )
-        }
-        Spacer(Modifier.height(Qz.Space.lg))
+            .clickable(
+                enabled = saveEnabled,
+                role = Role.Button,
+                onClick = onSaveAsNew,
+            )
+            .testTag("detail_save"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (state.saving) {
+                stringResource(R.string.detail_saving)
+            } else {
+                stringResource(R.string.detail_save_as_new)
+            },
+            color = if (saveEnabled) Qz.mediaSurface else Qz.contentDisabled,
+            style = UltraCamTypography.labelLarge,
+        )
     }
 }
 

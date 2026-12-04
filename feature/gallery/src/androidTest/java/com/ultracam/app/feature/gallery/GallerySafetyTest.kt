@@ -205,7 +205,7 @@ class GallerySafetyTest {
     }
 
     @Test
-    fun narrowEditableDetailKeepsPhotoLargerThanScrollableDock() {
+    fun narrowEditableDetailKeepsSaveFixedWhileControlsScroll() {
         val saves = AtomicInteger(0)
         composeRule.setContent {
             val density = LocalDensity.current
@@ -240,15 +240,34 @@ class GallerySafetyTest {
 
         val photoHeight = composeRule.onNodeWithTag("detail_photo_viewport")
             .fetchSemanticsNode().boundsInRoot.height
-        val dockHeight = composeRule.onNodeWithTag("detail_edit_dock")
+        val editorHeight = composeRule.onNodeWithTag("detail_editor_region")
             .fetchSemanticsNode().boundsInRoot.height
-        assertTrue("photo viewport must remain larger than the edit dock", photoHeight > dockHeight)
+        assertTrue("photo viewport must remain larger than the editor", photoHeight > editorHeight)
 
-        composeRule.onNodeWithTag("detail_save")
-            .performScrollTo()
+        val initialSaveBounds = composeRule.onNodeWithTag("detail_save")
             .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        composeRule.onNodeWithTag("detail_save")
             .performClick()
         assertEquals(1, saves.get())
+
+        val dockBounds = composeRule.onNodeWithTag("detail_edit_dock")
+            .fetchSemanticsNode().boundsInRoot
+        val initialLayoutBounds = composeRule.onNodeWithTag("detail_layout")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "initial viewport must end on a complete section boundary",
+            initialLayoutBounds.top >= dockBounds.bottom,
+        )
+
+        composeRule.onNodeWithTag("detail_swap")
+            .performScrollTo()
+            .assertIsDisplayed()
+        val scrolledSaveBounds = composeRule.onNodeWithTag("detail_save")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(initialSaveBounds.top, scrolledSaveBounds.top, 0.5f)
+        assertEquals(initialSaveBounds.bottom, scrolledSaveBounds.bottom, 0.5f)
     }
 
     @Test
@@ -288,8 +307,10 @@ class GallerySafetyTest {
             }
         }
 
-        composeRule.onNodeWithTag("detail_save")
+        composeRule.onNodeWithTag("detail_swap")
             .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_save")
             .assertIsDisplayed()
             .performClick()
         assertEquals(1, saves.get())
@@ -302,7 +323,7 @@ class GallerySafetyTest {
 
         val photoHeight = composeRule.onNodeWithTag("detail_photo_viewport")
             .fetchSemanticsNode().boundsInRoot.height
-        val dockHeight = composeRule.onNodeWithTag("detail_edit_dock")
+        val dockHeight = composeRule.onNodeWithTag("detail_editor_region")
             .fetchSemanticsNode().boundsInRoot.height
         assertTrue("error rail must keep the photo larger than the dock", photoHeight > dockHeight)
 
@@ -311,7 +332,7 @@ class GallerySafetyTest {
         }
         composeRule.onNodeWithTag("detail_error").assertIsDisplayed().assertTextEquals("删除失败")
         composeRule.onNodeWithTag("detail_dismiss").assertIsDisplayed()
-        composeRule.onNodeWithTag("detail_save").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_save").assertIsDisplayed()
     }
 
     @Test

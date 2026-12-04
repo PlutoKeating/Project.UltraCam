@@ -7,8 +7,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -84,10 +86,11 @@ class SharedComponentContractTest {
     @Test
     fun styleStripKeepsRadioSelectionAnd48DpFloor() {
         val preset = StylePreset("quiet", "安静", "Quiet", "安静", "Quiet")
+        val alternate = StylePreset("warm", "温暖", "Warm", "温暖", "Warm")
         composeRule.setContent {
             UltraCamTheme {
                 StyleStrip(
-                    presets = listOf(preset),
+                    presets = listOf(preset, alternate),
                     selectedId = preset.id,
                     chinese = false,
                     onSelect = {},
@@ -100,6 +103,16 @@ class SharedComponentContractTest {
             .assertIsSelected()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
+
+        composeRule.onNodeWithTag("style_fallback_quiet", useUnmergedTree = true)
+            .assertWidthIsEqualTo(6.dp)
+            .assertHeightIsEqualTo(6.dp)
+        composeRule.onNodeWithTag("style_selected_ring_quiet", useUnmergedTree = true)
+            .assertWidthIsEqualTo(32.dp)
+            .assertHeightIsEqualTo(32.dp)
+        composeRule.onNodeWithTag("style_fallback_warm", useUnmergedTree = true)
+            .assertWidthIsEqualTo(6.dp)
+            .assertHeightIsEqualTo(6.dp)
     }
 
     @Test

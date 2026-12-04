@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.ultracam.app.ui.components.SharedComponentContracts
+import com.ultracam.app.ui.components.StyleStripVisualContract
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -175,6 +176,16 @@ class QzSemanticTokenTest {
             assertTrue(minimumHeight >= 48.dp)
             assertEquals(Qz.selectedControlColor, selectedColor)
             assertEquals(CircleShape, selectedShape)
+        }
+    }
+
+    @Test
+    fun styleStripFallbackUsesStatusDotsInsteadOfSolidDiscs() {
+        with(StyleStripVisualContract) {
+            assertEquals(6.dp, fallbackDotSize)
+            assertEquals(32.dp, selectedRingSize)
+            assertEquals(Qz.statusAutomatic, selectedFallbackColor)
+            assertEquals(Qz.contentPrimary.copy(alpha = 0.22f), unselectedFallbackColor)
         }
     }
 

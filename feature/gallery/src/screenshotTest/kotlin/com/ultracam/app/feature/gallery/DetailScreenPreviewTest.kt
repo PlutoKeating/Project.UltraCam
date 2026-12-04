@@ -74,7 +74,7 @@ fun detail412ZhEditablePreview() = DetailPreview(editableState)
 
 @PreviewTest
 @Preview(
-    name = "320dp en font 1.3 editable",
+    name = "320dp en font 1.3 sticky save",
     widthDp = 320,
     heightDp = 640,
     fontScale = 1.3f,
@@ -83,7 +83,7 @@ fun detail412ZhEditablePreview() = DetailPreview(editableState)
     backgroundColor = 0xFF000000,
 )
 @Composable
-fun detail320EnEditablePreview() = DetailPreview(editableState)
+fun detail320EnEditableStickySavePreview() = DetailPreview(editableState)
 
 @PreviewTest
 @Preview(
