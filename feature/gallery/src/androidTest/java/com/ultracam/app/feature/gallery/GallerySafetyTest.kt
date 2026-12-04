@@ -4,8 +4,11 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -15,7 +18,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -133,6 +139,156 @@ class GallerySafetyTest {
         composeRule.onAllNodesWithText(context.getString(R.string.detail_save_as_new)).assertCountEquals(0)
         composeRule.onNodeWithContentDescription(context.getString(R.string.action_share)).assertExists()
         composeRule.onNodeWithContentDescription(context.getString(R.string.action_delete)).assertExists()
+    }
+
+    @Test
+    fun readOnlyNoticeAppearsOnlyAfterLoadingFinishes() {
+        val state = mutableStateOf(DetailUiState())
+        composeRule.setContent {
+            UltraCamTheme {
+                DetailContent(
+                    state = state.value,
+                    onBack = {},
+                    onShare = {},
+                    onDelete = {},
+                    onRetry = {},
+                    onDismissError = {},
+                    onSelectStyle = {},
+                    onIntensity = {},
+                    onLayoutPreset = {},
+                    onSwapPrimary = {},
+                    onSaveAsNew = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("detail_read_only").assertDoesNotExist()
+        composeRule.onNodeWithTag("detail_missing").assertDoesNotExist()
+
+        composeRule.runOnIdle {
+            state.value = state.value.copy(loading = false)
+        }
+        composeRule.onNodeWithTag("detail_read_only").assertExists()
+    }
+
+    @Test
+    fun savingDisablesDeleteAndAnOpenConfirmationCannotDelete() {
+        val state = mutableStateOf(DetailUiState(loading = false, canReEdit = true))
+        val deletes = AtomicInteger(0)
+        composeRule.setContent {
+            UltraCamTheme {
+                DetailContent(
+                    state = state.value,
+                    onBack = {},
+                    onShare = {},
+                    onDelete = { deletes.incrementAndGet() },
+                    onRetry = {},
+                    onDismissError = {},
+                    onSelectStyle = {},
+                    onIntensity = {},
+                    onLayoutPreset = {},
+                    onSwapPrimary = {},
+                    onSaveAsNew = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("detail_delete").performClick()
+        composeRule.onNodeWithTag("detail_delete_dialog").assertExists()
+
+        composeRule.runOnIdle {
+            state.value = state.value.copy(saving = true)
+        }
+        composeRule.onNodeWithTag("detail_delete").assertIsNotEnabled()
+        composeRule.onNodeWithTag("detail_delete_confirm").assertIsNotEnabled()
+        assertEquals("saving must not invoke delete", 0, deletes.get())
+    }
+
+    @Test
+    fun narrowEditableDetailKeepsPhotoLargerThanScrollableDock() {
+        val saves = AtomicInteger(0)
+        composeRule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.3f)) {
+                UltraCamTheme {
+                    Box(Modifier.width(320.dp).height(640.dp)) {
+                        DetailContent(
+                            state = DetailUiState(
+                                loading = false,
+                                preview = android.graphics.Bitmap.createBitmap(
+                                    240,
+                                    320,
+                                    android.graphics.Bitmap.Config.ARGB_8888,
+                                ),
+                                canReEdit = true,
+                            ),
+                            onBack = {},
+                            onShare = {},
+                            onDelete = {},
+                            onRetry = {},
+                            onDismissError = {},
+                            onSelectStyle = {},
+                            onIntensity = {},
+                            onLayoutPreset = {},
+                            onSwapPrimary = {},
+                            onSaveAsNew = { saves.incrementAndGet() },
+                        )
+                    }
+                }
+            }
+        }
+
+        val photoHeight = composeRule.onNodeWithTag("detail_photo_viewport")
+            .fetchSemanticsNode().boundsInRoot.height
+        val dockHeight = composeRule.onNodeWithTag("detail_edit_dock")
+            .fetchSemanticsNode().boundsInRoot.height
+        assertTrue("photo viewport must remain larger than the edit dock", photoHeight > dockHeight)
+
+        composeRule.onNodeWithTag("detail_save")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(1, saves.get())
+    }
+
+    @Test
+    fun errorFeedbackReplacesSavedFeedbackForRenderAndDeleteFailures() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val state = mutableStateOf(
+            DetailUiState(
+                loading = false,
+                canReEdit = true,
+                saved = true,
+                error = "渲染失败",
+            ),
+        )
+        composeRule.setContent {
+            UltraCamTheme {
+                DetailContent(
+                    state = state.value,
+                    onBack = {},
+                    onShare = {},
+                    onDelete = {},
+                    onRetry = {},
+                    onDismissError = {},
+                    onSelectStyle = {},
+                    onIntensity = {},
+                    onLayoutPreset = {},
+                    onSwapPrimary = {},
+                    onSaveAsNew = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.detail_saved)).assertDoesNotExist()
+        composeRule.onNodeWithTag("detail_error").assertTextEquals("渲染失败")
+
+        composeRule.runOnIdle {
+            state.value = state.value.copy(error = "删除失败", errorRetryable = false)
+        }
+        composeRule.onNodeWithText(context.getString(R.string.detail_saved)).assertDoesNotExist()
+        composeRule.onNodeWithTag("detail_error").assertTextEquals("删除失败")
+        composeRule.onNodeWithTag("detail_dismiss").assertExists()
     }
 
     @Test

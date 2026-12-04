@@ -66,6 +66,19 @@ fun detail412ZhEditablePreview() = DetailPreview(editableState)
 
 @PreviewTest
 @Preview(
+    name = "320dp en font 1.3 editable",
+    widthDp = 320,
+    heightDp = 640,
+    fontScale = 1.3f,
+    locale = "en",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+fun detail320EnEditablePreview() = DetailPreview(editableState)
+
+@PreviewTest
+@Preview(
     name = "320dp en font 1.3 read only",
     widthDp = 320,
     heightDp = 640,

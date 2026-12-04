@@ -7,14 +7,18 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
@@ -263,6 +267,7 @@ class DetailViewModel(
         mutableState.value = mutableState.value.copy(
             error = message,
             errorRetryable = stage != DetailErrorStage.DELETE,
+            saved = false,
         )
     }
 
@@ -326,10 +331,7 @@ class DetailViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                mutableState.value = mutableState.value.copy(
-                    error = appContext.getString(R.string.detail_render_failed),
-                )
-                errorStage = DetailErrorStage.RENDER
+                setError(DetailErrorStage.RENDER, appContext.getString(R.string.detail_render_failed))
             }
         }
     }
@@ -401,7 +403,7 @@ class DetailViewModel(
     fun delete() {
         val uri = uri ?: return
         val current = mutableState.value
-        if (current.deleting || current.removed) return
+        if (current.saving || current.deleting || current.removed) return
         errorStage = null
         mutableState.value = current.copy(deleting = true, error = null)
         viewModelScope.launch {
@@ -482,6 +484,7 @@ internal fun DetailContent(
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     val canEdit = state.canReEdit
+    val deleteEnabled = !state.saving && !state.deleting
 
     Column(
         modifier = Modifier
@@ -492,75 +495,110 @@ internal fun DetailContent(
             onBack = onBack,
             onShare = onShare,
             onDelete = { confirmDelete = true },
-            deleteEnabled = !state.deleting,
+            deleteEnabled = deleteEnabled,
         )
 
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = Qz.Space.xs, vertical = Qz.Space.xxs),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth(),
         ) {
-            val preview = state.preview
-            when {
-                state.loading -> Mono(
-                    text = stringResource(R.string.detail_loading),
-                    color = Qz.statusAutomatic,
+            val dockMaxHeight = maxHeight * EDIT_DOCK_MAX_HEIGHT_FRACTION
+            Column(modifier = Modifier.fillMaxSize()) {
+                DetailPhotoViewport(
+                    state = state,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("detail_photo_viewport"),
                 )
-                preview != null -> Image(
-                    bitmap = preview.asImageBitmap(),
-                    contentDescription = stringResource(R.string.detail_title),
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                )
-                state.error != null -> Spacer(Modifier.fillMaxSize())
-                else -> Mono(
-                    text = stringResource(R.string.detail_missing),
-                    color = Qz.statusNeedsHuman,
-                    modifier = Modifier.testTag("detail_missing"),
-                )
+                if (canEdit) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = dockMaxHeight)
+                            .verticalScroll(rememberScrollState())
+                            .testTag("detail_edit_dock"),
+                    ) {
+                        DetailFeedback(
+                            state = state,
+                            onRetry = onRetry,
+                            onDismissError = onDismissError,
+                        )
+                        DetailEditDock(
+                            state = state,
+                            onSelectStyle = onSelectStyle,
+                            onIntensity = onIntensity,
+                            onLayoutPreset = onLayoutPreset,
+                            onSwapPrimary = onSwapPrimary,
+                            onSaveAsNew = onSaveAsNew,
+                        )
+                    }
+                } else {
+                    DetailFeedback(
+                        state = state,
+                        onRetry = onRetry,
+                        onDismissError = onDismissError,
+                    )
+                    if (!state.loading && state.error == null) {
+                        Hairline()
+                        Text(
+                            text = stringResource(R.string.detail_no_original),
+                            color = Qz.contentSupporting,
+                            style = UltraCamTypography.bodyMedium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Qz.Space.md, vertical = Qz.Space.lg)
+                                .testTag("detail_read_only"),
+                        )
+                    }
+                }
             }
-        }
-
-        DetailFeedback(
-            state = state,
-            onRetry = onRetry,
-            onDismissError = onDismissError,
-        )
-
-        if (canEdit) {
-            DetailEditDock(
-                state = state,
-                onSelectStyle = onSelectStyle,
-                onIntensity = onIntensity,
-                onLayoutPreset = onLayoutPreset,
-                onSwapPrimary = onSwapPrimary,
-                onSaveAsNew = onSaveAsNew,
-            )
-        } else if (state.error == null) {
-            Hairline()
-            Text(
-                text = stringResource(R.string.detail_no_original),
-                color = Qz.contentSupporting,
-                style = UltraCamTypography.bodyMedium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Qz.Space.md, vertical = Qz.Space.lg)
-                    .testTag("detail_read_only"),
-            )
         }
     }
 
     if (confirmDelete) {
         DeletePhotoDialog(
-            confirmEnabled = !state.deleting,
+            confirmEnabled = deleteEnabled,
             onDismiss = { confirmDelete = false },
             onConfirm = {
-                confirmDelete = false
-                onDelete()
+                if (deleteEnabled) {
+                    confirmDelete = false
+                    onDelete()
+                }
             },
         )
+    }
+}
+
+@Composable
+private fun DetailPhotoViewport(
+    state: DetailUiState,
+    modifier: Modifier,
+) {
+    Box(
+        modifier = modifier.padding(horizontal = Qz.Space.xs, vertical = Qz.Space.xxs),
+        contentAlignment = Alignment.Center,
+    ) {
+        val preview = state.preview
+        when {
+            state.loading -> Mono(
+                text = stringResource(R.string.detail_loading),
+                color = Qz.statusAutomatic,
+            )
+            preview != null -> Image(
+                bitmap = preview.asImageBitmap(),
+                contentDescription = stringResource(R.string.detail_title),
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+            )
+            state.error != null -> Spacer(Modifier.fillMaxSize())
+            else -> Mono(
+                text = stringResource(R.string.detail_missing),
+                color = Qz.statusNeedsHuman,
+                modifier = Modifier.testTag("detail_missing"),
+            )
+        }
     }
 }
 
@@ -615,7 +653,7 @@ private fun DetailFeedback(
     onRetry: () -> Unit,
     onDismissError: () -> Unit,
 ) {
-    if (state.saved) {
+    if (state.error == null && state.saved) {
         Text(
             text = stringResource(R.string.detail_saved),
             color = Qz.statusAutomatic,
@@ -830,3 +868,5 @@ internal fun DetailStyleStrip(
         enabled = enabled,
     )
 }
+
+private const val EDIT_DOCK_MAX_HEIGHT_FRACTION = 0.46f
