@@ -3,7 +3,9 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,8 +25,8 @@ GENERATED_PATH = (
 
 SOURCE_COMMIT = "ef1c139d0d7900e5d175c230d04873ce36234e89"
 SOURCE_TREE = "e08476f2e00d3a63790d2c29d8abe52e56b11964"
-MANIFEST_SHA256 = "5198150c170b8746452c858c21533613f3c32da0c01c602b4d4f1dfbad12d0c0"
-ARCHIVE_SHA256 = "df1465caa69328ae4a094f39f071a84cdb2832ce84bde845cc3a07cf81512522"
+MANIFEST_SHA256 = "4e73e33d600cee217fce028eef0aa34c66ea5ef91cb1fe8fe83521e6480df436"
+ARCHIVE_SHA256 = "f69f9d3c2bc920b61f96ef2e23b4db731d11cacf00809a5ba78876f6e70c03d4"
 
 SOURCE_FILES = {
     "AGENTS.md",
@@ -114,18 +116,30 @@ def load_generator():
 
 
 def normalized_hashes(root: Path) -> tuple[str, str]:
-    files = sorted(path for path in root.rglob("*") if path.is_file() and path.name != "SNAPSHOT.md")
+    entries = []
+    for path in sorted(root.rglob("*")):
+        if path.name == "SNAPSHOT.md":
+            continue
+        if path.is_symlink():
+            entries.append((path.relative_to(root).as_posix(), "120000", "blob", os.readlink(path).encode()))
+        elif path.is_file():
+            mode = "100755" if path.stat().st_mode & 0o111 else "100644"
+            entries.append((path.relative_to(root).as_posix(), mode, "blob", path.read_bytes()))
     manifest = b"".join(
-        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(root).as_posix()}\n".encode()
-        for path in files
+        f"{mode} {entry_type} {hashlib.sha256(content).hexdigest()} {len(content)}  {path}\n".encode()
+        for path, mode, entry_type, content in entries
     )
     archive = b"".join(
-        path.relative_to(root).as_posix().encode()
+        mode.encode()
         + b"\0"
-        + str(len(path.read_bytes())).encode()
+        + entry_type.encode()
         + b"\0"
-        + path.read_bytes()
-        for path in files
+        + path.encode()
+        + b"\0"
+        + str(len(content)).encode()
+        + b"\0"
+        + content
+        for path, mode, entry_type, content in entries
     )
     return hashlib.sha256(manifest).hexdigest(), hashlib.sha256(archive).hexdigest()
 
@@ -135,7 +149,7 @@ class SnapshotProvenanceTest(unittest.TestCase):
         source_files = {
             path.relative_to(SNAPSHOT_ROOT).as_posix()
             for path in SNAPSHOT_ROOT.rglob("*")
-            if path.is_file() and path.name != "SNAPSHOT.md"
+            if (path.is_file() or path.is_symlink()) and path.name != "SNAPSHOT.md"
         }
         self.assertEqual(SOURCE_FILES, source_files)
         self.assertEqual((MANIFEST_SHA256, ARCHIVE_SHA256), normalized_hashes(SNAPSHOT_ROOT))
@@ -156,6 +170,110 @@ class SnapshotProvenanceTest(unittest.TestCase):
             self.assertIn(expected_hash, record)
         self.assertIn("fonts/LICENSE-sora.txt", record)
         self.assertIn("fonts/LICENSE-jetbrains-mono.txt", record)
+
+
+@unittest.skipUnless(os.environ.get("QZ_SOURCE_DIR"), "QZ_SOURCE_DIR supplies the pinned source repository")
+class SourceVerifierTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.source = self.root / "source"
+        subprocess.run(
+            ["git", "clone", "--shared", "--no-checkout", os.environ["QZ_SOURCE_DIR"], str(self.source)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            ["git", "-C", str(self.source), "checkout", "--detach", SOURCE_COMMIT],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.vendored = self.root / "vendored"
+        shutil.copytree(SNAPSHOT_ROOT, self.vendored, symlinks=True)
+        self.generator = load_generator()
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def commit(self, message: str) -> None:
+        subprocess.run(["git", "-C", str(self.source), "config", "user.name", "Verifier Test"], check=True)
+        subprocess.run(
+            ["git", "-C", str(self.source), "config", "user.email", "verifier@example.invalid"], check=True
+        )
+        subprocess.run(["git", "-C", str(self.source), "add", "-A"], check=True)
+        subprocess.run(
+            ["git", "-C", str(self.source), "commit", "-m", message],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    def test_pinned_source_passes_library_explicit_cli_and_environment_cli(self) -> None:
+        self.generator.verify_source_checkout(self.source, self.vendored)
+
+        explicit = subprocess.run(
+            [sys.executable, str(GENERATOR_PATH), "--verify-source", str(self.source)],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(0, explicit.returncode, explicit.stdout + explicit.stderr)
+
+        environment = os.environ.copy()
+        environment["QZ_SOURCE_DIR"] = str(self.source)
+        from_environment = subprocess.run(
+            [sys.executable, str(GENERATOR_PATH), "--verify-source"],
+            cwd=ROOT,
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(0, from_environment.returncode, from_environment.stdout + from_environment.stderr)
+
+    def test_wrong_commit_and_wrong_tree_are_rejected(self) -> None:
+        (self.source / "outside-subtree.txt").write_text("same design tree\n", encoding="utf-8")
+        self.commit("change only repository commit")
+        with self.assertRaisesRegex(self.generator.GenerationError, "source commit"):
+            self.generator.verify_source_checkout(self.source, self.vendored)
+
+        subprocess.run(["git", "-C", str(self.source), "reset", "--hard", SOURCE_COMMIT], check=True, stdout=subprocess.DEVNULL)
+        source_token = self.source / "Quetzalcoatl design system/tokens/colors.css"
+        source_token.write_text(source_token.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        self.commit("change design tree")
+        with self.assertRaisesRegex(self.generator.GenerationError, "source tree"):
+            self.generator.verify_source_checkout(self.source, self.vendored)
+
+    def test_dirty_source_subtree_is_rejected(self) -> None:
+        source_token = self.source / "Quetzalcoatl design system/tokens/colors.css"
+        source_token.write_text(source_token.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(self.generator.GenerationError, "dirty source subtree"):
+            self.generator.verify_source_checkout(self.source, self.vendored)
+
+    def test_regular_file_cannot_replace_the_claude_symlink(self) -> None:
+        claude = self.vendored / "CLAUDE.md"
+        target_bytes = claude.read_bytes()
+        claude.unlink()
+        claude.write_bytes(target_bytes)
+        with self.assertRaisesRegex(self.generator.GenerationError, "CLAUDE.md.*mode"):
+            self.generator.verify_source_checkout(self.source, self.vendored)
+
+    def test_complete_subtree_comparison_rejects_missing_changed_and_extra_entries(self) -> None:
+        mutations = {
+            "missing": lambda root: (root / "tokens/dusk.css").unlink(),
+            "changed": lambda root: (root / "AGENTS.md").write_text("changed\n", encoding="utf-8"),
+            "extra": lambda root: (root / "EXTRA.md").write_text("extra\n", encoding="utf-8"),
+        }
+        for name, mutate in mutations.items():
+            candidate = self.root / f"vendored-{name}"
+            shutil.copytree(SNAPSHOT_ROOT, candidate, symlinks=True)
+            mutate(candidate)
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(self.generator.GenerationError, name):
+                    self.generator.verify_source_checkout(self.source, candidate)
 
 
 class MappingContractTest(unittest.TestCase):

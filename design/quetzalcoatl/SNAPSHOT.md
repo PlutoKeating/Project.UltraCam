@@ -14,12 +14,12 @@ This directory vendors the complete `Quetzalcoatl design system/` subtree from t
 | Source entries | `25` including the `CLAUDE.md` symlink |
 | Mapping revision | `1` |
 
-The normalized manifest is the UTF-8 concatenation of `sha256`, two spaces, relative POSIX path, and newline for every source entry in lexical order. Symlinks are read through to the vendored target. The normalized archive is the concatenation of relative POSIX path, NUL, decimal byte count, NUL, and entry bytes in the same order. `SNAPSHOT.md` is excluded from both values.
+The normalized manifest is the UTF-8 concatenation of Git mode, Git type, content SHA-256, decimal byte count, two spaces, relative POSIX path, and newline for every source entry in lexical order. The normalized archive concatenates Git mode, NUL, Git type, NUL, relative POSIX path, NUL, decimal byte count, NUL, and Git blob bytes in the same order. A symlink therefore contributes mode `120000` and its target text as blob bytes; it is never followed. `SNAPSHOT.md` is excluded from both values.
 
 | Artifact | SHA-256 |
 | --- | --- |
-| Normalized manifest | `5198150c170b8746452c858c21533613f3c32da0c01c602b4d4f1dfbad12d0c0` |
-| Normalized archive | `df1465caa69328ae4a094f39f071a84cdb2832ce84bde845cc3a07cf81512522` |
+| Normalized manifest | `4e73e33d600cee217fce028eef0aa34c66ea5ef91cb1fe8fe83521e6480df436` |
+| Normalized archive | `f69f9d3c2bc920b61f96ef2e23b4db731d11cacf00809a5ba78876f6e70c03d4` |
 
 ## Fonts
 
@@ -43,6 +43,8 @@ The source WOFF2 files remain part of the vendored design-system snapshot. Andro
 Use a clean checkout at the source commit, verify the subtree tree ID, then replace this directory with the complete subtree. Do not merge files from a working tree. Recreate this provenance file and run:
 
 ```text
+QZ_SOURCE_DIR=../profile-readme python3 tools/generate_qz_compose.py --verify-source
+python3 tools/generate_qz_compose.py --verify-source ../profile-readme
 python3 -m unittest tools.test_generate_qz_compose
 python3 tools/generate_qz_compose.py --check
 ```

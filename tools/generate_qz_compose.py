@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -15,6 +18,8 @@ DEFAULT_MAPPING = ROOT / "tools" / "qz_compose_mapping.json"
 DEFAULT_SNAPSHOT = ROOT / "design" / "quetzalcoatl"
 EXPECTED_SOURCE_COMMIT = "ef1c139d0d7900e5d175c230d04873ce36234e89"
 EXPECTED_SOURCE_TREE = "e08476f2e00d3a63790d2c29d8abe52e56b11964"
+SOURCE_SUBTREE = "Quetzalcoatl design system"
+SNAPSHOT_RECORD = "SNAPSHOT.md"
 MAPPING_FIELDS = {"sourceFile", "selector", "variable", "outputName", "type"}
 OVERRIDE_FIELDS = {"androidValue", "overrideReason"}
 MAPPING_TYPES = {"color", "dp", "android-dp-override", "duration-ms"}
@@ -32,6 +37,131 @@ KOTLIN_NAME_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 
 class GenerationError(ValueError):
     pass
+
+
+def _git(source: Path, *arguments: str) -> bytes:
+    try:
+        return subprocess.run(
+            ["git", "-C", str(source), *arguments],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError) as error:
+        detail = error.stderr.decode(errors="replace").strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
+        raise GenerationError(f"cannot inspect source Git checkout: {detail}") from error
+
+
+def _git_tree_entries(repository: Path, revision: str) -> list[tuple[str, str, str, bytes]]:
+    raw_entries = _git(repository, "ls-tree", "-rz", "-r", f"{revision}:{SOURCE_SUBTREE}")
+    entries: list[tuple[str, str, str, bytes]] = []
+    for raw_entry in raw_entries.split(b"\0"):
+        if not raw_entry:
+            continue
+        metadata, raw_path = raw_entry.split(b"\t", 1)
+        mode, entry_type, object_id = metadata.decode().split()
+        if entry_type != "blob":
+            raise GenerationError(f"unsupported source entry type {entry_type!r}: {raw_path.decode()}")
+        content = _git(repository, "cat-file", "blob", object_id)
+        entries.append((raw_path.decode(), mode, entry_type, content))
+    return sorted(entries)
+
+
+def _filesystem_entries(root: Path) -> list[tuple[str, str, str, bytes]]:
+    entries: list[tuple[str, str, str, bytes]] = []
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root).as_posix()
+        if relative == SNAPSHOT_RECORD:
+            continue
+        if path.is_symlink():
+            entries.append((relative, "120000", "blob", os.readlink(path).encode()))
+        elif path.is_file():
+            mode = "100755" if path.stat().st_mode & 0o111 else "100644"
+            entries.append((relative, mode, "blob", path.read_bytes()))
+        elif not path.is_dir():
+            raise GenerationError(f"unsupported vendored entry type: {relative}")
+    return entries
+
+
+def normalized_hashes(entries: list[tuple[str, str, str, bytes]]) -> tuple[str, str]:
+    ordered = sorted(entries)
+    manifest = b"".join(
+        f"{mode} {entry_type} {hashlib.sha256(content).hexdigest()} {len(content)}  {path}\n".encode()
+        for path, mode, entry_type, content in ordered
+    )
+    archive = b"".join(
+        mode.encode()
+        + b"\0"
+        + entry_type.encode()
+        + b"\0"
+        + path.encode()
+        + b"\0"
+        + str(len(content)).encode()
+        + b"\0"
+        + content
+        for path, mode, entry_type, content in ordered
+    )
+    return hashlib.sha256(manifest).hexdigest(), hashlib.sha256(archive).hexdigest()
+
+
+def verify_source_checkout(source: Path, vendored_root: Path) -> tuple[str, str]:
+    repository = Path(_git(source, "rev-parse", "--show-toplevel").decode().strip())
+    commit = _git(repository, "rev-parse", "HEAD").decode().strip()
+    try:
+        tree = _git(repository, "rev-parse", f"HEAD:{SOURCE_SUBTREE}").decode().strip()
+        source_entries = _git_tree_entries(repository, "HEAD")
+    except GenerationError as error:
+        raise GenerationError(f"source subtree is unavailable: {error}") from error
+    dirty = _git(
+        repository,
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all",
+        "--",
+        SOURCE_SUBTREE,
+    ).decode().strip()
+    vendored_entries = _filesystem_entries(vendored_root)
+
+    errors: list[str] = []
+    if commit != EXPECTED_SOURCE_COMMIT:
+        errors.append(f"source commit mismatch: expected {EXPECTED_SOURCE_COMMIT}, found {commit}")
+    if tree != EXPECTED_SOURCE_TREE:
+        errors.append(f"source tree mismatch: expected {EXPECTED_SOURCE_TREE}, found {tree}")
+    if dirty:
+        errors.append("dirty source subtree: " + dirty.replace("\n", ", "))
+
+    source_by_path = {entry[0]: entry for entry in source_entries}
+    vendored_by_path = {entry[0]: entry for entry in vendored_entries}
+    missing = sorted(source_by_path.keys() - vendored_by_path.keys())
+    extra = sorted(vendored_by_path.keys() - source_by_path.keys())
+    if missing:
+        errors.append("missing vendored entries: " + ", ".join(missing))
+    if extra:
+        errors.append("extra vendored entries: " + ", ".join(extra))
+    for path in sorted(source_by_path.keys() & vendored_by_path.keys()):
+        _, source_mode, source_type, source_content = source_by_path[path]
+        _, vendored_mode, vendored_type, vendored_content = vendored_by_path[path]
+        if source_mode != vendored_mode:
+            errors.append(f"{path} mode mismatch: source {source_mode}, vendored {vendored_mode}")
+        if source_type != vendored_type:
+            errors.append(f"{path} type mismatch: source {source_type}, vendored {vendored_type}")
+        if source_content != vendored_content:
+            errors.append(f"changed vendored entry: {path}")
+
+    manifest_hash, archive_hash = normalized_hashes(source_entries)
+    try:
+        provenance = (vendored_root / SNAPSHOT_RECORD).read_text(encoding="utf-8")
+    except OSError as error:
+        errors.append(f"missing provenance record: {error}")
+    else:
+        if manifest_hash not in provenance:
+            errors.append(f"normalized manifest hash is absent from {SNAPSHOT_RECORD}")
+        if archive_hash not in provenance:
+            errors.append(f"normalized archive hash is absent from {SNAPSHOT_RECORD}")
+
+    if errors:
+        raise GenerationError("; ".join(errors))
+    return manifest_hash, archive_hash
 
 
 def _load_mapping(path: Path) -> dict[str, Any]:
@@ -270,10 +400,25 @@ def _output_path(data: dict[str, Any]) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Generate primitive Compose foundations from pinned Quetzalcoatl CSS")
-    parser.add_argument("--check", action="store_true", help="fail unless the checked-in Kotlin is byte-identical")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--check", action="store_true", help="fail unless the checked-in Kotlin is byte-identical")
+    modes.add_argument(
+        "--verify-source",
+        nargs="?",
+        const="",
+        metavar="DIR",
+        help="verify a clean pinned source checkout; omit DIR to read QZ_SOURCE_DIR",
+    )
     args = parser.parse_args(argv)
     try:
         data = _load_mapping(DEFAULT_MAPPING)
+        if args.verify_source is not None:
+            source_value = args.verify_source or os.environ.get("QZ_SOURCE_DIR")
+            if not source_value:
+                raise GenerationError("--verify-source requires DIR or QZ_SOURCE_DIR")
+            manifest_hash, archive_hash = verify_source_checkout(Path(source_value), DEFAULT_SNAPSHOT)
+            print(f"verified source commit/tree and 25 entries; manifest {manifest_hash}; archive {archive_hash}")
+            return 0
         rendered = generate_from_data(data, DEFAULT_SNAPSHOT)
         output = _output_path(data)
         if args.check:
