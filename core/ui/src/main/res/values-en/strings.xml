@@ -12,6 +12,8 @@
     <string name="action_share">Share</string>
     <string name="action_delete">Delete</string>
     <string name="action_manual">Manual controls</string>
+    <string name="action_layout">Layout</string>
+    <string name="action_tools">Tools</string>
     <string name="action_shutter">Shutter</string>
     <string name="action_swap_primary">Swap main frame</string>
     <string name="busy_working">Working</string>
@@ -34,6 +36,10 @@
     <string name="capture_recording_active">Recording</string>
     <string name="capture_recording_saving">Saving recording</string>
     <string name="capture_recording_failed">Recording failed; the partial clip was kept</string>
+    <string name="capture_open_gallery">Open gallery</string>
+    <string name="capture_open_latest">Open gallery. Latest photo: %1$s</string>
+    <string name="capture_tool_manual">Manual</string>
+    <string name="capture_tool_raw">RAW</string>
     <string name="raw_mode_concurrent">RAW · Concurrent dual</string>
     <string name="capture_raw_sequential_fallback">Captured sequentially</string>
     <string name="capture_raw_fallback_saved_count">Switched to sequential capture; RAW files saved: %1$d</string>

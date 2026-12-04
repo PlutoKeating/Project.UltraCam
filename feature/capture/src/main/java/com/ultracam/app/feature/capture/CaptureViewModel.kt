@@ -202,7 +202,9 @@ data class CaptureUiState(
     val settings: SettingsSnapshot = SettingsSnapshot(),
     val styleEntries: List<com.ultracam.app.core.model.StylePreset> = StylePresets.ALL,
     val selectedEntryId: String = StylePresets.NATURAL_ID,
-    val manualOpen: Boolean = false,
+    val toolPanel: CaptureToolPanel = CaptureToolPanel.CLOSED,
+    val latestGalleryThumbnail: Bitmap? = null,
+    val latestGalleryName: String? = null,
     val manualRanges: com.ultracam.app.core.camera.ManualRanges? = null,
     val manual: com.ultracam.app.core.camera.ManualSettings = com.ultracam.app.core.camera.ManualSettings.AUTO,
 ) {
@@ -285,6 +287,22 @@ data class CaptureUiState(
         videoMode = session.videoMode,
         dualVideoAllowed = session.dualVideoAllowed,
     )
+
+    fun withToolPanel(panel: CaptureToolPanel): CaptureUiState = when {
+        panel == CaptureToolPanel.CLOSED -> copy(toolPanel = panel)
+        !rebindEnabled -> copy(toolPanel = CaptureToolPanel.CLOSED)
+        else -> copy(toolPanel = panel)
+    }
+
+    fun closeToolsWhenGated(): CaptureUiState =
+        if (rebindEnabled || toolPanel == CaptureToolPanel.CLOSED) this
+        else copy(toolPanel = CaptureToolPanel.CLOSED)
+}
+
+private fun flashSetting(value: String): FlashSetting = when (value) {
+    FlashSetting.AUTO.name -> FlashSetting.AUTO
+    FlashSetting.ON.name -> FlashSetting.ON
+    else -> FlashSetting.OFF
 }
 
 /**
@@ -335,11 +353,14 @@ class CaptureViewModel(
 
     private val recordingPermissions = RecordingPermissionCoordinator(savedStateHandle)
     private val mutableState = MutableStateFlow(
-        CaptureUiState(
-            settings = settings.snapshot.value,
-            recordingPermissionPhase = recordingPermissions.phase,
-            recordingPermissionLaunch = recordingPermissions.launchEvent,
-        ),
+        settings.snapshot.value.let { snapshot ->
+            CaptureUiState(
+                settings = snapshot,
+                flash = flashSetting(snapshot.flashMode),
+                recordingPermissionPhase = recordingPermissions.phase,
+                recordingPermissionLaunch = recordingPermissions.launchEvent,
+            )
+        },
     )
     val state: StateFlow<CaptureUiState> = mutableState.asStateFlow()
 
@@ -356,6 +377,8 @@ class CaptureViewModel(
     private var recordingLaunchPending = false
     private var thumbnailJob: Job? = null
     private var thumbnailGeneration = 0
+    private var latestGalleryJob: Job? = null
+    private var latestGalleryGeneration = 0
     private var lutPreloadJob: Job? = null
     private var visibleStyleEntries = emptyList<String>()
     private var lutPreloadWindow: List<String>? = null
@@ -372,7 +395,10 @@ class CaptureViewModel(
         viewModelScope.launch {
             settings.snapshot.collect { snapshot ->
                 val previous = mutableState.value.settings
-                mutableState.value = mutableState.value.copy(settings = snapshot)
+                mutableState.value = mutableState.value.copy(
+                    settings = snapshot,
+                    flash = flashSetting(snapshot.flashMode),
+                )
                 val capabilities = mutableState.value.capabilities ?: return@collect
                 when {
                     snapshot.dualCaptureEnabled != previous.dualCaptureEnabled -> {
@@ -431,7 +457,7 @@ class CaptureViewModel(
                 )
                 val wasActive = previous in activeStates
                 val active = recordingState.phase in activeStates
-                mutableState.value = mutableState.value.copy(recording = recordingState)
+                mutableState.value = mutableState.value.copy(recording = recordingState).closeToolsWhenGated()
                 if (recordingState.phase != RecordingPhase.IDLE) {
                     recordingLaunchPending = false
                 }
@@ -465,7 +491,7 @@ class CaptureViewModel(
 
     private fun applySessionState(next: CaptureSessionState) {
         sessionState = next
-        mutableState.value = mutableState.value.applySessionState(next)
+        mutableState.value = mutableState.value.applySessionState(next).closeToolsWhenGated()
     }
 
     private fun applyCapabilities(capabilities: CameraCapabilities) {
@@ -493,6 +519,7 @@ class CaptureViewModel(
             if (mutableState.value.sequentialStage == SequentialStage.IDLE) openSession()
             else resumeStagedLens(host, owner)
         }
+        refreshLatestGallery()
     }
 
     fun detach(expectedHost: CameraPreviewHost? = host, expectedOwner: androidx.lifecycle.LifecycleOwner? = owner) {
@@ -538,7 +565,10 @@ class CaptureViewModel(
         // 重绑前先停看门狗，旧相机关闭事件不能污染新会话。
         watchdog.stop()
         // 忙碌标记同步落下：会话未绑定完成前，用户不能切模式、动版式或开录。
-        mutableState.value = mutableState.value.copy(busyReason = BusyReason.OPENING_CAMERA)
+        mutableState.value = mutableState.value.copy(
+            busyReason = BusyReason.OPENING_CAMERA,
+            toolPanel = CaptureToolPanel.CLOSED,
+        )
         opening?.cancel()
         opening = viewModelScope.launch {
             handoff.awaitReady()
@@ -803,7 +833,7 @@ class CaptureViewModel(
             FlashSetting.AUTO -> FlashSetting.ON
             FlashSetting.ON -> FlashSetting.OFF
         }
-        mutableState.value = mutableState.value.copy(flash = next)
+        settings.update { it.copy(flashMode = next.name) }
     }
 
     fun setVideoMode(video: Boolean) {
@@ -818,6 +848,7 @@ class CaptureViewModel(
                 mutableState.value.settings.dualCaptureEnabled,
             ),
         )
+        mutableState.value = mutableState.value.copy(toolPanel = CaptureToolPanel.CLOSED)
         openSession()
     }
 
@@ -873,7 +904,7 @@ class CaptureViewModel(
         }
         // beginPhotoShutter 同步占位：两次点击落在同一帧时也只会启动一次拍摄。
         val pending = state.beginPhotoShutter() ?: return
-        mutableState.value = pending
+        mutableState.value = pending.copy(toolPanel = CaptureToolPanel.CLOSED)
         if (pending.sequentialStage == SequentialStage.AWAITING_SECOND_SHUTTER) {
             completeSequentialCapture()
         } else {
@@ -1440,6 +1471,7 @@ class CaptureViewModel(
             ),
             recordingSaved = false,
         )
+        refreshLatestGallery()
     }
 
     // ------------------------------------------------------------------ 录制
@@ -1656,11 +1688,42 @@ class CaptureViewModel(
 
     // ------------------------------------------------------------------ 手动参数
 
+    fun toggleTools() {
+        val state = mutableState.value
+        val target = if (state.toolPanel == CaptureToolPanel.CLOSED) {
+            CaptureToolPanel.ROOT
+        } else {
+            CaptureToolPanel.CLOSED
+        }
+        mutableState.value = state.withToolPanel(target)
+    }
+
+    fun openManualTools() {
+        val state = mutableState.value
+        val next = state.withToolPanel(CaptureToolPanel.MANUAL)
+        if (next.toolPanel != CaptureToolPanel.MANUAL) {
+            mutableState.value = next
+            return
+        }
+        mutableState.value = next.copy(manualRanges = controller.manualRanges())
+    }
+
+    fun openLayoutTools() {
+        mutableState.value = mutableState.value.withToolPanel(CaptureToolPanel.LAYOUT)
+    }
+
+    fun captureRawFromTools() {
+        if (mutableState.value.toolPanel != CaptureToolPanel.ROOT) return
+        mutableState.value = mutableState.value.copy(toolPanel = CaptureToolPanel.CLOSED)
+        captureRaw()
+    }
+
     fun toggleManual() {
-        if (!mutableState.value.actionEnabled) return
-        val open = !mutableState.value.manualOpen
-        val ranges = if (open) controller.manualRanges() else mutableState.value.manualRanges
-        mutableState.value = mutableState.value.copy(manualOpen = open, manualRanges = ranges)
+        if (mutableState.value.toolPanel == CaptureToolPanel.MANUAL) {
+            mutableState.value = mutableState.value.copy(toolPanel = CaptureToolPanel.CLOSED)
+        } else {
+            openManualTools()
+        }
     }
 
     fun setManualEnabled(enabled: Boolean) {
@@ -1710,6 +1773,37 @@ class CaptureViewModel(
     }
 
     // ------------------------------------------------------------------ 缩略图
+
+    fun refreshLatestGallery() {
+        val generation = ++latestGalleryGeneration
+        latestGalleryJob?.cancel()
+        latestGalleryJob = viewModelScope.launch {
+            val item = try {
+                gallery.items(limit = 1).firstOrNull()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Throwable) {
+                null
+            }
+            val thumbnail = if (item == null) {
+                null
+            } else {
+                try {
+                    gallery.loadThumbnail(item.uri, LATEST_GALLERY_SIZE)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            ensureActive()
+            if (generation != latestGalleryGeneration) return@launch
+            mutableState.value = mutableState.value.copy(
+                latestGalleryThumbnail = thumbnail,
+                latestGalleryName = item?.displayName.takeIf { thumbnail != null },
+            )
+        }
+    }
 
     /**
      * 预加载当前可见/预取窗口内的 LUT。
@@ -1831,5 +1925,6 @@ class CaptureViewModel(
 
     companion object {
         private const val THUMBNAIL_SIZE = 96
+        private const val LATEST_GALLERY_SIZE = 144
     }
 }

@@ -14,6 +14,8 @@
     <string name="action_share">分享</string>
     <string name="action_delete">删除</string>
     <string name="action_manual">手动参数</string>
+    <string name="action_layout">版式</string>
+    <string name="action_tools">工具</string>
     <string name="action_shutter">快门</string>
     <string name="action_swap_primary">切换主画面</string>
     <string name="busy_working">处理中</string>
@@ -36,6 +38,10 @@
     <string name="capture_recording_active">正在录制</string>
     <string name="capture_recording_saving">正在保存录像</string>
     <string name="capture_recording_failed">录像失败，原始片段已保留</string>
+    <string name="capture_open_gallery">打开相册</string>
+    <string name="capture_open_latest">打开相册，最近照片：%1$s</string>
+    <string name="capture_tool_manual">手动</string>
+    <string name="capture_tool_raw">RAW</string>
     <string name="raw_mode_concurrent">RAW · 并发双摄</string>
     <string name="capture_raw_sequential_fallback">已改用顺序拍摄</string>
     <string name="capture_raw_fallback_saved_count">已改用顺序拍摄，已保存 %1$d 份 RAW</string>

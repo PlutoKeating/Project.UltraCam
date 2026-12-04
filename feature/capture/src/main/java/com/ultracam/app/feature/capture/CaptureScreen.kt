@@ -9,6 +9,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -47,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -65,10 +69,8 @@ import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.camera.CameraPreviewHost
 import com.ultracam.app.core.camera.FlashSetting
 import com.ultracam.app.core.camera.PreviewSlot
-import com.ultracam.app.core.camera.RawCaptureMode
 import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
-import com.ultracam.app.core.model.CaptureResolutionPolicy
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.DegradeReason
 import com.ultracam.app.core.model.LayoutPreset
@@ -194,7 +196,7 @@ fun CaptureRoute(
         onFlash = viewModel::cycleFlash,
         onSwap = viewModel::swapPrimary,
         onVideoMode = viewModel::setVideoMode,
-        onRaw = viewModel::captureRaw,
+        onRaw = viewModel::captureRawFromTools,
         onOpenGallery = onOpenGallery,
         onOpenSettings = onOpenSettings,
         onDismissError = viewModel::clearError,
@@ -205,6 +207,9 @@ fun CaptureRoute(
         onManualIso = viewModel::setIsoPosition,
         onManualShutter = viewModel::setShutterPosition,
         onManualFocus = viewModel::setFocusPosition,
+        onToggleTools = viewModel::toggleTools,
+        onOpenManualTools = viewModel::openManualTools,
+        onOpenLayoutTools = viewModel::openLayoutTools,
     )
 }
 
@@ -276,6 +281,9 @@ fun CaptureContent(
     onManualShutter: (Float) -> Unit,
     onManualFocus: (Float) -> Unit,
     onVisibleStyleEntries: ((List<String>) -> Unit)? = null,
+    onToggleTools: () -> Unit = {},
+    onOpenManualTools: () -> Unit = {},
+    onOpenLayoutTools: () -> Unit = {},
 ) {
     val enabled = state.actionEnabled
     CaptureContentFrame(
@@ -318,6 +326,9 @@ fun CaptureContent(
         onManualIso = onManualIso,
         onManualShutter = onManualShutter,
         onManualFocus = onManualFocus,
+        onToggleTools = onToggleTools,
+        onOpenManualTools = onOpenManualTools,
+        onOpenLayoutTools = onOpenLayoutTools,
     )
 }
 
@@ -349,6 +360,9 @@ internal fun CaptureContentFrame(
     onManualShutter: (Float) -> Unit,
     onManualFocus: (Float) -> Unit,
     onVisibleStyleEntries: ((List<String>) -> Unit)? = null,
+    onToggleTools: () -> Unit = {},
+    onOpenManualTools: () -> Unit = {},
+    onOpenLayoutTools: () -> Unit = {},
 ) {
     val enabled = state.actionEnabled
     val chinese = usesChineseResources(LocalConfiguration.current.locales[0].language)
@@ -361,9 +375,7 @@ internal fun CaptureContentFrame(
             state = state,
             enabled = enabled,
             onFlash = onFlash,
-            onOpenGallery = onOpenGallery,
             onOpenSettings = onOpenSettings,
-            onToggleManual = onToggleManual,
         )
 
         Box(modifier = Modifier.weight(1f)) {
@@ -385,47 +397,39 @@ internal fun CaptureContentFrame(
             onDismissNote = onDismissNote,
             onRetry = onRetry,
         )
-        if (state.manualOpen) {
-            ManualPanel(
-                state = state,
-                enabled = enabled,
-                onEnabled = onManualEnabled,
-                onIso = onManualIso,
-                onShutter = onManualShutter,
-                onFocus = onManualFocus,
-            )
-        }
         Hairline()
-        if (state.error == null) {
-            StyleStrip(
-                presets = state.styleEntries,
-                selectedId = state.selectedEntryId,
-                chinese = chinese,
-                onSelect = { preset -> if (enabled) onPreset(preset) },
-                thumbnails = state.thumbnails,
-                onVisibleEntries = onVisibleStyleEntries,
-                enabled = enabled,
-                modifier = Modifier
-                    .padding(vertical = Qz.Space.sm)
-                    .testTag("capture_style_strip"),
+        StyleStrip(
+            presets = state.styleEntries,
+            selectedId = state.selectedEntryId,
+            chinese = chinese,
+            onSelect = { preset -> if (enabled) onPreset(preset) },
+            thumbnails = state.thumbnails,
+            onVisibleEntries = onVisibleStyleEntries,
+            enabled = enabled,
+            modifier = Modifier
+                .padding(vertical = Qz.Space.xs)
+                .testTag("capture_style_strip"),
+        )
+        if (state.toolPanel != CaptureToolPanel.CLOSED && state.rebindEnabled) {
+            CaptureToolsLayer(
+                state = state,
+                onOpenManual = onOpenManualTools,
+                onOpenLayout = onOpenLayoutTools,
+                onRaw = onRaw,
+                onLayoutPreset = onLayoutPreset,
+                onSwap = onSwap,
+                onManualEnabled = onManualEnabled,
+                onManualIso = onManualIso,
+                onManualShutter = onManualShutter,
+                onManualFocus = onManualFocus,
             )
-            if (state.layoutControlsVisible) {
-                LayoutRow(
-                    layout = state.layout,
-                    onPreset = { preset -> if (enabled) onLayoutPreset(preset) },
-                    onSwap = { if (state.rebindEnabled) onSwap() },
-                    enabled = enabled,
-                    swapEnabled = state.rebindEnabled,
-                )
-            }
         }
         BottomControls(
             state = state,
-            enabled = enabled,
             onShutter = onShutter,
-            onRaw = onRaw,
             onVideoMode = onVideoMode,
             onOpenGallery = onOpenGallery,
+            onToggleTools = onToggleTools,
         )
     }
 }
@@ -435,126 +439,35 @@ private fun CaptureTopBar(
     state: CaptureUiState,
     enabled: Boolean,
     onFlash: () -> Unit,
-    onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
-    onToggleManual: () -> Unit,
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (state.dualActive) {
-                Led()
-            } else {
-                Box(
-                    Modifier
-                        .size(Qz.led)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(Qz.Amber),
-                )
-            }
-            Spacer(Modifier.width(Qz.Space.xxs))
-            Column(modifier = Modifier.weight(1f)) {
-                Mono(
-                    text = when {
-                        state.videoMode -> stringResource(R.string.capture_mode_video)
-                        state.mode == CaptureMode.CONCURRENT -> stringResource(R.string.capture_mode_dual)
-                        state.mode == CaptureMode.SEQUENTIAL -> stringResource(R.string.capture_mode_sequential)
-                        else -> stringResource(R.string.capture_mode_single)
-                    },
-                    color = Qz.InkSoft,
-                    size = Qz.TypeScale.monoLarge,
-                    maxLines = Int.MAX_VALUE,
-                    modifier = Modifier.testTag("capture_mode_label"),
-                )
-                Mono(
-                    text = resolutionLabel(state),
-                    color = Qz.InkQuiet,
-                    maxLines = Int.MAX_VALUE,
-                    modifier = Modifier.testTag("capture_resolution_label"),
-                )
-            }
-        }
-        Spacer(Modifier.height(Qz.Space.xs))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        CircleButton(
+            onClick = { if (enabled) onFlash() },
+            label = stringResource(R.string.action_flash),
+            size = 38,
+            stateDescription = stringResource(
+                if (state.flash == FlashSetting.OFF) R.string.a11y_state_off else R.string.a11y_state_on,
+            ),
+            enabled = enabled,
+            modifier = Modifier.testTag("capture_flash"),
         ) {
-            val manualLabel = stringResource(R.string.action_manual)
-            val manualState = stringResource(
-                if (state.manual.enabled) R.string.a11y_state_on else R.string.a11y_state_off,
-            )
-            Box(
-                modifier = Modifier
-                    .minimumTouchTarget()
-                    .testTag("capture_manual")
-                    .clickable(enabled = enabled, role = Role.Button) { onToggleManual() }
-                    .semantics {
-                        contentDescription = manualLabel
-                        stateDescription = manualState
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Mono(
-                    text = "M",
-                    color = if (state.manual.enabled) Qz.Amber else Qz.InkSecondary,
-                    size = Qz.TypeScale.monoLarge,
-                )
-            }
-            CircleButton(
-                onClick = { if (enabled) onFlash() },
-                label = stringResource(R.string.action_flash),
-                size = 38,
-                stateDescription = stringResource(
-                    if (state.flash == FlashSetting.OFF) {
-                        R.string.a11y_state_off
-                    } else {
-                        R.string.a11y_state_on
-                    },
-                ),
-                enabled = enabled,
-                modifier = Modifier.testTag("capture_flash"),
-            ) {
-                GlyphIcon(Glyph.FLASH, color = if (state.flash == FlashSetting.OFF) Qz.InkSupport else Qz.Ice)
-            }
-            CircleButton(
-                onClick = onOpenSettings,
-                label = stringResource(R.string.action_settings),
-                size = 38,
-                modifier = Modifier.testTag("capture_settings"),
-            ) {
-                GlyphIcon(Glyph.SETTINGS, color = Qz.InkSupport)
-            }
-            CircleButton(
-                onClick = onOpenGallery,
-                label = stringResource(R.string.action_gallery),
-                size = 38,
-                modifier = Modifier.testTag("capture_gallery"),
-            ) {
-                GlyphIcon(Glyph.GALLERY, color = Qz.InkSupport)
-            }
+            GlyphIcon(Glyph.FLASH, color = if (state.flash == FlashSetting.OFF) Qz.InkSupport else Qz.Ice)
         }
-    }
-}
-
-private fun resolutionLabel(state: CaptureUiState): String {
-    if (state.videoMode) return "FHD · 30"
-    val capabilities = state.capabilities ?: return "—"
-    // 标签必须与真实绑定一致：并发等比例收进 1920×1440，单摄/顺序用传感器上限；
-    // 成片解码长边由 ImagePipeline 的 2560 上限约束。
-    val resolution = CaptureResolutionPolicy.resolve(
-        mode = state.mode,
-        pair = capabilities.concurrentPair,
-        cameras = capabilities.cameras,
-    )
-    val front = resolution.front
-    return if (front == null) {
-        "${resolution.back.width}×${resolution.back.height}"
-    } else {
-        "${resolution.back.width}×${resolution.back.height} / ${front.width}×${front.height}"
+        CircleButton(
+            onClick = onOpenSettings,
+            label = stringResource(R.string.action_settings),
+            size = 38,
+            modifier = Modifier.testTag("capture_settings"),
+        ) {
+            GlyphIcon(Glyph.SETTINGS, color = Qz.InkSupport)
+        }
     }
 }
 
@@ -574,21 +487,31 @@ private fun StatusLine(
         hdrNote != null -> hdrNoticeText(hdrNote)
         else -> null
     }
+    val hint = state.hint.takeUnless { it == CaptureHint.DUAL_READY }?.let { hintText(it) }
+    val recordingStatus = recordingStatusLabel(state.recording.phase)
+    val savedNote = state.savedNote
+    if (
+        hint == null && recordingStatus == null &&
+        !(state.recordingActive && !state.recordingWithAudio) &&
+        savedNote == null && !state.recordingSaved && message == null
+    ) return
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
     ) {
-        Mono(
-            text = hintText(state.hint),
-            color = if (state.hint == CaptureHint.DUAL_READY) Qz.Ice else Qz.Amber,
-            size = Qz.TypeScale.mono,
-            maxLines = Int.MAX_VALUE,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("capture_hint"),
-        )
-        recordingStatusLabel(state.recording.phase)?.let { status ->
+        hint?.let {
+            Mono(
+                text = it,
+                color = Qz.Amber,
+                size = Qz.TypeScale.mono,
+                maxLines = Int.MAX_VALUE,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("capture_hint"),
+            )
+        }
+        recordingStatus?.let { status ->
             Mono(
                 text = status,
                 color = Qz.Amber,
@@ -609,7 +532,6 @@ private fun StatusLine(
                 modifier = Modifier.testTag("capture_silent"),
             )
         }
-        val savedNote = state.savedNote
         val savedText = savedNote?.let { savedNoteText(it) } ?: ""
         if (savedNote != null || state.recordingSaved) {
             Mono(
@@ -686,6 +608,104 @@ private fun hintText(hint: CaptureHint): String = stringResource(
 )
 
 @Composable
+private fun CaptureToolsLayer(
+    state: CaptureUiState,
+    onOpenManual: () -> Unit,
+    onOpenLayout: () -> Unit,
+    onRaw: () -> Unit,
+    onLayoutPreset: (LayoutPreset) -> Unit,
+    onSwap: () -> Unit,
+    onManualEnabled: (Boolean) -> Unit,
+    onManualIso: (Float) -> Unit,
+    onManualShutter: (Float) -> Unit,
+    onManualFocus: (Float) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("capture_tool_panel"),
+    ) {
+        Hairline()
+        when (state.toolPanel) {
+            CaptureToolPanel.ROOT -> Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Qz.Space.md),
+                horizontalArrangement = Arrangement.spacedBy(Qz.Space.xs),
+            ) {
+                ToolAction(
+                    label = stringResource(R.string.capture_tool_manual),
+                    tag = "capture_tool_manual",
+                    enabled = state.rebindEnabled,
+                    onClick = onOpenManual,
+                    modifier = Modifier.weight(1f),
+                )
+                ToolAction(
+                    label = stringResource(R.string.capture_tool_raw),
+                    tag = "capture_tool_raw",
+                    enabled = state.rebindEnabled && rawFormatAllowed(state),
+                    onClick = onRaw,
+                    modifier = Modifier.weight(1f),
+                )
+                ToolAction(
+                    label = stringResource(R.string.action_layout),
+                    tag = "capture_tool_layout",
+                    enabled = state.rebindEnabled && state.layoutControlsVisible,
+                    onClick = onOpenLayout,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            CaptureToolPanel.MANUAL -> ManualPanel(
+                state = state,
+                enabled = state.rebindEnabled,
+                onEnabled = onManualEnabled,
+                onIso = onManualIso,
+                onShutter = onManualShutter,
+                onFocus = onManualFocus,
+            )
+
+            CaptureToolPanel.LAYOUT -> LayoutRow(
+                layout = state.layout,
+                onPreset = onLayoutPreset,
+                onSwap = onSwap,
+                enabled = state.rebindEnabled && state.layoutControlsVisible,
+                swapEnabled = state.rebindEnabled,
+            )
+
+            CaptureToolPanel.CLOSED -> Unit
+        }
+    }
+}
+
+@Composable
+private fun ToolAction(
+    label: String,
+    tag: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = Qz.controlMinimum)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                if (!enabled) disabled()
+            }
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Mono(
+            text = label,
+            color = if (enabled) Qz.InkSoft else Qz.InkMuted,
+            size = Qz.TypeScale.monoLarge,
+        )
+    }
+}
+
+@Composable
 private fun ManualPanel(
     state: CaptureUiState,
     enabled: Boolean,
@@ -701,8 +721,8 @@ private fun ManualPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Qz.Well)
-            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.sm),
+            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs)
+            .testTag("capture_manual_panel"),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -836,20 +856,18 @@ private fun LayoutRow(
 @Composable
 private fun BottomControls(
     state: CaptureUiState,
-    enabled: Boolean,
     onShutter: () -> Unit,
-    onRaw: () -> Unit,
     onVideoMode: (Boolean) -> Unit,
     onOpenGallery: () -> Unit,
+    onToggleTools: () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = Qz.Space.lg, top = Qz.Space.xs),
+            .padding(bottom = Qz.Space.md, top = Qz.Space.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val rebindEnabled = state.rebindEnabled
-        val rawEnabled = rebindEnabled && rawFormatAllowed(state)
         SegmentedRow(
             options = listOf(stringResource(R.string.mode_photo), stringResource(R.string.mode_video)),
             selectedIndex = if (state.videoMode) 1 else 0,
@@ -857,19 +875,15 @@ private fun BottomControls(
             enabled = rebindEnabled,
             modifier = Modifier.testTag("capture_mode_row"),
         )
-        Spacer(Modifier.height(Qz.Space.md))
+        Spacer(Modifier.height(Qz.Space.xs))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Qz.Space.md),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            CircleButton(
-                onClick = onOpenGallery,
-                label = stringResource(R.string.action_gallery),
-                size = 46,
-            ) {
-                GlyphIcon(Glyph.GALLERY, color = Qz.InkSupport)
-            }
+            LatestGalleryButton(state, onOpenGallery)
             ShutterButton(
                 onClick = onShutter,
                 label = stringResource(R.string.action_shutter),
@@ -877,34 +891,25 @@ private fun BottomControls(
                 recording = state.recordingActive,
                 modifier = Modifier.testTag("capture_shutter"),
             )
-            Box(Modifier.gated(rawEnabled, "capture_raw")) {
-                CircleButton(
-                    onClick = { if (rawEnabled) onRaw() },
-                    label = stringResource(R.string.action_raw),
-                    size = 46,
-                    borderColor = Qz.LineControl,
-                    enabled = rawEnabled,
-                    modifier = Modifier.testTag("capture_raw_button"),
-                ) {
-                    GlyphIcon(Glyph.RAW, color = Qz.InkSupport)
-                }
-            }
-        }
-        val rawPlan = state.rawPlan
-        if (rawPlan != null && !state.videoMode) {
-            Mono(
-                text = stringResource(
-                    when (rawPlan.mode) {
-                        RawCaptureMode.SEQUENTIAL_DUAL -> R.string.raw_mode_dual
-                        RawCaptureMode.CONCURRENT_DUAL -> R.string.raw_mode_concurrent
-                        RawCaptureMode.SINGLE_BACK -> R.string.raw_mode_single
-                    },
-                ),
-                color = Qz.InkSupport,
+            val toolsLabel = stringResource(R.string.action_tools)
+            Box(
                 modifier = Modifier
-                    .padding(top = Qz.Space.xs)
-                    .testTag("capture_raw_mode"),
-            )
+                    .width(64.dp)
+                    .height(Qz.controlMinimum)
+                    .clickable(enabled = rebindEnabled, role = Role.Button, onClick = onToggleTools)
+                    .semantics {
+                        contentDescription = toolsLabel
+                        if (!rebindEnabled) disabled()
+                    }
+                    .testTag("capture_tools"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Mono(
+                    text = toolsLabel,
+                    color = if (state.toolPanel == CaptureToolPanel.CLOSED) Qz.InkSupport else Qz.Ice,
+                    size = Qz.TypeScale.mono,
+                )
+            }
         }
         if (state.recordingActive) {
             Mono(
@@ -915,6 +920,47 @@ private fun BottomControls(
                     .padding(top = Qz.Space.xs)
                     .testTag("capture_timer"),
             )
+        }
+    }
+}
+
+@Composable
+private fun LatestGalleryButton(state: CaptureUiState, onOpenGallery: () -> Unit) {
+    val thumbnail = state.latestGalleryThumbnail
+    val latestName = state.latestGalleryName
+    val label = if (thumbnail != null && latestName != null) {
+        stringResource(R.string.capture_open_latest, latestName)
+    } else {
+        stringResource(R.string.capture_open_gallery)
+    }
+    Box(
+        modifier = Modifier
+            .minimumTouchTarget()
+            .clip(RoundedCornerShape(Qz.Radius.sm))
+            .clickable(role = Role.Button, onClick = onOpenGallery)
+            .semantics { contentDescription = label }
+            .testTag("capture_latest_gallery"),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (thumbnail != null) {
+            Image(
+                bitmap = thumbnail.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(Qz.Radius.sm))
+                    .border(Qz.Stroke.hair, Qz.LineControl, RoundedCornerShape(Qz.Radius.sm)),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .border(Qz.Stroke.hair, Qz.LineControl, RoundedCornerShape(Qz.Radius.sm)),
+                contentAlignment = Alignment.Center,
+            ) {
+                GlyphIcon(Glyph.GALLERY, color = Qz.InkSupport)
+            }
         }
     }
 }

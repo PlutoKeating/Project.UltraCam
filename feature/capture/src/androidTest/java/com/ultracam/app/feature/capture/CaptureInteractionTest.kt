@@ -193,12 +193,10 @@ class CaptureInteractionTest {
         render(state = { recording })
 
         listOf(
-            "capture_layout_row",
             "capture_mode_row",
-            "capture_swap",
-            "capture_raw",
             "capture_style_strip",
             "capture_flash",
+            "capture_tools",
         ).forEach { tag ->
             composeRule.onNodeWithTag(tag).assertIsNotEnabled()
         }
@@ -239,7 +237,7 @@ class CaptureInteractionTest {
         composeRule.onNodeWithTag("capture_error_message").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_status_actions").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_style_strip").assertDoesNotExist()
-        composeRule.onNodeWithTag("capture_layout_row").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_tool_panel").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_mode_row").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_shutter").assertIsDisplayed()
         val message = composeRule.onNodeWithTag("capture_error_message").fetchSemanticsNode().boundsInRoot
@@ -260,7 +258,11 @@ class CaptureInteractionTest {
     fun videoGestureAndSupportedLayoutCommitCompositionOnce() {
         val recorder = RecordingCompositionSettingsRecorder()
         var state by mutableStateOf(
-            dualState.copy(videoMode = true, layout = CompositeLayout.DEFAULT),
+            dualState.copy(
+                videoMode = true,
+                layout = CompositeLayout.DEFAULT,
+                toolPanel = CaptureToolPanel.LAYOUT,
+            ),
         )
         render(
             state = { state },
@@ -335,18 +337,20 @@ class CaptureInteractionTest {
         val state = dualState.copy(
             videoMode = true,
             dualVideoAllowed = false,
+            toolPanel = CaptureToolPanel.ROOT,
         )
         render(state = { state })
 
         composeRule.onNodeWithTag("capture_shutter").assertIsEnabled()
         composeRule.onNodeWithTag("capture_layout_row").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_swap").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_tool_layout").assertIsNotEnabled()
         composeRule.onNodeWithTag("capture_video_pip_gesture").assertDoesNotExist()
     }
 
     @Test
     fun photosAndDualVideoKeepCompositionControls() {
-        var state by mutableStateOf(dualState)
+        var state by mutableStateOf(dualState.copy(toolPanel = CaptureToolPanel.LAYOUT))
         render(state = { state })
 
         composeRule.onNodeWithTag("capture_layout_row").assertIsDisplayed()
@@ -412,22 +416,87 @@ class CaptureInteractionTest {
         var state by mutableStateOf(
             dualState.copy(
                 busyReason = BusyReason.OPENING_CAMERA,
-                manualOpen = true,
+                toolPanel = CaptureToolPanel.MANUAL,
                 manualRanges = ranges,
                 manual = manual,
             ),
         )
         render(state = { state })
 
-        composeRule.onNodeWithTag("capture_manual_iso").assertIsNotEnabled()
+        composeRule.onNodeWithTag("capture_manual_panel").assertDoesNotExist()
         composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
             .assertCountEquals(0)
 
         state = state.copy(busyReason = null)
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("capture_manual_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_manual_iso").assertIsEnabled()
         composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
             .assertCountEquals(3)
+    }
+
+    @Test
+    fun rootManualAndLayoutReplaceEachOtherAndRawSubmitsOnce() {
+        var state by mutableStateOf(dualState)
+        var rawCaptures = 0
+        render(
+            state = { state },
+            onToggleTools = {
+                state = state.withToolPanel(
+                    if (state.toolPanel == CaptureToolPanel.CLOSED) {
+                        CaptureToolPanel.ROOT
+                    } else {
+                        CaptureToolPanel.CLOSED
+                    },
+                )
+            },
+            onOpenManualTools = { state = state.withToolPanel(CaptureToolPanel.MANUAL) },
+            onOpenLayoutTools = { state = state.withToolPanel(CaptureToolPanel.LAYOUT) },
+            onRaw = {
+                state = state.copy(toolPanel = CaptureToolPanel.CLOSED)
+                rawCaptures += 1
+            },
+        )
+
+        composeRule.onNodeWithTag("capture_tools").performClick()
+        composeRule.onNodeWithTag("capture_tool_root").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_tool_manual").performClick()
+        composeRule.onNodeWithTag("capture_manual_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_tool_root").assertDoesNotExist()
+
+        state = state.withToolPanel(CaptureToolPanel.ROOT)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("capture_tool_layout").performClick()
+        composeRule.onNodeWithTag("capture_layout_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_manual_panel").assertDoesNotExist()
+
+        state = state.withToolPanel(CaptureToolPanel.ROOT)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("capture_tool_raw").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, rawCaptures)
+        composeRule.onNodeWithTag("capture_tool_panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun realLatestThumbnailNamesTheGalleryActionAndFallbackStaysActionable() {
+        val thumbnail = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        var state by mutableStateOf(
+            dualState.copy(
+                latestGalleryThumbnail = thumbnail,
+                latestGalleryName = "UltraCam_latest.jpg",
+            ),
+        )
+        render(state = { state })
+
+        composeRule.onNodeWithContentDescription(
+            context.getString(R.string.capture_open_latest, "UltraCam_latest.jpg"),
+        ).assertIsDisplayed()
+
+        state = state.copy(latestGalleryThumbnail = null, latestGalleryName = null)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.capture_open_gallery))
+            .assertIsDisplayed()
     }
 
     private fun render(
@@ -436,6 +505,10 @@ class CaptureInteractionTest {
         onLayoutChange: (CompositeLayout) -> Unit = {},
         onRetry: () -> Unit = {},
         onDismissError: () -> Unit = {},
+        onToggleTools: () -> Unit = {},
+        onOpenManualTools: () -> Unit = {},
+        onOpenLayoutTools: () -> Unit = {},
+        onRaw: () -> Unit = {},
     ) {
         composeRule.setContent {
             val current = state()
@@ -454,7 +527,7 @@ class CaptureInteractionTest {
                     onFlash = {},
                     onSwap = {},
                     onVideoMode = {},
-                    onRaw = {},
+                    onRaw = onRaw,
                     onOpenGallery = {},
                     onOpenSettings = {},
                     onDismissError = onDismissError,
@@ -465,6 +538,9 @@ class CaptureInteractionTest {
                     onManualIso = {},
                     onManualShutter = {},
                     onManualFocus = {},
+                    onToggleTools = onToggleTools,
+                    onOpenManualTools = onOpenManualTools,
+                    onOpenLayoutTools = onOpenLayoutTools,
                 )
             }
         }

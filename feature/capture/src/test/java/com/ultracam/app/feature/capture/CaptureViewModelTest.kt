@@ -2,6 +2,8 @@ package com.ultracam.app.feature.capture
 
 import android.Manifest
 import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
 import com.ultracam.app.core.camera.CameraCapabilityProbe
 import com.ultracam.app.core.camera.CameraCapabilityState
 import com.ultracam.app.core.camera.CameraController
@@ -41,6 +43,7 @@ import com.ultracam.app.core.render.ImagePipeline
 import com.ultracam.app.core.storage.AppSettings
 import com.ultracam.app.core.storage.CaptureStorage
 import com.ultracam.app.core.storage.HeifExporter
+import com.ultracam.app.core.storage.GalleryItem
 import com.ultracam.app.core.storage.MediaStoreGallery
 import com.ultracam.app.core.storage.PhotoPersistence
 import com.ultracam.app.core.style.StyleRepository
@@ -73,6 +76,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -199,6 +203,185 @@ class CaptureViewModelTest {
         assertEquals(1, captures)
         assertTrue(harness.viewModel.state.value.shutterPending)
         harness.close()
+    }
+
+    @Test
+    fun toolsExposeOneExclusivePanelAndToggleClosesTheActivePanel() {
+        val h = harness()
+
+        h.viewModel.toggleTools()
+        assertEquals(CaptureToolPanel.ROOT, h.viewModel.state.value.toolPanel)
+        h.viewModel.openManualTools()
+        assertEquals(CaptureToolPanel.MANUAL, h.viewModel.state.value.toolPanel)
+        h.viewModel.openLayoutTools()
+        assertEquals(CaptureToolPanel.LAYOUT, h.viewModel.state.value.toolPanel)
+        h.viewModel.toggleTools()
+        assertEquals(CaptureToolPanel.CLOSED, h.viewModel.state.value.toolPanel)
+
+        h.close()
+    }
+
+    @Test
+    fun busyRecordingAndStagedSequentialStatesCloseOrRejectTools() {
+        val busy = harness()
+        every { busy.handoff.current(any()) } returns true
+        val busyHost = mockk<CameraPreviewHost>()
+        every { busyHost.previewView(any()) } returns mockk(relaxed = true) { every { bitmap } returns null }
+        val cameraReady = CompletableDeferred<Unit>()
+        coEvery { busy.controller.openPhoto(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            cameraReady.await()
+            CaptureMode.CONCURRENT
+        }
+        busy.viewModel.attach(busyHost, mockk(relaxed = true))
+        assertTrue(busy.viewModel.state.value.busy)
+        busy.viewModel.toggleTools()
+        assertEquals(CaptureToolPanel.CLOSED, busy.viewModel.state.value.toolPanel)
+        cameraReady.complete(Unit)
+        busy.close()
+
+        for (phase in listOf(RecordingPhase.STARTING, RecordingPhase.RECORDING, RecordingPhase.FINALIZING)) {
+            val recording = harness()
+            recording.viewModel.toggleTools()
+            assertEquals(CaptureToolPanel.ROOT, recording.viewModel.state.value.toolPanel)
+            recording.coordinatorState.value = RecordingState(phase, 0L, null, null)
+            assertEquals("$phase closes tools", CaptureToolPanel.CLOSED, recording.viewModel.state.value.toolPanel)
+            recording.viewModel.toggleTools()
+            assertEquals("$phase rejects tools", CaptureToolPanel.CLOSED, recording.viewModel.state.value.toolPanel)
+            recording.close()
+        }
+
+        val staged = harness(sequentialCapabilities())
+        coEvery { staged.controller.captureOne(any()) } returns Shot(
+            jpeg = ByteArray(4),
+            size = ImageSize(1, 1),
+            role = LensRole.BACK,
+        )
+        staged.viewModel.toggleTools()
+        staged.viewModel.shutter()
+        assertEquals(SequentialStage.AWAITING_FLIP, staged.viewModel.state.value.sequentialStage)
+        assertEquals(CaptureToolPanel.CLOSED, staged.viewModel.state.value.toolPanel)
+        staged.viewModel.toggleTools()
+        assertEquals(CaptureToolPanel.CLOSED, staged.viewModel.state.value.toolPanel)
+        staged.close()
+    }
+
+    @Test
+    fun rawToolClosesRootAndSubmitsExactlyOnce() {
+        val h = advancedHarness(CaptureFormat.RAW)
+        val frame = ConcurrentStillFrame(LensRole.BACK, "0", 17L, ImageSize(2, 2), byteArrayOf(7))
+        coEvery { h.still.capture(any(), ConcurrentStillFormat.RAW, any(), any()) } returns
+            ConcurrentStillResult(setOf(LensRole.BACK), mapOf(LensRole.BACK to frame))
+
+        h.viewModel.toggleTools()
+        h.viewModel.captureRawFromTools()
+        h.viewModel.captureRawFromTools()
+
+        assertEquals(CaptureToolPanel.CLOSED, h.viewModel.state.value.toolPanel)
+        coVerify(exactly = 1) { h.still.capture(any(), ConcurrentStillFormat.RAW, any(), any()) }
+        h.close()
+    }
+
+    @Test
+    fun flashLoadsFromSettingsAndEveryCyclePersistsWithoutChangingWatermarkText() {
+        val h = harness(initialSettings = SettingsSnapshot(flashMode = "AUTO", watermarkText = "Pluto"))
+
+        assertEquals(com.ultracam.app.core.camera.FlashSetting.AUTO, h.viewModel.state.value.flash)
+        h.viewModel.cycleFlash()
+
+        assertEquals(com.ultracam.app.core.camera.FlashSetting.ON, h.viewModel.state.value.flash)
+        assertEquals("ON", h.settingsState.value.flashMode)
+        assertEquals("Pluto", h.settingsState.value.watermarkText)
+        verify(exactly = 1) { h.settings.update(any()) }
+        h.close()
+    }
+
+    @Test
+    fun latestGalleryRefreshesOnAttachAndAfterSuccessfulPhotoSave() {
+        val h = harness(singleBackCapabilities())
+        val uri = mockk<Uri>()
+        val thumbnail = mockk<Bitmap>()
+        val item = GalleryItem(uri, "UltraCam_latest.jpg", 2L, 24, 24)
+        coEvery { h.gallery.items(1, any()) } returnsMany listOf(emptyList(), listOf(item))
+        coEvery { h.gallery.loadThumbnail(uri, any()) } returns thumbnail
+        every { h.handoff.current(any()) } returns true
+        val host = mockk<CameraPreviewHost>()
+        every { host.previewView(any()) } returns mockk(relaxed = true) { every { bitmap } returns null }
+        coEvery { h.controller.openPhoto(any(), any(), any(), any(), any(), any(), any()) } returns CaptureMode.SINGLE_BACK
+        coEvery { h.controller.captureOne(any()) } returns Shot(byteArrayOf(1), ImageSize(2, 2), LensRole.BACK)
+        val output = com.ultracam.app.core.render.RenderOutput(byteArrayOf(2), 2, 2, mockk(relaxed = true))
+        coEvery { h.pipeline.renderSingle(any(), any(), any(), any(), any(), any(), anyNullable()) } returns output
+        coEvery { h.persistence.savePhoto(any(), any(), any(), any()) } returns mockk()
+
+        h.viewModel.attach(host, mockk(relaxed = true))
+        h.viewModel.shutter()
+
+        coVerify(exactly = 2) { h.gallery.items(1, any()) }
+        coVerify(exactly = 1) { h.gallery.loadThumbnail(uri, any()) }
+        assertSame(thumbnail, h.viewModel.state.value.latestGalleryThumbnail)
+        assertEquals("UltraCam_latest.jpg", h.viewModel.state.value.latestGalleryName)
+        h.close()
+    }
+
+    @Test
+    fun lateGalleryResultCannotReplaceNewerThumbnail() {
+        val h = harness()
+        val staleUri = mockk<Uri>()
+        val freshUri = mockk<Uri>()
+        val staleBitmap = mockk<Bitmap>()
+        val freshBitmap = mockk<Bitmap>()
+        val pending = mutableListOf<Continuation<List<GalleryItem>>>()
+        var query = 0
+        coEvery { h.gallery.items(1, any()) } coAnswers {
+            query += 1
+            if (query == 1) {
+                suspendCoroutine { pending += it }
+            } else {
+                listOf(GalleryItem(freshUri, "fresh.jpg", 2L, 10, 10))
+            }
+        }
+        coEvery { h.gallery.loadThumbnail(staleUri, any()) } returns staleBitmap
+        coEvery { h.gallery.loadThumbnail(freshUri, any()) } returns freshBitmap
+
+        h.viewModel.refreshLatestGallery()
+        h.viewModel.refreshLatestGallery()
+        assertSame(freshBitmap, h.viewModel.state.value.latestGalleryThumbnail)
+        pending.single().resume(listOf(GalleryItem(staleUri, "stale.jpg", 1L, 10, 10)))
+
+        assertSame(freshBitmap, h.viewModel.state.value.latestGalleryThumbnail)
+        assertEquals("fresh.jpg", h.viewModel.state.value.latestGalleryName)
+        h.close()
+    }
+
+    @Test
+    fun galleryDecodeFailureFallsBackSilentlyWithoutBlockingShutter() {
+        val h = harness(singleBackCapabilities())
+        val uri = mockk<Uri>()
+        val item = GalleryItem(uri, "broken.jpg", 1L, 10, 10)
+        coEvery { h.gallery.items(1, any()) } returns listOf(item)
+        coEvery { h.gallery.loadThumbnail(uri, any()) } throws java.io.IOException("decode")
+
+        h.viewModel.refreshLatestGallery()
+
+        assertNull(h.viewModel.state.value.latestGalleryThumbnail)
+        assertNull(h.viewModel.state.value.latestGalleryName)
+        assertNull(h.viewModel.state.value.error)
+
+        val queryPending = mutableListOf<Continuation<List<GalleryItem>>>()
+        coEvery { h.gallery.items(1, any()) } coAnswers { suspendCoroutine { queryPending += it } }
+        every { h.handoff.current(any()) } returns true
+        val host = mockk<CameraPreviewHost>()
+        every { host.previewView(any()) } returns mockk(relaxed = true) { every { bitmap } returns null }
+        coEvery { h.controller.openPhoto(any(), any(), any(), any(), any(), any(), any()) } returns CaptureMode.SINGLE_BACK
+        val capturePending = CompletableDeferred<Shot>()
+        coEvery { h.controller.captureOne(any()) } coAnswers { capturePending.await() }
+
+        h.viewModel.attach(host, mockk(relaxed = true))
+        h.viewModel.shutter()
+
+        coVerify(exactly = 1) { h.controller.captureOne(any()) }
+        assertTrue(h.viewModel.state.value.shutterPending)
+        capturePending.cancel()
+        h.close()
     }
 
     @Test fun firstVideoProcessingFailureDegradesAndReopensBeforeAcknowledgementWithoutShutter() {
@@ -1229,7 +1412,12 @@ class CaptureViewModelTest {
     private fun harness(
         capabilities: CameraCapabilities = capabilities(),
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
-    ): Harness = Harness(capabilities, savedStateHandle = savedStateHandle)
+        initialSettings: SettingsSnapshot = SettingsSnapshot(),
+    ): Harness = Harness(
+        capabilities,
+        savedStateHandle = savedStateHandle,
+        initialSettings = initialSettings,
+    )
 
     private fun SavedStateHandle.snapshot(): Map<String, Any?> =
         keys().associateWith { key -> get<Any?>(key) }
@@ -1317,6 +1505,7 @@ class CaptureViewModelTest {
         capabilities: CameraCapabilities,
         probe: CameraCapabilityProbe = FakeProbe(capabilities),
         val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+        initialSettings: SettingsSnapshot = SettingsSnapshot(),
     ) {
         val handoff = mockk<CameraHandoff>(relaxed = true)
         val still = mockk<ConcurrentStillCapture>(relaxed = true)
@@ -1327,7 +1516,8 @@ class CaptureViewModelTest {
         val styleRepository = mockk<StyleRepository>(relaxed = true)
         val coordinator = mockk<RecordingSessionCoordinator>(relaxed = true)
         val rawCapturer = mockk<RawCapturer>(relaxed = true)
-        val settingsState = MutableStateFlow(SettingsSnapshot())
+        val settingsState = MutableStateFlow(initialSettings)
+        val settings = mockk<AppSettings>(relaxed = true)
         val coordinatorState = MutableStateFlow(
             RecordingState(RecordingPhase.IDLE, 0L, null, null),
         )
@@ -1337,8 +1527,10 @@ class CaptureViewModelTest {
         val viewModel: CaptureViewModel
 
         init {
-            val settings = mockk<AppSettings>(relaxed = true)
             every { settings.snapshot } returns settingsState
+            every { settings.update(any()) } answers {
+                settingsState.value = firstArg<(SettingsSnapshot) -> SettingsSnapshot>()(settingsState.value)
+            }
             every { coordinator.state } returns coordinatorState
             every { controller.videoProcessingFailure } returns processingFailure
             every { controller.acknowledgeVideoProcessingFailure(any()) } returns true

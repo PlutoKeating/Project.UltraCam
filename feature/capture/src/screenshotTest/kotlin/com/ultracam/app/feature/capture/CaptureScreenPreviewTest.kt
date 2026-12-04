@@ -1,10 +1,12 @@
 package com.ultracam.app.feature.capture
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
@@ -14,7 +16,8 @@ import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.ConcurrentPair
 import com.ultracam.app.core.model.ImageSize
-import com.ultracam.app.core.model.LensRole
+import com.ultracam.app.core.model.RecordingPhase
+import com.ultracam.app.core.model.RecordingState
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTheme
 
@@ -42,42 +45,45 @@ private val previewCapabilities = CameraCapabilities(
     ),
 )
 
-private val sequentialState = CaptureUiState(
-    capabilities = previewCapabilities,
-    mode = CaptureMode.SEQUENTIAL,
-    hint = CaptureHint.SEQUENTIAL,
-)
-
 private val concurrentState = CaptureUiState(
     capabilities = previewCapabilities,
     mode = CaptureMode.CONCURRENT,
     hint = CaptureHint.DUAL_READY,
 )
 
-private val singleVideoState = CaptureUiState(
-    capabilities = previewCapabilities.copy(hasFront = false, concurrentPair = null),
-    mode = CaptureMode.SINGLE_BACK,
-    hint = CaptureHint.SINGLE_ONLY,
+private val latestThumbnail = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888).apply {
+    eraseColor(android.graphics.Color.rgb(134, 154, 166))
+}
+
+private val sequentialFlipState = concurrentState.copy(
+    mode = CaptureMode.SEQUENTIAL,
+    hint = CaptureHint.SEQUENTIAL,
+    sequentialStage = SequentialStage.AWAITING_FLIP,
+)
+
+private val recordingState = concurrentState.copy(
     videoMode = true,
-    dualVideoAllowed = false,
+    recording = RecordingState(RecordingPhase.RECORDING, 63_000_000_000L, null, null),
+    recordingWithAudio = false,
+)
+
+private val partialSuccessState = concurrentState.copy(
+    savedNote = SavedNote(
+        kinds = listOf(SavedNoteKind.PRIMARY_ONLY),
+        width = 1920,
+        height = 1440,
+    ),
 )
 
 private val cameraReleaseTimeoutState = concurrentState.copy(
     error = CaptureError(CaptureErrorKind.CAMERA_RELEASE_TIMEOUT),
 )
 
-private val rawMixedErrorState = concurrentState.copy(
-    error = CaptureError(
-        kind = CaptureErrorKind.RAW_PARTIAL_FAILED,
-        rawSavedCount = 0,
-        rawRole = LensRole.FRONT,
-        originalIssues = mapOf(LensRole.BACK to OriginalIssue.SAVE_FAILED),
-        rawSequentialFallback = true,
-    ),
-)
-
 @Composable
-private fun CapturePreview(state: CaptureUiState) {
+private fun CapturePreview(
+    state: CaptureUiState,
+    previewColor: Color = Qz.Well,
+) {
     UltraCamTheme {
         CaptureContentFrame(
             state = state,
@@ -85,7 +91,7 @@ private fun CapturePreview(state: CaptureUiState) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Qz.Well)
+                        .background(previewColor)
                         .testTag("capture_preview_placeholder"),
                 )
             },
@@ -113,144 +119,51 @@ private fun CapturePreview(state: CaptureUiState) {
 }
 
 @PreviewTest
-@Preview(
-    name = "320dp zh font 1.0",
-    widthDp = 320,
-    heightDp = 640,
-    fontScale = 1.0f,
-    locale = "zh-rCN",
-    showBackground = true,
-    backgroundColor = 0xFF000000,
-)
+@Preview(name = "320dp zh font 1.3 dark fallback", widthDp = 320, heightDp = 640, fontScale = 1.3f,
+    locale = "zh-rCN", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
-fun capture320ZhFont100Preview() = CapturePreview(sequentialState)
+fun capture320ZhFont130DarkFallbackPreview() = CapturePreview(concurrentState)
 
 @PreviewTest
-@Preview(
-    name = "320dp en font 1.3",
-    widthDp = 320,
-    heightDp = 640,
-    fontScale = 1.3f,
-    locale = "en",
-    showBackground = true,
-    backgroundColor = 0xFF000000,
-)
+@Preview(name = "320dp en font 1.3 bright latest", widthDp = 320, heightDp = 640, fontScale = 1.3f,
+    locale = "en", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
-fun capture320EnFont130Preview() = CapturePreview(concurrentState)
+fun capture320EnFont130BrightLatestPreview() = CapturePreview(
+    concurrentState.copy(
+        latestGalleryThumbnail = latestThumbnail,
+        latestGalleryName = "UltraCam_20261204.jpg",
+    ),
+    previewColor = Qz.InkSupport,
+)
 
 @PreviewTest
-@Preview(
-    name = "360dp en font 1.0",
-    widthDp = 360,
-    heightDp = 740,
-    fontScale = 1.0f,
-    locale = "en",
-    showBackground = true,
-    backgroundColor = 0xFF000000,
-)
+@Preview(name = "360dp en sequential flip", widthDp = 360, heightDp = 740, fontScale = 1.0f,
+    locale = "en", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
-fun capture360EnFont100Preview() = CapturePreview(sequentialState)
+fun capture360EnSequentialFlipPreview() = CapturePreview(sequentialFlipState)
 
 @PreviewTest
-@Preview(
-    name = "360dp zh font 1.3",
-    widthDp = 360,
-    heightDp = 740,
-    fontScale = 1.3f,
-    locale = "zh-rCN",
-    showBackground = true,
-    backgroundColor = 0xFF000000,
-)
+@Preview(name = "360dp zh recording", widthDp = 360, heightDp = 740, fontScale = 1.0f,
+    locale = "zh-rCN", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
-fun capture360ZhFont130Preview() = CapturePreview(concurrentState)
+fun capture360ZhRecordingPreview() = CapturePreview(recordingState)
 
 @PreviewTest
-@Preview(
-    name = "412dp zh font 1.0",
-    widthDp = 412,
-    heightDp = 800,
-    fontScale = 1.0f,
-    locale = "zh-rCN",
-    showBackground = true,
-    backgroundColor = 0xFF000000,
-)
+@Preview(name = "412dp zh partial success", widthDp = 412, heightDp = 800, fontScale = 1.0f,
+    locale = "zh-rCN", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
-fun capture412ZhFont100Preview() = CapturePreview(sequentialState)
+fun capture412ZhPartialSuccessPreview() = CapturePreview(partialSuccessState)
 
 @PreviewTest
-@Preview(
-    name = "412dp en font 1.3",
-    widthDp = 412,
-    heightDp = 800,
-    fontScale = 1.3f,
-    locale = "en",
-    showBackground = true,
-    backgroundColor = 0xFF000000,
-)
+@Preview(name = "412dp en tools", widthDp = 412, heightDp = 800, fontScale = 1.3f,
+    locale = "en", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
-fun capture412EnFont130Preview() = CapturePreview(concurrentState)
+fun capture412EnFont130ToolsPreview() = CapturePreview(
+    concurrentState.copy(toolPanel = CaptureToolPanel.ROOT),
+)
 
 @PreviewTest
-@Preview(
-    name = "320dp zh font 1.3 camera release status",
-    widthDp = 320,
-    heightDp = 640,
-    fontScale = 1.3f,
-    locale = "zh-rCN",
-    showBackground = true,
-    backgroundColor = 0xFF000000,
-)
-@Composable
-fun capture320ZhFont130CameraReleaseStatusPreview() = CapturePreview(cameraReleaseTimeoutState)
-
-@PreviewTest
-@Preview(
-    name = "320dp en font 1.3 camera release status",
-    widthDp = 320,
-    heightDp = 640,
-    fontScale = 1.3f,
-    locale = "en",
-    showBackground = true,
-    backgroundColor = 0xFF000000,
-)
+@Preview(name = "320dp en font 1.3 camera release status", widthDp = 320, heightDp = 640,
+    fontScale = 1.3f, locale = "en", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 fun capture320EnFont130CameraReleaseStatusPreview() = CapturePreview(cameraReleaseTimeoutState)
-
-@PreviewTest
-@Preview(
-    name = "320dp zh font 1.3 raw mixed status",
-    widthDp = 320,
-    heightDp = 640,
-    fontScale = 1.3f,
-    locale = "zh-rCN",
-    showBackground = true,
-    backgroundColor = 0xFF000000,
-)
-@Composable
-fun capture320ZhFont130RawMixedStatusPreview() = CapturePreview(rawMixedErrorState)
-
-@PreviewTest
-@Preview(
-    name = "320dp en font 1.3 raw mixed status",
-    widthDp = 320,
-    heightDp = 640,
-    fontScale = 1.3f,
-    locale = "en",
-    showBackground = true,
-    backgroundColor = 0xFF000000,
-)
-@Composable
-fun capture320EnFont130RawMixedStatusPreview() = CapturePreview(rawMixedErrorState)
-
-@PreviewTest
-@Preview(
-    name = "320dp en font 1.3 single rear video",
-    widthDp = 320,
-    heightDp = 640,
-    fontScale = 1.3f,
-    locale = "en",
-    showBackground = true,
-    backgroundColor = 0xFF000000,
-)
-@Composable
-fun capture320EnFont130SingleRearVideoPreview() = CapturePreview(singleVideoState)
