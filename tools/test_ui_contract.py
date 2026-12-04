@@ -41,8 +41,15 @@ SCREENSHOT_TASKS = (
     ":feature:gallery:testDebugScreenshotTestDefaultTestSuite",
     ":feature:settings:testDebugScreenshotTestDefaultTestSuite",
 )
+ANDROID_TEST_COMPILE_TASKS = (
+    ":app:compileDebugAndroidTestKotlin",
+    ":feature:capture:compileDebugAndroidTestKotlin",
+    ":feature:gallery:compileDebugAndroidTestKotlin",
+    ":feature:settings:compileDebugAndroidTestKotlin",
+)
 ALLOWED_URI_SCHEMES = frozenset({"content", "http", "https", "qz-source"})
 ALLOWED_POSIX_PATHS = (
+    re.compile("/" + r"path/to/pinned/checkout$"),
     re.compile("/" + r"tmp/kt(?:/.*)?$"),
     re.compile("/" + r"tmp/[A-Za-z0-9._-]+\.partial$"),
     re.compile("/" + r"dev/shm/ultracam-ui-[A-Za-z0-9.*-]+(?:/.*)?$"),
@@ -85,6 +92,19 @@ def tracked_text_files() -> list[tuple[Path, str]]:
 def external_checkout_paths(text: str) -> list[str]:
     absolute_prefix = r"(?:^|[\s'\"`=(])"
     matches = []
+    unc_prefix = re.escape(chr(92)) + r"{2}"
+    traversal_candidate_pattern = re.compile(
+        absolute_prefix
+        + r"(?P<path>(?:[A-Za-z][A-Za-z0-9+.-]*:[\\/]+|[A-Za-z]:[\\/]|"
+        + unc_prefix
+        + r"|/(?![/*]))"
+        + r"[^\s'\"`)\],;]+)",
+        re.MULTILINE,
+    )
+    for match in traversal_candidate_pattern.finditer(text):
+        path = match.group("path")
+        if ".." in re.split(r"[\\/]", path):
+            matches.append(path)
     file_pattern = re.compile(absolute_prefix + r"file" + r":(?=\S)", re.IGNORECASE | re.MULTILINE)
 
     def remove_file_scheme(match: re.Match[str]) -> str:
@@ -286,6 +306,21 @@ class UiContractTest(unittest.TestCase):
         ):
             self.assertEqual([], external_checkout_paths(allowed), allowed)
 
+    def test_path_policy_rejects_traversal_before_allowlist(self) -> None:
+        traversals = (
+            "/tmp/kt/" + "../../home/alice/repo",
+            "/dev/shm/ultracam-ui-x/" + "../../home/alice/repo",
+            "C:" + r"\tmp\kt\..\..\Users\alice\repo",
+            "\\" * 2 + r"buildhost\share\ultracam-ui-x\..\..\Users\alice\repo",
+        )
+        for fixture in traversals:
+            self.assertTrue(external_checkout_paths(fixture), fixture)
+        for allowed in (
+            "/tmp/kt/cache/compiler.jar",
+            "/dev/shm/ultracam-ui-x/logs/gate.log",
+        ):
+            self.assertEqual([], external_checkout_paths(allowed), allowed)
+
     def test_tracked_text_contains_no_external_checkout_path(self) -> None:
         offenders = []
         for path, text in tracked_text_files():
@@ -305,9 +340,15 @@ class UiContractTest(unittest.TestCase):
             "**0 error / 14 warnings**",
             "112 个 Kotlin 文件",
             "252/252",
-            "15/15",
+            "19/19",
         ):
             self.assertIn(evidence, verification)
+
+    def test_verification_gate_compiles_four_android_test_modules(self) -> None:
+        current = section(read("docs/VERIFICATION.md"), "## 23. 极简界面重构宿主门控")
+        for task in ANDROID_TEST_COMPILE_TASKS:
+            self.assertEqual(1, current.count(task), task)
+        self.assertIn("compile-only 通过", current)
 
     def test_verification_archive_commands_prepare_git_index_for_static_scan(self) -> None:
         current = section(read("docs/VERIFICATION.md"), "## 23. 极简界面重构宿主门控")
@@ -330,6 +371,18 @@ class UiContractTest(unittest.TestCase):
         self.assertLess(add, static)
         self.assertLess(static, diff)
 
+    def test_verification_archive_script_is_fail_fast_and_requires_explicit_source(self) -> None:
+        current = section(read("docs/VERIFICATION.md"), "## 23. 极简界面重构宿主门控")
+        script = re.search(r"```bash\n(?P<body>.*?)\n```", current, re.DOTALL)
+        self.assertIsNotNone(script)
+        body = script.group("body")
+        lines = body.splitlines()
+        self.assertEqual("set -euo pipefail", lines[0])
+        export = body.index("export QZ_SOURCE_DIR=" + "/path" + "/" + "to/pinned/checkout")
+        guard = body.index(': "${QZ_SOURCE_DIR:?')
+        self.assertLess(export, guard)
+        self.assertNotIn("QZ_SOURCE_DIR=../", body)
+
     def test_current_hdr_checklist_matches_original_and_sdr_contract(self) -> None:
         current = section(read("docs/VERIFICATION.md"), "## 5. 真机验收清单")
         for contract in (
@@ -349,6 +402,20 @@ class UiContractTest(unittest.TestCase):
             self.assertIn(contract, current)
         self.assertNotIn("成片不做调色", current)
         self.assertNotIn("ImagePipeline.persistDirect", current)
+
+    def test_current_hdr_checklist_reports_no_gain_map_by_capture_mode(self) -> None:
+        current = section(read("docs/VERIFICATION.md"), "## 5. 真机验收清单")
+        for contract in (
+            "`settleHdr`",
+            "`OriginalIssue.NO_GAIN_MAP`",
+            "顺序混合 HDR/SDR",
+            "`completeSequentialCapture`",
+            "不按角色声称",
+            "`saveHdrSingle`",
+            "`HdrOutputNote.NO_GAIN_MAP`",
+        ):
+            self.assertIn(contract, current)
+        self.assertNotIn("没有增益图的角色不发布 HDR 原片并明确提示", current)
 
 
 if __name__ == "__main__":

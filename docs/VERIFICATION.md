@@ -114,7 +114,11 @@
 > 扩展验收；普通拍照复查不要求执行。RAW 已移入 Tools。
 
 1. 打开 Tools 点 RAW → 工具层关闭并开始高级拍摄；DCIM/UltraCam 下出现 `.dng`，可用 Lightroom/Snapseed 打开。
-2. 设置里开「HDR 优先」→ 回到取景按普通快门。并发路径由 `CaptureViewModel.settleConcurrentHdr` 逐角色结算：每个成功返回增益图的角色都经 `MediaStoreGallery.saveHdrOriginal` 发布一份不改写的 HDR 原片，因此一次快门产生 **0–2 份 HDR 原片**；只要至少有一路可用，另发布**最多一份 SDR composite/single 处理照片**。风格、水印、镜像只应用到 SDR 处理照片，HDR 原片保留相机原始字节；没有增益图的角色不发布 HDR 原片并明确提示。
+2. 设置里开「HDR 优先」→ 回到取景按普通快门。各模式按真实代码分别核对：
+   - **并发**：`CaptureViewModel.settleConcurrentHdr` 委托 `settleHdr` 逐角色检查；有增益图的角色经 `MediaStoreGallery.saveHdrOriginal` 发布不改写的 HDR 原片，无增益图的返回帧按该角色报告 `OriginalIssue.NO_GAIN_MAP`。一次快门产生 **0–2 份 HDR 原片**，并另有**最多一份 SDR composite/single 处理照片**。
+   - **顺序混合 HDR/SDR**：`completeSequentialCapture` 只保证保留实含增益图的 HDR 原片，并按保留数量汇总提示；当前实现不按角色声称哪一路是 no-gain-map。
+   - **单张**：`saveHdrSingle` 遇到 HDR 尝试实际返回普通无增益图 JPEG 时，沿用 `HdrOutputNote.NO_GAIN_MAP` 提示并保存 SDR 处理照片。
+   风格、水印、镜像只应用到 SDR 处理照片，HDR 原片保留相机原始字节。
 3. 设置里开「同时导出 HEIF」→ 拍一张 → 相册出现 `.heic`。若失败会给出提示且不影响 JPEG；HEIC 必须能被系统解码器打开。
 4. 设置里开「方形水印」→ 成片左下角出现等宽小字 + 一条发丝线。
 - 不符合：`RawCapturer` / `HeifExporter` / `MediaStoreGallery.saveHdrOriginal` / `CaptureViewModel.saveHdrSingle` 与并发 HDR 持久化路径。
@@ -1329,9 +1333,11 @@ bash tools/jvm_tests.sh
 当前工程为 11 个 Gradle 模块：1 个 app、7 个 core、3 个 feature。Capture 顶部只保留 Flash / Settings，
 底部为最近照片 / 快门 / Tools；Tools 与 Flash 的状态语义均由宿主测试覆盖。
 
-隔离归档使用以下宿主命令，不启动设备、ADB、模拟器或虚拟机。调用者必须先把 `QZ_SOURCE_DIR` 指向固定提交的设计源 checkout；静态合同读取 `git ls-files`，因此归档解压后先建立只含归档内容的索引：
+隔离归档使用以下宿主命令，不启动设备、ADB、模拟器或虚拟机。把脚本第二行的 shell-safe 占位路径替换为固定提交的设计源 checkout；不要使用重定向符号或隐式 sibling 路径。静态合同读取 `git ls-files`，因此归档解压后先建立只含归档内容的索引：
 
 ```bash
+set -euo pipefail
+export QZ_SOURCE_DIR=/path/to/pinned/checkout
 COMMIT=$(git rev-parse HEAD)
 DEST=$(mktemp -d /dev/shm/ultracam-ui-check.XXXXXX)
 trap 'rm -rf "$DEST"' EXIT
@@ -1347,7 +1353,11 @@ python3 tools/generate_qz_compose.py --verify-source
   :core:ui:testDebugScreenshotTestDefaultTestSuite \
   :feature:capture:testDebugScreenshotTestDefaultTestSuite \
   :feature:gallery:testDebugScreenshotTestDefaultTestSuite \
-  :feature:settings:testDebugScreenshotTestDefaultTestSuite
+  :feature:settings:testDebugScreenshotTestDefaultTestSuite \
+  :app:compileDebugAndroidTestKotlin \
+  :feature:capture:compileDebugAndroidTestKotlin \
+  :feature:gallery:compileDebugAndroidTestKotlin \
+  :feature:settings:compileDebugAndroidTestKotlin
 DSH_OUTPUT_DIR="$DEST/.host-output" python3 tools/typecheck.py
 DSH_OUTPUT_DIR="$DEST/.host-output" bash tools/jvm_tests.sh
 python3 tools/test_ui_contract.py
@@ -1361,13 +1371,14 @@ git diff --cached --check
 | 门控 | 结果 |
 |---|---|
 | Quetzalcoatl generator | `--check` clean；显式 `QZ_SOURCE_DIR` 下 **12/12**；来源 25 entries 与固定 commit/tree/hash 一致 |
-| Gradle 根门控 | `BUILD SUCCESSFUL`；593 tasks；宿主单测 **378/378**；Debug APK 47,020,098 bytes |
+| Gradle 根门控 | `BUILD SUCCESSFUL`；620 tasks；宿主单测 **378/378**；Debug APK 47,020,098 bytes |
 | Compose 截图 | core-ui 6/6、Capture 8/8、Gallery/Detail 15/15、Settings 8/8，合计 **37/37** |
 | Lint | **0 error / 14 warnings**：DiscouragedApi ×1、EmptySuperCall ×1、GradleDependency ×2、LockedOrientationActivity ×1、NewerVersionAvailable ×3、ObsoleteSdkInt ×1、OldTargetApi ×1、StaticFieldLeak ×1、UseKtx ×2、VisibleForTests ×1 |
+| Android 测试源码 | app、capture、gallery、settings 四个 `compileDebugAndroidTestKotlin` **compile-only 通过**；未执行 instrumentation |
 | 离线类型检查 | exit 0；编译 **112 个 Kotlin 文件**；生成 183 个资源；保留 10 个不可用传递 artifact warning |
 | 独立纯 JVM | 51 个源码、33 个测试文件，**252/252** |
-| UI 静态合同 | **15/15**；含 workflow 镜像、current/historical section、tracked 绝对路径、归档索引步骤、HDR 清单与 4 screenshot suite |
-| 差异检查 | workflow mirror、Markdown links/anchors、`git diff --check` 均通过 |
+| UI 静态合同 | **19/19**；含 workflow 镜像、current/historical section、tracked 绝对路径、遍历拒绝、归档 fail-fast/索引步骤、HDR 分模式清单、4 screenshot suite 与 4 Android-test compile task |
+| 差异检查 | workflow mirror、Markdown links/anchors、`git diff --cached --check` 均通过 |
 
 完整命令保留在上方代码块；忽略目录中的 Task report 复制 RED/GREEN 与 warning 明细，但不是计数的唯一来源。
 物理普通拍照复查由父会话执行；本节不声明 TalkBack 实际朗读、单手可达、取景叠层对比度或硬件媒体输出。
