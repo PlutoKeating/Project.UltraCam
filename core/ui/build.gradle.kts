@@ -23,6 +23,31 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        screenshotTests.create("screenshotTest") {
+            engineVersion = libs.versions.screenshot.get()
+            targetVariants.add("debug")
+            val linkedRClassJar = layout.buildDirectory.file(
+                "intermediates/compile_and_runtime_r_class_jar/debugScreenshotTest/" +
+                    "processDebugScreenshotTestResources/R.jar",
+            )
+            dependencies {
+                runtimeOnly(files(linkedRClassJar))
+                implementation(libs.compose.ui.tooling)
+                implementation(libs.screenshot.validation.api)
+            }
+        }
+    }
+
+    tasks.configureEach {
+        if (
+            (name.startsWith("test") || name.startsWith("update")) &&
+            name.endsWith("ScreenshotTestDefaultTestSuite")
+        ) {
+            dependsOn("processDebugScreenshotTestResources")
+        }
+    }
 }
 
 dependencies {

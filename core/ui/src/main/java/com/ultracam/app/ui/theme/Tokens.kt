@@ -1,40 +1,56 @@
 package com.ultracam.app.ui.theme
 
-import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ultracam.app.ui.theme.generated.GeneratedQzFoundations
 
 /**
- * Quetzalcoatl 令牌在 Compose 里的唯一来源。
- * 产品代码只准引用这里的名字与数值，不写零散的颜色/尺寸。
+ * UltraCam's semantic mapping over the generated Quetzalcoatl foundations.
+ * Feature code consumes these roles and never imports the generated layer.
  */
 object Qz {
 
-    // 画布
-    val Void = Color(0xFF000000)
-    val Well = Color(0xFF0A0A0A)
-    val Elevated = Color(0xFF0E0E0E)
+    val mediaSurface = GeneratedQzFoundations.Void
+    val mediaWell = GeneratedQzFoundations.Well
+    val mediaElevated = GeneratedQzFoundations.SurfaceElevated
 
-    // 文字梯度
-    val Ink = Color(0xFFFFFFFF)
-    val InkSoft = Color(0xFFD4D4D4)
-    val InkSupport = Color(0xFFB5B5B5)
-    val InkSubtle = Color(0xFFA3A3A3)
-    val InkSecondary = Color(0xFF8A8A8A)
-    val InkQuiet = Color(0xFF7B7B7B)
-    val InkMuted = Color(0xFF525252)
+    val contentPrimary = GeneratedQzFoundations.Ink
+    val contentBody = GeneratedQzFoundations.InkSoft
+    val contentSupporting = GeneratedQzFoundations.InkSupport
+    val contentSecondary = GeneratedQzFoundations.InkSecondary
+    val contentDisabled = GeneratedQzFoundations.InkMuted
 
-    // 线
-    val Hairline = Color(0x13FFFFFF)
-    val HairlineStrong = Color(0x1F2E2E2E)
-    val LineControl = Color(0x24FFFFFF)
-    val BorderStrong = Color(0x2EFFFFFF)
+    val statusAutomatic = GeneratedQzFoundations.Ice
+    val statusNeedsHuman = GeneratedQzFoundations.Amber
 
-    // 语义色：只有两个
-    val Ice = Color(0xFFBAE6FD)
-    val Amber = Color(0xFFE5A03D)
+    val structuralHairline = GeneratedQzFoundations.Hairline
+    val structuralControl = GeneratedQzFoundations.LineControl
+    val structuralStrong = GeneratedQzFoundations.BorderStrong
 
-    /** 间距阶梯（由 --qz-space-* 换算）。 */
+    val controlMinimum = GeneratedQzFoundations.ControlMinimum
+    val primaryActionShape = RoundedCornerShape(GeneratedQzFoundations.RadiusMd)
+    val selectedControlShape = RoundedCornerShape(GeneratedQzFoundations.RadiusSm)
+    val selectedControlColor = statusAutomatic
+
+    // Compatibility names retained while feature screens migrate to semantic roles.
+    val Void = mediaSurface
+    val Well = mediaWell
+    val Elevated = mediaElevated
+    val Ink = contentPrimary
+    val InkSoft = contentBody
+    val InkSupport = contentSupporting
+    val InkSubtle = GeneratedQzFoundations.InkSubtle
+    val InkSecondary = contentSecondary
+    val InkQuiet = contentSecondary
+    val InkMuted = contentDisabled
+    val Hairline = structuralHairline
+    val HairlineStrong = structuralHairline
+    val LineControl = structuralControl
+    val BorderStrong = structuralStrong
+    val Ice = statusAutomatic
+    val Amber = statusNeedsHuman
+
     object Space {
         val xxs = 4.dp
         val xs = 7.dp
@@ -48,12 +64,15 @@ object Qz {
     }
 
     object Radius {
-        val xs = 4.dp
-        val sm = 5.dp
-        val md = 6.dp
-        val lg = 8.dp
-        val xl = 10.dp
-        val xxl = 14.dp
+        val xs = GeneratedQzFoundations.RadiusXs
+        val sm = GeneratedQzFoundations.RadiusSm
+        val md = GeneratedQzFoundations.RadiusMd
+        val lg = GeneratedQzFoundations.RadiusLg
+        val xl = GeneratedQzFoundations.RadiusXl
+        val stage = GeneratedQzFoundations.RadiusStage
+        val device = GeneratedQzFoundations.RadiusDevice
+        val dot = GeneratedQzFoundations.RadiusDot
+        val xxl = device
     }
 
     object Stroke {
@@ -63,23 +82,24 @@ object Qz {
     }
 
     object Motion {
-        const val fast = 120
-        const val base = 150
-        const val slow = 180
+        const val fast = GeneratedQzFoundations.DurationInstant
+        const val base = GeneratedQzFoundations.DurationFast
+        const val slow = GeneratedQzFoundations.DurationSettle
+        const val feedback = GeneratedQzFoundations.DurationFeedback
     }
 
     object TypeScale {
         val display = 32.sp
         val title = 22.sp
-        val body = 16.sp
-        val control = 14.sp
-        val mono = 11.sp
-        val monoLarge = 12.sp
-        val index = 12.sp
+        val body = 17.sp
+        val supporting = 15.sp
+        val control = 16.sp
+        val mono = 13.sp
+        val monoLarge = 14.sp
+        val index = 13.sp
     }
 
-    /** 一屏唯一白色实心的直径。 */
     val shutterSize = 68.dp
-    val controlHeight = 44.dp
+    val controlHeight = controlMinimum
     val led = 6.dp
 }

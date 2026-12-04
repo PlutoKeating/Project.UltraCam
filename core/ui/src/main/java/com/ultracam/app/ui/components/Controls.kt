@@ -3,8 +3,7 @@ package com.ultracam.app.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,9 +12,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,6 +25,11 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -34,15 +40,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ultracam.app.core.model.StylePreset
 import com.ultracam.app.ui.theme.Qz
@@ -55,75 +60,60 @@ fun HairlineSlider(
     onValueChange: (Float) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
-    activeColor: Color = Qz.Ice,
+    activeColor: Color = Qz.statusAutomatic,
     enabled: Boolean = true,
 ) {
-    var widthPx = 0f
-    val gestures = if (enabled) {
-        Modifier
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    if (widthPx > 0f) onValueChange((offset.x / widthPx).coerceIn(0f, 1f))
-                }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, _ ->
-                    if (widthPx > 0f) onValueChange((change.position.x / widthPx).coerceIn(0f, 1f))
-                }
-            }
-    } else {
-        Modifier
+    val state = rememberSliderState(value = value.coerceIn(0f, 1f))
+    LaunchedEffect(value) {
+        state.value = value.coerceIn(0f, 1f)
     }
-    Box(
+    Slider(
+        state = state,
+        onValueChange = onValueChange,
+        enabled = enabled,
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .semantics {
-                contentDescription = label
-                progressBarRangeInfo = ProgressBarRangeInfo(
-                    current = value.coerceIn(0f, 1f),
-                    range = 0f..1f,
+            .heightIn(min = Qz.controlMinimum)
+            .semantics { contentDescription = label },
+        colors = SliderDefaults.colors(
+            thumbColor = Qz.contentPrimary,
+            activeTrackColor = activeColor,
+            inactiveTrackColor = Qz.structuralControl,
+            disabledThumbColor = Qz.contentDisabled,
+            disabledActiveTrackColor = Qz.contentDisabled,
+            disabledInactiveTrackColor = Qz.structuralHairline,
+        ),
+        thumb = {
+            Box(
+                Modifier
+                    .size(Qz.led)
+                    .clip(CircleShape)
+                    .background(if (enabled) Qz.contentPrimary else Qz.contentDisabled),
+            )
+        },
+        track = { sliderState ->
+            Canvas(
+                Modifier
+                    .fillMaxWidth()
+                    .height(16.dp),
+            ) {
+                val fraction = sliderState.coercedValueAsFraction.coerceIn(0f, 1f)
+                val y = size.height / 2f
+                drawLine(
+                    color = if (enabled) Qz.structuralControl else Qz.structuralHairline,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = Qz.Stroke.hair.toPx(),
                 )
-                if (enabled) {
-                    setProgress { target ->
-                        onValueChange(target.coerceIn(0f, 1f))
-                        true
-                    }
-                } else {
-                    disabled()
-                }
+                drawLine(
+                    color = if (enabled) activeColor else Qz.contentDisabled,
+                    start = Offset(0f, y),
+                    end = Offset(size.width * fraction, y),
+                    strokeWidth = Qz.Stroke.hair.toPx(),
+                )
             }
-            .then(gestures),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp),
-        ) {
-            widthPx = size.width
-            val y = size.height / 2f
-            val x = (size.width * value.coerceIn(0f, 1f))
-                .coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
-            drawLine(
-                color = Qz.LineControl,
-                start = Offset(0f, y),
-                end = Offset(size.width, y),
-                strokeWidth = 1.dp.toPx(),
-            )
-            drawLine(
-                color = if (enabled) activeColor else Qz.InkMuted,
-                start = Offset(0f, y),
-                end = Offset(x, y),
-                strokeWidth = 1.dp.toPx(),
-            )
-            drawCircle(
-                color = if (enabled) Qz.Ink else Qz.InkQuiet,
-                radius = 3.dp.toPx(),
-                center = Offset(x, y),
-            )
-        }
-    }
+        },
+    )
 }
 
 /** 带数值的滑杆行。 */
@@ -148,12 +138,12 @@ fun SliderRow(
         ) {
             Text(
                 text = label,
-                color = if (enabled) Qz.InkSupport else Qz.InkQuiet,
+                color = if (enabled) Qz.contentSupporting else Qz.contentDisabled,
                 style = UltraCamTypography.bodyMedium,
             )
             Mono(
                 text = formatted,
-                color = if (enabled) Qz.Ice else Qz.InkQuiet,
+                color = if (enabled) Qz.statusAutomatic else Qz.contentDisabled,
                 size = Qz.TypeScale.monoLarge,
             )
         }
@@ -166,7 +156,7 @@ fun SliderRow(
     }
 }
 
-/** 开关行：选中是冰蓝小圆点，未选是白色 18%，没有色块与阴影。 */
+/** 整行可点的 Material 开关；文字与控件共享一份 switch 语义。 */
 @Composable
 fun ToggleRow(
     label: String,
@@ -196,50 +186,43 @@ fun ToggleRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
-                color = if (enabled) Qz.Ink else Qz.InkQuiet,
+                color = if (enabled) Qz.contentPrimary else Qz.contentDisabled,
                 style = UltraCamTypography.bodyLarge,
             )
             if (description != null) {
                 Text(
                     text = description,
-                    color = Qz.InkSecondary,
+                    color = Qz.contentSecondary,
                     style = UltraCamTypography.bodyMedium,
                     modifier = Modifier.padding(top = Qz.Space.xxs),
                 )
             }
         }
-        Box(
-            modifier = Modifier.size(16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) {
-                Box(
-                    Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(Qz.Ice.copy(alpha = 0.16f)),
-                )
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(Qz.Ice),
-                )
-            } else {
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(Qz.Ink.copy(alpha = 0.18f)),
-                )
-            }
-        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+            modifier = Modifier.clearAndSetSemantics { },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Qz.mediaSurface,
+                checkedTrackColor = Qz.statusAutomatic,
+                checkedBorderColor = Qz.statusAutomatic,
+                uncheckedThumbColor = Qz.contentSupporting,
+                uncheckedTrackColor = Qz.mediaSurface,
+                uncheckedBorderColor = Qz.structuralStrong,
+                disabledCheckedThumbColor = Qz.contentDisabled,
+                disabledCheckedTrackColor = Qz.structuralControl,
+                disabledUncheckedThumbColor = Qz.contentDisabled,
+                disabledUncheckedTrackColor = Qz.mediaSurface,
+                disabledUncheckedBorderColor = Qz.structuralControl,
+            ),
+        )
     }
 }
 
-/** 分段选择：选中项下方一条冰蓝短线。窄屏或大字号时选项换行，不裁剪。 */
+/** 分段选择：选中项同时使用轮廓、方形刻度与文字语义。 */
 @Composable
-fun SegmentedRow(
+fun ModeSelector(
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
@@ -253,8 +236,17 @@ fun SegmentedRow(
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
+            val selectionColor = if (enabled) Qz.selectedControlColor else Qz.contentDisabled
+            val selectedDecoration = if (selected) {
+                Modifier
+                    .clip(Qz.selectedControlShape)
+                    .background(selectionColor.copy(alpha = 0.10f))
+                    .border(Qz.Stroke.hair, selectionColor, Qz.selectedControlShape)
+            } else {
+                Modifier
+            }
             Box(
-                modifier = Modifier
+                modifier = selectedDecoration
                     .minimumTouchTarget()
                     .selectable(
                         selected = selected,
@@ -267,25 +259,49 @@ fun SegmentedRow(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(
+                    modifier = Modifier.padding(horizontal = Qz.Space.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Qz.Space.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (selected) {
+                        Box(
+                            Modifier
+                                .size(5.dp)
+                                .background(selectionColor),
+                        )
+                    }
                     Mono(
                         text = label,
-                        color = if (selected) Qz.Ink else Qz.InkQuiet,
+                        color = when {
+                            !enabled -> Qz.contentDisabled
+                            selected -> Qz.contentPrimary
+                            else -> Qz.contentSecondary
+                        },
                         size = Qz.TypeScale.monoLarge,
                         maxLines = Int.MAX_VALUE,
-                    )
-                    Box(
-                        Modifier
-                            .padding(top = Qz.Space.xs)
-                            .width(14.dp)
-                            .height(1.dp)
-                            .background(if (selected) Qz.Ice else Color.Transparent),
                     )
                 }
             }
         }
     }
 }
+
+/** Compatibility entry point for feature screens migrating to [ModeSelector]. */
+@Composable
+fun SegmentedRow(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) = ModeSelector(
+    options = options,
+    selectedIndex = selectedIndex,
+    onSelect = onSelect,
+    modifier = modifier,
+    enabled = enabled,
+)
 
 /** 风格条：真实缩略图 + 圆环选中态。 */
 @Composable
@@ -318,6 +334,7 @@ fun StyleStrip(
         items(presets, key = { it.id }) { preset ->
             val selected = preset.id == selectedId
             val name = preset.name(chinese)
+            val selectionColor = if (enabled) Qz.selectedControlColor else Qz.contentDisabled
             Box(
                 modifier = Modifier
                     .minimumTouchTarget()
@@ -349,13 +366,15 @@ fun StyleStrip(
                                 Modifier
                                     .size(18.dp)
                                     .clip(CircleShape)
-                                    .background(Qz.Ink.copy(alpha = if (selected) 0.9f else 0.22f)),
+                                    .background(
+                                        Qz.contentPrimary.copy(alpha = if (selected) 0.9f else 0.22f),
+                                    ),
                             )
                         }
                         if (selected) {
                             Canvas(Modifier.size(32.dp)) {
                                 drawCircle(
-                                    color = Qz.Ice,
+                                    color = selectionColor,
                                     radius = size.minDimension / 2f - 1f,
                                     style = Stroke(width = 1.dp.toPx()),
                                 )
@@ -364,9 +383,18 @@ fun StyleStrip(
                     }
                     Mono(
                         text = name,
-                        color = if (selected) Qz.Ice else Qz.InkQuiet,
+                        color = when {
+                            !enabled -> Qz.contentDisabled
+                            selected -> Qz.selectedControlColor
+                            else -> Qz.contentSecondary
+                        },
                         size = Qz.TypeScale.mono,
-                        modifier = Modifier.padding(top = Qz.Space.xxs),
+                        modifier = Modifier
+                            .padding(top = Qz.Space.xxs)
+                            .widthIn(max = 96.dp),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }

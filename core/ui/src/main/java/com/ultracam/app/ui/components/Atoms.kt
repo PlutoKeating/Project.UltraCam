@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -35,17 +36,24 @@ import com.ultracam.app.ui.theme.MonoFamily
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
 
+enum class StatusTone {
+    AUTOMATIC,
+    NEEDS_HUMAN,
+    NEUTRAL,
+}
+
 /**
  * 48dp 最小命中区域：只扩大可点击范围，不改变内部视觉直径/字号。
  * 用显式 `sizeIn` 而不是依赖 Material 的交互尺寸 local，行为在测试与真机上一致。
  */
-fun Modifier.minimumTouchTarget(): Modifier = sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+fun Modifier.minimumTouchTarget(): Modifier =
+    sizeIn(minWidth = Qz.controlMinimum, minHeight = Qz.controlMinimum)
 
 /** 1px 发丝线。所有分组靠它，而不是卡片。 */
 @Composable
 fun Hairline(
     modifier: Modifier = Modifier,
-    color: Color = Qz.Hairline,
+    color: Color = Qz.structuralHairline,
 ) {
     Box(
         modifier = modifier
@@ -60,12 +68,13 @@ fun Hairline(
 fun Mono(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = Qz.InkSecondary,
+    color: Color = Qz.contentSecondary,
     size: TextUnit = Qz.TypeScale.mono,
     weight: FontWeight = FontWeight.Normal,
     letterSpacing: TextUnit = 0.04.em,
     maxLines: Int = 1,
     overflow: TextOverflow = TextOverflow.Clip,
+    textAlign: TextAlign? = null,
 ) {
     Text(
         text = text,
@@ -73,6 +82,7 @@ fun Mono(
         color = color,
         maxLines = maxLines,
         overflow = overflow,
+        textAlign = textAlign,
         style = TextStyle(
             fontFamily = MonoFamily,
             fontWeight = weight,
@@ -84,7 +94,7 @@ fun Mono(
 
 /** 编号：两位数等宽，用于步骤与列表序号。 */
 @Composable
-fun Index(text: String, color: Color = Qz.InkQuiet) {
+fun Index(text: String, color: Color = Qz.contentSecondary) {
     Mono(
         text = text,
         color = color,
@@ -97,8 +107,8 @@ fun Index(text: String, color: Color = Qz.InkQuiet) {
 /** 6dp LED：全应用唯一会发光的东西。 */
 @Composable
 fun Led(
-    color: Color = Qz.Ice,
     modifier: Modifier = Modifier,
+    color: Color = Qz.statusAutomatic,
 ) {
     Box(contentAlignment = Alignment.Center, modifier = modifier.size(Qz.led * 3)) {
         Box(
@@ -116,9 +126,31 @@ fun Led(
     }
 }
 
+/** Compact status with a geometric signal and readable text; colour is never the only cue. */
+@Composable
+fun StatusSignal(
+    label: String,
+    tone: StatusTone,
+    modifier: Modifier = Modifier,
+) {
+    val color = when (tone) {
+        StatusTone.AUTOMATIC -> Qz.statusAutomatic
+        StatusTone.NEEDS_HUMAN -> Qz.statusNeedsHuman
+        StatusTone.NEUTRAL -> Qz.contentSupporting
+    }
+    Row(
+        modifier = modifier.sizeIn(minHeight = Qz.controlMinimum),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Qz.Space.xs),
+    ) {
+        Led(color = color)
+        Mono(text = label, color = color, weight = FontWeight.Medium)
+    }
+}
+
 /** 十字准星：构图参考线交点的几何原语。 */
 @Composable
-fun Crosshair(color: Color = Qz.Ink.copy(alpha = 0.35f), size: Int = 12) {
+fun Crosshair(color: Color = Qz.contentPrimary.copy(alpha = 0.35f), size: Int = 12) {
     Box(Modifier.size(size.dp)) {
         Box(
             Modifier
@@ -147,7 +179,7 @@ fun CircleButton(
     label: String,
     modifier: Modifier = Modifier,
     size: Int = 42,
-    borderColor: Color = Qz.LineControl,
+    borderColor: Color = Qz.structuralControl,
     stateDescription: String? = null,
     enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
@@ -167,7 +199,7 @@ fun CircleButton(
             modifier = Modifier
                 .size(size.dp)
                 .clip(CircleShape)
-                .background(Qz.Void.copy(alpha = 0.42f))
+                .background(Qz.mediaSurface.copy(alpha = 0.42f))
                 .border(1.dp, borderColor, CircleShape),
             contentAlignment = Alignment.Center,
             content = content,
@@ -177,7 +209,7 @@ fun CircleButton(
 
 /** 白底黑字的唯一主按钮。 */
 @Composable
-fun ShutterButton(
+fun CameraShutter(
     onClick: () -> Unit,
     label: String,
     modifier: Modifier = Modifier,
@@ -189,7 +221,7 @@ fun ShutterButton(
             .minimumTouchTarget()
             .size(Qz.shutterSize)
             .clip(CircleShape)
-            .background(if (enabled) Qz.Ink else Qz.InkMuted)
+            .background(if (enabled) Qz.contentPrimary else Qz.contentDisabled)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = label
@@ -201,24 +233,40 @@ fun ShutterButton(
                 Modifier
                     .size(22.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(Qz.Void),
+                    .background(Qz.mediaSurface),
             )
         }
     }
 }
+
+/** Compatibility entry point for feature screens migrating to [CameraShutter]. */
+@Composable
+fun ShutterButton(
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    recording: Boolean = false,
+) = CameraShutter(
+    onClick = onClick,
+    label = label,
+    modifier = modifier,
+    enabled = enabled,
+    recording = recording,
+)
 
 /** 圆角描边的画中画取景框：与成片同一套圆角/描边比例。 */
 @Composable
 fun PipFrame(
     modifier: Modifier = Modifier,
     cornerRadius: Int = 10,
-    borderColor: Color = Qz.Ink.copy(alpha = 0.55f),
+    borderColor: Color = Qz.contentPrimary.copy(alpha = 0.55f),
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius.dp))
-            .background(Qz.Well),
+            .background(Qz.mediaWell),
     ) {
         content()
         Box(
@@ -235,7 +283,7 @@ fun LabelValueRow(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    valueColor: Color = Qz.InkSoft,
+    valueColor: Color = Qz.contentBody,
 ) {
     Row(
         modifier = modifier
@@ -244,7 +292,7 @@ fun LabelValueRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(text = label, color = Qz.InkSupport, style = UltraCamTypography.bodyMedium)
+        Text(text = label, color = Qz.contentSupporting, style = UltraCamTypography.bodyMedium)
         Mono(text = value, color = valueColor, size = Qz.TypeScale.monoLarge)
     }
 }

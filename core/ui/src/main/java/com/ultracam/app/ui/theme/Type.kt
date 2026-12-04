@@ -50,26 +50,26 @@ val UltraCamTypography = Typography(
         fontFamily = SoraFamily,
         fontWeight = FontWeight.Normal,
         fontSize = Qz.TypeScale.body,
-        lineHeight = 27.sp,
+        lineHeight = 28.sp,
         letterSpacing = 0.em,
     ),
     bodyMedium = TextStyle(
         fontFamily = SoraFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 23.sp,
+        fontSize = Qz.TypeScale.supporting,
+        lineHeight = 24.sp,
     ),
     labelLarge = TextStyle(
         fontFamily = SoraFamily,
         fontWeight = FontWeight.Medium,
         fontSize = Qz.TypeScale.control,
-        lineHeight = 20.sp,
+        lineHeight = 24.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = MonoFamily,
         fontWeight = FontWeight.Normal,
         fontSize = Qz.TypeScale.mono,
-        lineHeight = 16.sp,
+        lineHeight = 18.sp,
         letterSpacing = 0.04.em,
     ),
 )
@@ -79,6 +79,7 @@ val MonoStyle = TextStyle(
     fontFamily = MonoFamily,
     fontWeight = FontWeight.Normal,
     fontSize = Qz.TypeScale.mono,
+    lineHeight = 18.sp,
     letterSpacing = 0.04.em,
 )
 
@@ -86,5 +87,6 @@ val MonoLabelStyle = TextStyle(
     fontFamily = MonoFamily,
     fontWeight = FontWeight.Medium,
     fontSize = Qz.TypeScale.index,
+    lineHeight = 18.sp,
     letterSpacing = 0.08.em,
 )

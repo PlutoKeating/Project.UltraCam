@@ -48,12 +48,12 @@ fun ScreenHeader(
                     .testTag("screen_header_back"),
                 contentAlignment = Alignment.Center,
             ) {
-                GlyphIcon(Glyph.BACK, color = Qz.InkSoft)
+                GlyphIcon(Glyph.BACK, color = Qz.contentBody)
             }
             Spacer(Modifier.width(Qz.Space.sm))
             Text(
                 text = title,
-                color = Qz.Ink,
+                color = Qz.contentPrimary,
                 style = UltraCamTypography.titleLarge,
                 modifier = Modifier.weight(1f),
             )
