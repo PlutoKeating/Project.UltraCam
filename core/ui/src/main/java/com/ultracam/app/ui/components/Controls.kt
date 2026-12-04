@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
@@ -39,7 +40,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -236,18 +236,23 @@ fun ModeSelector(
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val selectionColor = if (enabled) Qz.selectedControlColor else Qz.contentDisabled
+            val contract = SharedComponentContracts.modeSelector
+            val selectionColor = if (enabled) contract.selectedColor else Qz.contentDisabled
+            val selectionShape = contract.selectedShape
             val selectedDecoration = if (selected) {
                 Modifier
-                    .clip(Qz.selectedControlShape)
+                    .clip(selectionShape)
                     .background(selectionColor.copy(alpha = 0.10f))
-                    .border(Qz.Stroke.hair, selectionColor, Qz.selectedControlShape)
+                    .border(Qz.Stroke.hair, selectionColor, selectionShape)
             } else {
                 Modifier
             }
             Box(
                 modifier = selectedDecoration
-                    .minimumTouchTarget()
+                    .sizeIn(
+                        minWidth = contract.minimumWidth,
+                        minHeight = contract.minimumHeight,
+                    )
                     .selectable(
                         selected = selected,
                         enabled = enabled,
@@ -334,10 +339,14 @@ fun StyleStrip(
         items(presets, key = { it.id }) { preset ->
             val selected = preset.id == selectedId
             val name = preset.name(chinese)
-            val selectionColor = if (enabled) Qz.selectedControlColor else Qz.contentDisabled
+            val contract = SharedComponentContracts.styleStrip
+            val selectionColor = if (enabled) contract.selectedColor else Qz.contentDisabled
             Box(
                 modifier = Modifier
-                    .minimumTouchTarget()
+                    .sizeIn(
+                        minWidth = contract.minimumWidth,
+                        minHeight = contract.minimumHeight,
+                    )
                     .selectable(
                         selected = selected,
                         enabled = enabled,
@@ -358,27 +367,25 @@ fun StyleStrip(
                                 contentDescription = null,
                                 modifier = Modifier
                                     .size(26.dp)
-                                    .clip(CircleShape),
+                                    .clip(contract.selectedShape),
                                 contentScale = ContentScale.Crop,
                             )
                         } else {
                             Box(
                                 Modifier
                                     .size(18.dp)
-                                    .clip(CircleShape)
+                                    .clip(contract.selectedShape)
                                     .background(
                                         Qz.contentPrimary.copy(alpha = if (selected) 0.9f else 0.22f),
                                     ),
                             )
                         }
                         if (selected) {
-                            Canvas(Modifier.size(32.dp)) {
-                                drawCircle(
-                                    color = selectionColor,
-                                    radius = size.minDimension / 2f - 1f,
-                                    style = Stroke(width = 1.dp.toPx()),
-                                )
-                            }
+                            Box(
+                                Modifier
+                                    .size(32.dp)
+                                    .border(Qz.Stroke.hair, selectionColor, contract.selectedShape),
+                            )
                         }
                     }
                     Mono(

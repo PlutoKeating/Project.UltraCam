@@ -21,20 +21,51 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import com.ultracam.app.ui.theme.MonoFamily
 import com.ultracam.app.ui.theme.Qz
 import com.ultracam.app.ui.theme.UltraCamTypography
+import com.ultracam.app.ui.theme.monoTextStyle
+
+internal data class SharedComponentContract(
+    val minimumWidth: Dp,
+    val minimumHeight: Dp,
+)
+
+internal data class SelectedComponentContract(
+    val minimumWidth: Dp,
+    val minimumHeight: Dp,
+    val selectedShape: Shape,
+    val selectedColor: Color,
+)
+
+internal object SharedComponentContracts {
+    val statusSignal = SharedComponentContract(Qz.controlMinimum, Qz.controlMinimum)
+    val cameraShutter = SharedComponentContract(Qz.shutterSize, Qz.shutterSize)
+    val modeSelector = SelectedComponentContract(
+        Qz.controlMinimum,
+        Qz.controlMinimum,
+        selectedShape = Qz.selectedControlShape,
+        selectedColor = Qz.selectedControlColor,
+    )
+    val styleStrip = SelectedComponentContract(
+        Qz.controlMinimum,
+        Qz.controlMinimum,
+        selectedShape = CircleShape,
+        selectedColor = Qz.selectedControlColor,
+    )
+    val screenHeader = SharedComponentContract(Qz.controlMinimum, Qz.controlMinimum)
+}
 
 enum class StatusTone {
     AUTOMATIC,
@@ -83,12 +114,7 @@ fun Mono(
         maxLines = maxLines,
         overflow = overflow,
         textAlign = textAlign,
-        style = TextStyle(
-            fontFamily = MonoFamily,
-            fontWeight = weight,
-            fontSize = size,
-            letterSpacing = letterSpacing,
-        ),
+        style = monoTextStyle(size = size, weight = weight, letterSpacing = letterSpacing),
     )
 }
 
@@ -139,7 +165,10 @@ fun StatusSignal(
         StatusTone.NEUTRAL -> Qz.contentSupporting
     }
     Row(
-        modifier = modifier.sizeIn(minHeight = Qz.controlMinimum),
+        modifier = modifier.sizeIn(
+            minWidth = SharedComponentContracts.statusSignal.minimumWidth,
+            minHeight = SharedComponentContracts.statusSignal.minimumHeight,
+        ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Qz.Space.xs),
     ) {
@@ -219,7 +248,10 @@ fun CameraShutter(
     Box(
         modifier = modifier
             .minimumTouchTarget()
-            .size(Qz.shutterSize)
+            .size(
+                width = SharedComponentContracts.cameraShutter.minimumWidth,
+                height = SharedComponentContracts.cameraShutter.minimumHeight,
+            )
             .clip(CircleShape)
             .background(if (enabled) Qz.contentPrimary else Qz.contentDisabled)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -39,7 +40,10 @@ fun ScreenHeader(
         ) {
             Box(
                 modifier = Modifier
-                    .minimumTouchTarget()
+                    .sizeIn(
+                        minWidth = SharedComponentContracts.screenHeader.minimumWidth,
+                        minHeight = SharedComponentContracts.screenHeader.minimumHeight,
+                    )
                     .clip(RoundedCornerShape(Qz.Radius.xs))
                     .clickable(role = Role.Button, onClick = onBack)
                     .semantics {

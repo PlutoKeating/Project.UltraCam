@@ -6,6 +6,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.ultracam.app.core.ui.R
@@ -40,6 +41,13 @@ val UltraCamTypography = Typography(
         lineHeightStyle = tightLineHeight,
     ),
     titleLarge = TextStyle(
+        fontFamily = SoraFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = Qz.TypeScale.title,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.035).em,
+    ),
+    headlineSmall = TextStyle(
         fontFamily = SoraFamily,
         fontWeight = FontWeight.Medium,
         fontSize = Qz.TypeScale.title,
@@ -81,6 +89,24 @@ val MonoStyle = TextStyle(
     fontSize = Qz.TypeScale.mono,
     lineHeight = 18.sp,
     letterSpacing = 0.04.em,
+)
+
+val MonoLargeStyle = TextStyle(
+    fontFamily = MonoFamily,
+    fontWeight = FontWeight.Normal,
+    fontSize = Qz.TypeScale.monoLarge,
+    lineHeight = 20.sp,
+    letterSpacing = 0.04.em,
+)
+
+internal fun monoTextStyle(
+    size: TextUnit,
+    weight: FontWeight,
+    letterSpacing: TextUnit,
+): TextStyle = (if (size.value >= Qz.TypeScale.monoLarge.value) MonoLargeStyle else MonoStyle).copy(
+    fontSize = size,
+    fontWeight = weight,
+    letterSpacing = letterSpacing,
 )
 
 val MonoLabelStyle = TextStyle(
