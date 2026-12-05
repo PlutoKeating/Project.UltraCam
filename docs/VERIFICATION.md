@@ -1383,4 +1383,14 @@ git diff --cached --check
 | 差异检查 | workflow mirror、Markdown links/anchors、`git diff --cached --check` 均通过 |
 
 完整命令保留在上方代码块；忽略目录中的 Task report 复制 RED/GREEN 与 warning 明细，但不是计数的唯一来源。
-物理普通拍照复查由父会话执行；本节不声明 TalkBack 实际朗读、单手可达、取景叠层对比度或硬件媒体输出。
+
+### 23.2 极简界面候选真机普通拍照（2026-12-05）
+
+- 候选：HEAD `acb1196fa98703afb88475eac7801ef752523e85` 的 Debug APK，以既有 UltraCam Release 证书重签后增量安装；APK SHA-256 `bc88f18e62c48ad43c5626377c311796aa361b68338be55611718995480224bb`。
+- 设备：Xiaomi 2201123G，Android API 36，物理序列号 `e3832d36`；没有启动模拟器或虚拟机。
+- 页面：顶部仅 Flash / Settings；底部最近照片 / Shutter / Tools；Photo / Video 与 Style rail 可见。应用进入正常顺序双摄照片流程。
+- 行为：后置快门 → Flipped, continue → 前置快门，一次完成，没有执行录像、RAW/HDR、错误注入或压力场景。
+- MediaStore：新增 `_id=167`、`UltraCam_20261205_115921.jpg`，目录 `Pictures/UltraCam/`，`is_pending=0`。
+- 读回：JPEG 1536×2048、473,295 bytes；SHA-256 `31994530fddefb02f770e75a5a85f6a6cad01d3a89ee50b2ec4f5b6ff75cdcf5`；文件头、Exif 与像素解码有效。
+
+本节只证明 UI 重构没有破坏普通拍照主路径；不声明 TalkBack 实际朗读、单手可达、取景叠层对比度或其他硬件媒体格式。
