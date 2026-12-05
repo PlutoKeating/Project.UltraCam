@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -29,6 +30,7 @@ import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.CompositeLayout
 import com.ultracam.app.core.model.ConcurrentPair
+import com.ultracam.app.core.model.DegradeReason
 import com.ultracam.app.core.model.ImageSize
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.PipCorner
@@ -204,23 +206,32 @@ class CaptureInteractionTest {
     }
 
     @Test
-    fun errorExposesAnExplicitRecoveryAction() {
+    fun everyErrorKindUsesOneNonTechnicalSignalAndRetryAction() {
         var retries = 0
-        val failed = dualState.copy(
+        var failed by mutableStateOf(dualState.copy(
             error = CaptureError(CaptureErrorKind.CAMERA_UNAVAILABLE),
-        )
+        ))
         render(state = { failed }, onRetry = { retries += 1 })
 
-        composeRule.onNodeWithTag("capture_error_message")
-            .assertTextEquals(context.getString(R.string.capture_error_camera_unavailable))
-        composeRule.onNodeWithTag("capture_error_action").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
+        CaptureErrorKind.entries.forEach { kind ->
+            composeRule.runOnIdle { failed = failed.copy(error = CaptureError(kind)) }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("capture_error_signal").assertIsDisplayed()
+            composeRule.onNodeWithText(context.getString(R.string.capture_action_needed)).assertIsDisplayed()
+            composeRule.onNodeWithTag("capture_error_action")
+                .assertTextEquals(context.getString(R.string.action_retry))
+                .assertIsEnabled()
+            composeRule.onNodeWithTag("capture_error_message").assertDoesNotExist()
+            composeRule.onNodeWithTag("capture_error_dismiss").assertDoesNotExist()
+        }
 
+        composeRule.onNodeWithTag("capture_error_action").performClick()
+        composeRule.waitForIdle()
         assertEquals(1, retries)
     }
 
     @Test
-    fun fullErrorStatusPrioritizesRecoveryAndBottomCaptureControls() {
+    fun errorActionStaysVisibleAndBottomCaptureControlsRemainInsideTheSafeArea() {
         val failed = dualState.copy(
             error = CaptureError(
                 kind = CaptureErrorKind.RAW_PARTIAL_FAILED,
@@ -234,16 +245,16 @@ class CaptureInteractionTest {
         )
         render(state = { failed })
 
-        composeRule.onNodeWithTag("capture_error_message").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_error_signal").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_status_actions").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_style_strip").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_tool_panel").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_mode_row").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_shutter").assertIsDisplayed()
-        val message = composeRule.onNodeWithTag("capture_error_message").fetchSemanticsNode().boundsInRoot
+        val signal = composeRule.onNodeWithTag("capture_error_signal").fetchSemanticsNode().boundsInRoot
         val actions = composeRule.onNodeWithTag("capture_status_actions").fetchSemanticsNode().boundsInRoot
         val rootBottom = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.bottom
-        assertTrue("status actions must follow the full message", actions.top >= message.bottom)
+        assertTrue("status actions must follow the signal", actions.top >= signal.bottom)
         assertTrue(
             "mode controls must remain inside the safe content area",
             composeRule.onNodeWithTag("capture_mode_row").fetchSemanticsNode().boundsInRoot.bottom <= rootBottom,
@@ -252,6 +263,63 @@ class CaptureInteractionTest {
             "shutter must remain inside the safe content area",
             composeRule.onNodeWithTag("capture_shutter").fetchSemanticsNode().boundsInRoot.bottom <= rootBottom,
         )
+    }
+
+    @Test
+    fun normalSequentialModeDoesNotExposeAStatusRail() {
+        val sequential = dualState.copy(
+            mode = CaptureMode.SEQUENTIAL,
+            hint = CaptureHint.SEQUENTIAL,
+            degradeNote = DegradeReason.BIND_FAILED,
+            hdrNote = HdrNotice.FORMAT_UNSUPPORTED,
+        )
+        render(state = { sequential })
+
+        composeRule.onNodeWithTag("capture_status_line").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_hint").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_error_signal").assertDoesNotExist()
+    }
+
+    @Test
+    fun sequentialFlipKeepsTheOnlyRequiredContinueAction() {
+        val awaitingFlip = dualState.copy(
+            mode = CaptureMode.SEQUENTIAL,
+            hint = CaptureHint.SEQUENTIAL,
+            sequentialStage = SequentialStage.AWAITING_FLIP,
+        )
+        var flips = 0
+        render(state = { awaitingFlip }, onFlip = { flips += 1 })
+
+        composeRule.onNodeWithText(context.getString(R.string.flip_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.flip_action)).assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(1, flips) }
+    }
+
+    @Test
+    fun partialSuccessUsesOnlySavedFeedback() {
+        val partial = dualState.copy(
+            savedNote = SavedNote(
+                kinds = listOf(SavedNoteKind.PRIMARY_ONLY),
+                originalsMissing = true,
+                width = 1920,
+                height = 1440,
+            ),
+        )
+        render(state = { partial })
+
+        composeRule.onNodeWithTag("capture_saved")
+            .assertTextEquals(context.getString(R.string.capture_saved))
+    }
+
+    @Test
+    fun retryActionIsDisabledWhileBusy() {
+        val failed = dualState.copy(
+            error = CaptureError(CaptureErrorKind.CAPTURE_FAILED),
+            busyReason = BusyReason.CAPTURING,
+        )
+        render(state = { failed })
+
+        composeRule.onNodeWithTag("capture_error_action").assertIsNotEnabled()
     }
 
     @Test
@@ -309,27 +377,6 @@ class CaptureInteractionTest {
             composeRule.onNodeWithTag("capture_preview_main").assertIsDisplayed()
             composeRule.onNodeWithTag("capture_preview_pip").assertIsDisplayed()
         }
-    }
-
-    @Test
-    fun recordingFailureCanBeDismissed() {
-        var state by mutableStateOf(
-            dualState.copy(
-                recording = RecordingState(RecordingPhase.FAILED, 0L, null, null),
-                error = CaptureError(CaptureErrorKind.RECORDING_FAILED),
-            ),
-        )
-        render(
-            state = { state },
-            onDismissError = { state = state.copy(error = null) },
-        )
-
-        composeRule.onNodeWithTag("capture_error_message")
-            .assertTextEquals(context.getString(R.string.capture_recording_failed))
-        composeRule.onNodeWithTag("capture_error_dismiss").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("capture_error_message").assertDoesNotExist()
     }
 
     @Test
@@ -517,9 +564,9 @@ class CaptureInteractionTest {
     private fun render(
         state: () -> CaptureUiState,
         onShutter: () -> Unit = {},
+        onFlip: () -> Unit = {},
         onLayoutChange: (CompositeLayout) -> Unit = {},
         onRetry: () -> Unit = {},
-        onDismissError: () -> Unit = {},
         onToggleTools: () -> Unit = {},
         onOpenManualTools: () -> Unit = {},
         onOpenLayoutTools: () -> Unit = {},
@@ -533,7 +580,7 @@ class CaptureInteractionTest {
                     host = PreviewHost(context),
                     look = StyleComposer.compose(current.style, null),
                     onShutter = onShutter,
-                    onFlip = {},
+                    onFlip = onFlip,
                     onPreset = {},
                     onLayoutPreset = { preset ->
                         onLayoutChange(current.layout.copy(preset = preset))
@@ -545,8 +592,6 @@ class CaptureInteractionTest {
                     onRaw = onRaw,
                     onOpenGallery = {},
                     onOpenSettings = {},
-                    onDismissError = onDismissError,
-                    onDismissNote = {},
                     onRetry = onRetry,
                     onToggleManual = {},
                     onManualEnabled = {},

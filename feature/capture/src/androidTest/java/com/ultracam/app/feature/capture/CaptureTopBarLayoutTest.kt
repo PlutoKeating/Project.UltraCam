@@ -104,8 +104,6 @@ class CaptureTopBarLayoutTest {
                             onRaw = {},
                             onOpenGallery = {},
                             onOpenSettings = {},
-                            onDismissError = {},
-                            onDismissNote = {},
                             onRetry = {},
                             onToggleManual = {},
                             onManualEnabled = {},

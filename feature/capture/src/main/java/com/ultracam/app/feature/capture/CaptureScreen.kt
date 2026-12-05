@@ -47,7 +47,6 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.ContentScale
@@ -69,10 +68,8 @@ import com.ultracam.app.core.ui.R
 import com.ultracam.app.core.camera.CameraPreviewHost
 import com.ultracam.app.core.camera.FlashSetting
 import com.ultracam.app.core.camera.PreviewSlot
-import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.CompositeLayout
-import com.ultracam.app.core.model.DegradeReason
 import com.ultracam.app.core.model.LayoutPreset
 import com.ultracam.app.core.model.LensRole
 import com.ultracam.app.core.model.PipCorner
@@ -90,6 +87,8 @@ import com.ultracam.app.ui.components.SegmentedRow
 import com.ultracam.app.ui.components.ShutterButton
 import com.ultracam.app.ui.components.SliderRow
 import com.ultracam.app.ui.components.StyleStrip
+import com.ultracam.app.ui.components.StatusSignal
+import com.ultracam.app.ui.components.StatusTone
 import com.ultracam.app.ui.components.minimumTouchTarget
 import com.ultracam.app.ui.usesChineseResources
 import com.ultracam.app.ui.theme.Qz
@@ -131,6 +130,33 @@ internal fun toolsA11yState(panel: CaptureToolPanel): ToolsA11yState = when (pan
     CaptureToolPanel.ROOT -> ToolsA11yState.EXPANDED
     CaptureToolPanel.MANUAL -> ToolsA11yState.MANUAL_SELECTED
     CaptureToolPanel.LAYOUT -> ToolsA11yState.LAYOUT_SELECTED
+}
+
+internal data class CaptureStatusPresentation(
+    val showErrorSignal: Boolean = false,
+    val retryEnabled: Boolean = false,
+    val showSavedSignal: Boolean = false,
+    val showRecordingStatus: Boolean = false,
+    val showSilentStatus: Boolean = false,
+) {
+    val visible: Boolean
+        get() = showErrorSignal || showSavedSignal || showRecordingStatus || showSilentStatus
+}
+
+/** Projects typed capture state into the small set of status elements the photographer needs. */
+internal fun captureStatusPresentation(state: CaptureUiState): CaptureStatusPresentation {
+    val hasError = state.error != null
+    return CaptureStatusPresentation(
+        showErrorSignal = hasError,
+        retryEnabled = hasError && !state.busy,
+        showSavedSignal = !hasError && (state.savedNote != null || state.recordingSaved),
+        showRecordingStatus = state.recording.phase in setOf(
+            RecordingPhase.STARTING,
+            RecordingPhase.RECORDING,
+            RecordingPhase.FINALIZING,
+        ),
+        showSilentStatus = state.recordingActive && !state.recordingWithAudio,
+    )
 }
 
 internal fun consumeAndLaunchRecordingPermission(
@@ -216,8 +242,6 @@ fun CaptureRoute(
         onRaw = viewModel::captureRawFromTools,
         onOpenGallery = onOpenGallery,
         onOpenSettings = onOpenSettings,
-        onDismissError = viewModel::clearError,
-        onDismissNote = viewModel::clearDegradeNote,
         onRetry = viewModel::retryAfterError,
         onToggleManual = viewModel::toggleManual,
         onManualEnabled = viewModel::setManualEnabled,
@@ -289,8 +313,6 @@ fun CaptureContent(
     onRaw: () -> Unit,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
-    onDismissError: () -> Unit,
-    onDismissNote: () -> Unit,
     onRetry: () -> Unit,
     onToggleManual: () -> Unit,
     onManualEnabled: (Boolean) -> Unit,
@@ -335,8 +357,6 @@ fun CaptureContent(
         onRaw = onRaw,
         onOpenGallery = onOpenGallery,
         onOpenSettings = onOpenSettings,
-        onDismissError = onDismissError,
-        onDismissNote = onDismissNote,
         onRetry = onRetry,
         onToggleManual = onToggleManual,
         onManualEnabled = onManualEnabled,
@@ -368,8 +388,6 @@ internal fun CaptureContentFrame(
     onRaw: () -> Unit,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
-    onDismissError: () -> Unit,
-    onDismissNote: () -> Unit,
     onRetry: () -> Unit,
     onToggleManual: () -> Unit,
     onManualEnabled: (Boolean) -> Unit,
@@ -410,8 +428,6 @@ internal fun CaptureContentFrame(
 
         StatusLine(
             state = state,
-            onDismissError = onDismissError,
-            onDismissNote = onDismissNote,
             onRetry = onRetry,
         )
         Hairline()
@@ -496,46 +512,19 @@ private fun CaptureTopBar(
 @Composable
 private fun StatusLine(
     state: CaptureUiState,
-    onDismissError: () -> Unit,
-    onDismissNote: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val error = state.error
-    val degradeNote = state.degradeNote
-    val hdrNote = state.hdrNote
-    val message: String? = when {
-        error != null -> captureErrorText(error)
-        degradeNote != null -> degradeText(degradeNote, state.mode)
-        hdrNote != null -> hdrNoticeText(hdrNote)
-        else -> null
-    }
-    val hint = state.hint.takeUnless { it == CaptureHint.DUAL_READY }?.let { hintText(it) }
-    val recordingStatus = recordingStatusLabel(state.recording.phase)
-    val savedNote = state.savedNote
-    if (
-        hint == null && recordingStatus == null &&
-        !(state.recordingActive && !state.recordingWithAudio) &&
-        savedNote == null && !state.recordingSaved && message == null
-    ) return
+    val presentation = captureStatusPresentation(state)
+    if (!presentation.visible) return
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs),
+            .padding(horizontal = Qz.Space.md, vertical = Qz.Space.xs)
+            .testTag("capture_status_line"),
     ) {
-        hint?.let {
+        if (presentation.showRecordingStatus) {
             Mono(
-                text = it,
-                color = Qz.statusNeedsHuman,
-                size = Qz.TypeScale.mono,
-                maxLines = Int.MAX_VALUE,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("capture_hint"),
-            )
-        }
-        recordingStatus?.let { status ->
-            Mono(
-                text = status,
+                text = checkNotNull(recordingStatusLabel(state.recording.phase)),
                 color = Qz.statusNeedsHuman,
                 size = Qz.TypeScale.mono,
                 maxLines = Int.MAX_VALUE,
@@ -545,7 +534,7 @@ private fun StatusLine(
                     .testTag("capture_recording_status"),
             )
         }
-        if (state.recordingActive && !state.recordingWithAudio) {
+        if (presentation.showSilentStatus) {
             Mono(
                 text = stringResource(R.string.capture_silent),
                 color = Qz.statusNeedsHuman,
@@ -554,29 +543,25 @@ private fun StatusLine(
                 modifier = Modifier.testTag("capture_silent"),
             )
         }
-        val savedText = savedNote?.let { savedNoteText(it) } ?: ""
-        if (savedNote != null || state.recordingSaved) {
+        if (presentation.showSavedSignal) {
             Mono(
                 text = if (state.recordingSaved) {
                     stringResource(R.string.capture_saved_to_gallery)
                 } else {
-                    stringResource(R.string.capture_saved) + " · " + savedText
+                    stringResource(R.string.capture_saved)
                 },
                 color = Qz.statusAutomatic,
                 maxLines = Int.MAX_VALUE,
                 modifier = Modifier.testTag("capture_saved"),
             )
         }
-        if (message != null) {
-            Text(
-                text = message,
-                color = Qz.statusNeedsHuman,
-                style = UltraCamTypography.bodyMedium,
+        if (presentation.showErrorSignal) {
+            StatusSignal(
+                label = stringResource(R.string.capture_action_needed),
+                tone = StatusTone.NEEDS_HUMAN,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = Qz.Space.xxs)
                     .semantics { liveRegion = LiveRegionMode.Polite }
-                    .testTag("capture_error_message"),
+                    .testTag("capture_error_signal"),
             )
             Row(
                 modifier = Modifier
@@ -585,26 +570,14 @@ private fun StatusLine(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (error != null) {
-                    Mono(
-                        text = stringResource(R.string.action_retry),
-                        color = Qz.statusAutomatic,
-                        modifier = Modifier
-                            .minimumTouchTarget()
-                            .clickable(enabled = !state.busy, role = Role.Button) { onRetry() }
-                            .padding(horizontal = Qz.Space.xs)
-                            .testTag("capture_error_action"),
-                    )
-                }
                 Mono(
-                    text = stringResource(R.string.action_dismiss),
-                    color = Qz.contentSecondary,
+                    text = stringResource(R.string.action_retry),
+                    color = if (presentation.retryEnabled) Qz.statusAutomatic else Qz.contentDisabled,
                     modifier = Modifier
                         .minimumTouchTarget()
-                        .clickable(role = Role.Button) {
-                            if (error != null) onDismissError() else onDismissNote()
-                        }
-                        .testTag("capture_error_dismiss"),
+                        .clickable(enabled = presentation.retryEnabled, role = Role.Button) { onRetry() }
+                        .padding(horizontal = Qz.Space.xs)
+                        .testTag("capture_error_action"),
                 )
             }
         }
@@ -618,16 +591,6 @@ private fun recordingStatusLabel(phase: RecordingPhase): String? = when (phase) 
     RecordingPhase.FINALIZING -> stringResource(R.string.capture_recording_saving)
     RecordingPhase.IDLE, RecordingPhase.SAVED, RecordingPhase.FAILED -> null
 }
-
-@Composable
-private fun hintText(hint: CaptureHint): String = stringResource(
-    when (hint) {
-        CaptureHint.DUAL_READY -> R.string.hint_dual_ready
-        CaptureHint.SEQUENTIAL -> R.string.hint_sequential
-        CaptureHint.SINGLE_ONLY -> R.string.hint_single_only
-        CaptureHint.NO_CAMERA -> R.string.hint_no_camera
-    },
-)
 
 @Composable
 private fun CaptureToolsLayer(
@@ -768,12 +731,6 @@ private fun ManualPanel(
             )
         }
         if (ranges == null || !ranges.supported) {
-            Text(
-                text = stringResource(R.string.manual_unsupported),
-                color = Qz.contentSecondary,
-                style = UltraCamTypography.bodyMedium,
-                modifier = Modifier.padding(top = Qz.Space.xs),
-            )
             return@Column
         }
         if (!state.manual.enabled) {
@@ -1401,142 +1358,10 @@ private fun busyLabel(reason: BusyReason): String = stringResource(
     },
 )
 
-/** 错误只按类型选资源；原始异常文本（core 日志）绝不进入界面。 */
-@Composable
-private fun captureErrorText(error: CaptureError): String = when (error.kind) {
-    CaptureErrorKind.ORIGINALS_INCOMPLETE, CaptureErrorKind.PROCESSED_SAVE_FAILED -> {
-        val messages = mutableListOf<String>()
-        if (error.rawSequentialFallback) messages += stringResource(R.string.capture_raw_fallback_saved_count, error.rawSavedCount)
-        if (error.kind == CaptureErrorKind.PROCESSED_SAVE_FAILED) messages += stringResource(R.string.capture_processed_failed)
-        error.originalIssues.forEach { (role, issue) ->
-            messages += stringResource(when (issue) {
-                OriginalIssue.MISSING -> R.string.capture_original_missing
-                OriginalIssue.NO_GAIN_MAP -> R.string.capture_original_no_gain_map
-                OriginalIssue.INSPECT_FAILED -> R.string.capture_original_inspect_failed
-                OriginalIssue.SAVE_FAILED -> R.string.capture_original_save_failed
-            }, lensLabel(role))
-        }
-        messages.joinToString(" · ")
-    }
-    CaptureErrorKind.CAMERA_REJECTED_SESSION -> stringResource(R.string.capture_error_camera_rejected)
-    CaptureErrorKind.CAMERA_UNAVAILABLE -> stringResource(R.string.capture_error_camera_unavailable)
-    CaptureErrorKind.CAPTURE_FAILED -> stringResource(R.string.capture_error_capture_failed)
-    CaptureErrorKind.BOTH_FRAMES_FAILED -> stringResource(R.string.capture_error_both_frames_failed)
-    CaptureErrorKind.SECONDARY_FRAME_FAILED -> stringResource(R.string.capture_error_secondary_frame_failed)
-    CaptureErrorKind.SAVE_PRIMARY_FRAME_FAILED -> stringResource(R.string.capture_error_save_primary_failed)
-    CaptureErrorKind.LENS_SWITCH_FAILED -> stringResource(R.string.capture_error_lens_switch_failed)
-    CaptureErrorKind.RESTORE_PREVIEW_FAILED -> stringResource(R.string.capture_error_restore_preview_failed)
-    CaptureErrorKind.HEIF_EXPORT_FAILED -> stringResource(R.string.capture_error_heif_export_failed)
-    CaptureErrorKind.RAW_UNAVAILABLE -> stringResource(R.string.capture_error_raw_unavailable)
-    CaptureErrorKind.RAW_PARTIAL_FAILED -> {
-        val messages = mutableListOf<String>()
-        for (message in rawPartialMessageResources(error)) {
-            messages += when (message.resourceId) {
-                R.string.capture_raw_fallback_saved_count ->
-                    stringResource(message.resourceId, message.savedCount)
-                R.string.capture_error_raw_partial ->
-                    stringResource(message.resourceId, message.savedCount, lensLabel(message.role))
-                else -> stringResource(message.resourceId, lensLabel(message.role))
-            }
-        }
-        messages.joinToString(" · ")
-    }
-    CaptureErrorKind.RAW_FAILED -> stringResource(R.string.capture_error_raw_failed)
-    CaptureErrorKind.CAMERA_RELEASE_TIMEOUT -> stringResource(checkNotNull(captureErrorResourceId(error)))
-    CaptureErrorKind.RECORDING_FAILED -> recordingFailureText(error.recordingFailure)
-    CaptureErrorKind.RECORDING_START_FAILED -> stringResource(R.string.capture_error_recording_start)
-    CaptureErrorKind.CAPABILITY_PROBE_FAILED -> stringResource(R.string.capture_error_capability_probe)
-}
-
-@Composable
-private fun recordingFailureText(failure: RecordingFailure?): String {
-    val resourceId = recordingFailureResourceId(failure)
-    return if (failure is RecordingFailure.Camera) {
-        stringResource(resourceId, failure.errorCode)
-    } else {
-        stringResource(resourceId)
-    }
-}
-
 internal fun recordingFailureResourceId(failure: RecordingFailure?): Int = when (failure) {
     is RecordingFailure.Camera -> R.string.capture_error_recording_code
     RecordingFailure.Processing -> R.string.capture_error_recording_processing
     RecordingFailure.FinalizeTimeout -> R.string.capture_error_recording_timeout
     RecordingFailure.Persistence -> R.string.capture_error_recording_storage
     null -> R.string.capture_recording_failed
-}
-
-@Composable
-private fun lensLabel(role: LensRole?): String = stringResource(
-    when (role) {
-        LensRole.FRONT -> R.string.capture_lens_front
-        else -> R.string.capture_lens_back
-    },
-)
-
-@Composable
-private fun degradeText(reason: DegradeReason, mode: CaptureMode): String {
-    val cause = when (reason) {
-        DegradeReason.CAMERA_DEVICE_ERROR -> stringResource(R.string.capture_degrade_device_error)
-        DegradeReason.PROVIDER_RESTART -> stringResource(R.string.capture_degrade_provider_restart)
-        DegradeReason.BIND_FAILED -> stringResource(R.string.capture_degrade_bind_failed)
-        DegradeReason.FRAME_STALL -> stringResource(R.string.capture_degrade_frame_stall)
-    }
-    val target = stringResource(
-        if (mode == CaptureMode.SEQUENTIAL) {
-            R.string.capture_target_sequential
-        } else {
-            R.string.capture_target_single
-        },
-    )
-    return stringResource(R.string.capture_degrade_switched, cause, target)
-}
-
-@Composable
-private fun hdrNoticeText(notice: HdrNotice): String = stringResource(
-    when (notice) {
-        HdrNotice.FORMAT_UNSUPPORTED -> R.string.capture_hdr_format_unsupported
-        HdrNotice.PAIR_UNSUPPORTED -> R.string.capture_hdr_pair_unsupported
-        HdrNotice.PRIMARY_ROLE_UNSUPPORTED -> R.string.capture_hdr_primary_unsupported
-        HdrNotice.SECONDARY_ROLE_UNSUPPORTED -> R.string.capture_hdr_secondary_unsupported
-        HdrNotice.CAMERA_REJECTED -> R.string.capture_hdr_camera_rejected
-    },
-)
-
-@Composable
-private fun savedNoteText(note: SavedNote): String {
-    val parts = mutableListOf<String>()
-    note.kinds.forEach { kind ->
-        parts += stringResource(
-            when (kind) {
-                SavedNoteKind.RAW_SEQUENTIAL_FALLBACK -> R.string.capture_raw_sequential_fallback
-                SavedNoteKind.HDR_ORIGINAL_KEPT -> R.string.capture_saved_hdr_original
-                SavedNoteKind.HDR_BOTH_KEPT -> R.string.capture_saved_hdr_both
-                SavedNoteKind.HDR_NO_GAIN_MAP -> R.string.capture_saved_hdr_no_gain_map
-                SavedNoteKind.PRIMARY_ONLY -> R.string.capture_saved_primary_only
-                SavedNoteKind.SECONDARY_ONLY -> R.string.capture_saved_secondary_only
-            },
-        )
-    }
-    if (note.originalsMissing) {
-        parts += stringResource(R.string.capture_saved_no_original)
-    }
-    if (note.rawFiles > 0) {
-        parts += if (note.rawFiles == 1) {
-            stringResource(R.string.capture_saved_raw_single, note.rawTotalKb)
-        } else {
-            pluralStringResource(
-                R.plurals.capture_saved_raw_files,
-                note.rawFiles,
-                note.rawFiles,
-                note.rawTotalKb,
-            )
-        }
-    }
-    val width = note.width
-    val height = note.height
-    if (width != null && height != null) {
-        parts += stringResource(R.string.capture_saved_size, width, height)
-    }
-    return parts.joinToString(" · ")
 }

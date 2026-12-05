@@ -109,6 +109,7 @@ class CaptureEnglishCopyTest {
                 recordingFailure = RecordingFailure.Camera(7),
             ),
         ),
+        "manual unavailable" to base.copy(toolPanel = CaptureToolPanel.MANUAL),
     )
 
     @Test
@@ -142,8 +143,6 @@ class CaptureEnglishCopyTest {
                         onRaw = {},
                         onOpenGallery = {},
                         onOpenSettings = {},
-                        onDismissError = {},
-                        onDismissNote = {},
                         onRetry = {},
                         onToggleManual = {},
                         onManualEnabled = {},
@@ -164,6 +163,58 @@ class CaptureEnglishCopyTest {
                 "English capture surface '$label' still contains Chinese text: $chinese",
                 chinese.isEmpty(),
             )
+        }
+    }
+
+    @Test
+    fun englishCaptureSurfacesDoNotExposeCapabilityOrFailureLanguage() {
+        assertLocaleContainsNone(
+            locale = Locale.ENGLISH,
+            forbidden = Regex("not available|unavailable|unsupported|using sequential|degraded|failed|error code", RegexOption.IGNORE_CASE),
+        )
+    }
+
+    @Test
+    fun chineseCaptureSurfacesDoNotExposeCapabilityOrFailureLanguage() {
+        assertLocaleContainsNone(
+            locale = Locale.SIMPLIFIED_CHINESE,
+            forbidden = Regex("能力不足|不支持|不可用|已降级|已切换|失败|错误码"),
+        )
+    }
+
+    private fun assertLocaleContainsNone(locale: Locale, forbidden: Regex) {
+        val config = Configuration(context.resources.configuration).apply {
+            setLocale(locale)
+            setLayoutDirection(locale)
+        }
+        val localizedContext = context.createConfigurationContext(config)
+        var state by mutableStateOf(states.first().second)
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalResources provides localizedContext.resources,
+                LocalConfiguration provides config,
+            ) {
+                UltraCamTheme {
+                    CaptureContent(
+                        state = state,
+                        host = PreviewHost(localizedContext),
+                        look = StyleComposer.compose(state.style, null),
+                        onShutter = {}, onFlip = {}, onPreset = {}, onLayoutPreset = {},
+                        onLayoutChange = {}, onFlash = {}, onSwap = {}, onVideoMode = {},
+                        onRaw = {}, onOpenGallery = {}, onOpenSettings = {}, onRetry = {},
+                        onToggleManual = {}, onManualEnabled = {},
+                        onManualIso = {}, onManualShutter = {}, onManualFocus = {},
+                    )
+                }
+            }
+        }
+        states.forEach { (label, next) ->
+            composeRule.runOnIdle { state = next }
+            composeRule.waitForIdle()
+            val matches = semanticsTexts(composeRule.onRoot().fetchSemanticsNode())
+                .filter { forbidden.containsMatchIn(it) }
+            assertTrue("Capture surface '$label' contains forbidden language: $matches", matches.isEmpty())
         }
     }
 

@@ -30,6 +30,7 @@
     <!-- 拍摄页 -->
     <string name="capture_saved">已保存</string>
     <string name="capture_saved_to_gallery">已保存到相册</string>
+    <string name="capture_action_needed">需要操作</string>
     <string name="capture_silent">无声录制</string>
     <string name="capture_recording_starting">正在启动录制</string>
     <string name="capture_recording_active">正在录制</string>
@@ -90,7 +91,7 @@
     <string name="busy_switching_lens">正在切换前置</string>
     <string name="busy_capturing_secondary">正在拍摄副画面</string>
     <string name="busy_composing">正在合成</string>
-    <string name="busy_saving_primary">副画面失败，正在保存主画面</string>
+    <string name="busy_saving_primary">正在保存照片</string>
     <string name="busy_raw">正在拍摄 RAW</string>
 
     <string name="capture_error_camera_rejected">相机拒绝了当前会话配置</string>

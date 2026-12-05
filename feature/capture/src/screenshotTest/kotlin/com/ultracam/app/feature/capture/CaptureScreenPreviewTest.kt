@@ -15,6 +15,7 @@ import com.ultracam.app.core.model.CameraSummary
 import com.ultracam.app.core.model.CaptureHint
 import com.ultracam.app.core.model.CaptureMode
 import com.ultracam.app.core.model.ConcurrentPair
+import com.ultracam.app.core.model.DegradeReason
 import com.ultracam.app.core.model.ImageSize
 import com.ultracam.app.core.model.RecordingPhase
 import com.ultracam.app.core.model.RecordingState
@@ -61,6 +62,13 @@ private val sequentialFlipState = concurrentState.copy(
     sequentialStage = SequentialStage.AWAITING_FLIP,
 )
 
+private val normalSequentialState = concurrentState.copy(
+    mode = CaptureMode.SEQUENTIAL,
+    hint = CaptureHint.SEQUENTIAL,
+    degradeNote = DegradeReason.BIND_FAILED,
+    hdrNote = HdrNotice.PAIR_UNSUPPORTED,
+)
+
 private val recordingState = concurrentState.copy(
     videoMode = true,
     recording = RecordingState(RecordingPhase.RECORDING, 63_000_000_000L, null, null),
@@ -75,8 +83,8 @@ private val partialSuccessState = concurrentState.copy(
     ),
 )
 
-private val cameraReleaseTimeoutState = concurrentState.copy(
-    error = CaptureError(CaptureErrorKind.CAMERA_RELEASE_TIMEOUT),
+private val errorActionState = concurrentState.copy(
+    error = CaptureError(CaptureErrorKind.RAW_PARTIAL_FAILED),
 )
 
 @Composable
@@ -106,8 +114,6 @@ private fun CapturePreview(
             onRaw = {},
             onOpenGallery = {},
             onOpenSettings = {},
-            onDismissError = {},
-            onDismissNote = {},
             onRetry = {},
             onToggleManual = {},
             onManualEnabled = {},
@@ -119,10 +125,10 @@ private fun CapturePreview(
 }
 
 @PreviewTest
-@Preview(name = "320dp zh font 1.3 dark fallback", widthDp = 320, heightDp = 640, fontScale = 1.3f,
-    locale = "zh-rCN", showBackground = true, backgroundColor = 0xFF000000)
+@Preview(name = "320dp en font 1.3 normal sequential", widthDp = 320, heightDp = 640, fontScale = 1.3f,
+    locale = "en", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
-fun capture320ZhFont130DarkFallbackPreview() = CapturePreview(concurrentState)
+fun capture320EnFont130NormalSequentialPreview() = CapturePreview(normalSequentialState)
 
 @PreviewTest
 @Preview(name = "320dp en font 1.3 bright latest", widthDp = 320, heightDp = 640, fontScale = 1.3f,
@@ -171,7 +177,7 @@ fun capture412EnFont130ToolsPreview() = CapturePreview(
 )
 
 @PreviewTest
-@Preview(name = "320dp en font 1.3 camera release status", widthDp = 320, heightDp = 640,
+@Preview(name = "320dp en font 1.3 error action", widthDp = 320, heightDp = 640,
     fontScale = 1.3f, locale = "en", showBackground = true, backgroundColor = 0xFF000000)
 @Composable
-fun capture320EnFont130CameraReleaseStatusPreview() = CapturePreview(cameraReleaseTimeoutState)
+fun capture320EnFont130ErrorActionPreview() = CapturePreview(errorActionState)

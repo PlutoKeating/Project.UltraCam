@@ -28,6 +28,7 @@
     <!-- Capture -->
     <string name="capture_saved">Saved</string>
     <string name="capture_saved_to_gallery">Saved to gallery</string>
+    <string name="capture_action_needed">Action needed</string>
     <string name="capture_silent">Silent recording</string>
     <string name="capture_recording_starting">Starting recording</string>
     <string name="capture_recording_active">Recording</string>
@@ -89,7 +90,7 @@
     <string name="busy_switching_lens">Switching to the front camera</string>
     <string name="busy_capturing_secondary">Capturing the second frame</string>
     <string name="busy_composing">Compositing</string>
-    <string name="busy_saving_primary">Second frame failed; saving the main frame</string>
+    <string name="busy_saving_primary">Saving photo</string>
     <string name="busy_raw">Capturing RAW</string>
 
     <string name="capture_error_camera_rejected">The camera rejected this session configuration</string>
