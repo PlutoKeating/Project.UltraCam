@@ -40,7 +40,7 @@ Android test sources compiled. Connected/device/VM/ADB tests were not run, as re
 Impeccable detector:
 
 ```sh
-/home/pluto/.config/opencode/skills/impeccable/scripts/impeccable detect --json feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt feature/capture/src/screenshotTest/kotlin/com/ultracam/app/feature/capture/CaptureScreenPreviewTest.kt core/ui/src/main/res/values/strings.xml core/ui/src/main/res/values-en/strings.xml
+impeccable detect --json feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt feature/capture/src/screenshotTest/kotlin/com/ultracam/app/feature/capture/CaptureScreenPreviewTest.kt core/ui/src/main/res/values/strings.xml core/ui/src/main/res/values-en/strings.xml
 ```
 
 Result: `[]`.
