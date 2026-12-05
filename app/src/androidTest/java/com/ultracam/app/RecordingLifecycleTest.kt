@@ -71,12 +71,14 @@ class RecordingLifecycleTest {
         elapsedNanos: Long,
         error: CaptureError? = null,
         recordingFailure: RecordingFailure? = null,
+        recordingSaved: Boolean = false,
     ) = CaptureUiState(
         negotiation = Negotiation(CaptureMode.SINGLE_BACK, CaptureHint.SINGLE_ONLY, false),
         mode = CaptureMode.SINGLE_BACK,
         hint = CaptureHint.SINGLE_ONLY,
         recording = RecordingState(phase, elapsedNanos, null, null, recordingFailure),
         error = error,
+        recordingSaved = recordingSaved,
     )
 
     private fun render(flow: MutableStateFlow<CaptureUiState>, calls: Calls) {
@@ -98,8 +100,6 @@ class RecordingLifecycleTest {
                     onRaw = { calls.raw.incrementAndGet() },
                     onOpenGallery = {},
                     onOpenSettings = {},
-                    onDismissError = {},
-                    onDismissNote = {},
                     onRetry = { calls.retry.incrementAndGet() },
                     onToggleManual = {},
                     onManualEnabled = { calls.manualEnabled.incrementAndGet() },
@@ -209,7 +209,9 @@ class RecordingLifecycleTest {
         )
         render(MutableStateFlow(failed), calls)
 
-        composeRule.onNodeWithTag("capture_error_message").assertExists()
+        composeRule.onNodeWithTag("capture_error_rail").assertExists()
+        composeRule.onNodeWithTag("capture_error_message").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_error_dismiss").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_error_action").assertIsEnabled()
         composeRule.onNodeWithTag("capture_error_action").performClick()
         assertEquals(1, calls.retry.get())
@@ -244,8 +246,8 @@ class RecordingLifecycleTest {
     }
 
     @Test
-    fun finalizeTimeoutFeedsErrorPromptAndRecoveryAction() {
-        // 注入停止超时：错误文案来自真实 reducer，而不是测试里手写的字符串。
+    fun finalizeTimeoutFeedsCompactRetryRail() {
+        // 注入停止超时：真实 reducer 的失败状态只投影为统一恢复动作。
         var machine = RecordingStateReducer.initial()
         machine = RecordingStateReducer.reduce(machine, RecordingEvent.Start)
         machine = RecordingStateReducer.reduce(machine, RecordingEvent.PartialReady(File("/tmp/t.partial")))
@@ -269,10 +271,32 @@ class RecordingLifecycleTest {
             ),
             calls,
         )
-        composeRule.onNodeWithTag("capture_error_message")
-            .assertTextEquals(context.getString(R.string.capture_error_recording_timeout))
+        composeRule.onNodeWithTag("capture_error_rail").assertExists()
+        composeRule.onNodeWithTag("capture_error_message").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_error_dismiss").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_error_action").performClick()
         assertEquals(1, calls.retry.get())
+    }
+
+    @Test
+    fun savedOutputTakesPriorityOverRecordingError() {
+        val calls = Calls()
+        val partial = state(
+            phase = RecordingPhase.SAVED,
+            elapsedNanos = 4_000_000_000L,
+            error = CaptureError(
+                kind = CaptureErrorKind.RECORDING_FAILED,
+                recordingFailure = RecordingFailure.Persistence,
+            ),
+            recordingSaved = true,
+        )
+        render(MutableStateFlow(partial), calls)
+
+        composeRule.onNodeWithTag("capture_saved")
+            .assertTextEquals(context.getString(R.string.capture_saved))
+        composeRule.onNodeWithTag("capture_error_rail").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_error_message").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_error_dismiss").assertDoesNotExist()
     }
 
     @Test

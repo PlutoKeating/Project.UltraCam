@@ -143,11 +143,12 @@ internal data class CaptureStatusPresentation(
 
 /** Projects typed capture state into the small set of status elements the photographer needs. */
 internal fun captureStatusPresentation(state: CaptureUiState): CaptureStatusPresentation {
-    val hasError = state.error != null
+    val hasSavedOutput = state.savedNote != null || state.recordingSaved
+    val hasError = state.error != null && !hasSavedOutput
     return CaptureStatusPresentation(
         showErrorRail = hasError,
         retryEnabled = hasError && !state.busy,
-        showSavedSignal = !hasError && (state.savedNote != null || state.recordingSaved),
+        showSavedSignal = hasSavedOutput,
         showRecordingStatus = state.recording.phase in setOf(
             RecordingPhase.STARTING,
             RecordingPhase.RECORDING,

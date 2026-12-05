@@ -57,6 +57,37 @@ class CaptureAccessibilityPresentationTest {
     }
 
     @Test
+    fun savedOutputSuppressesRetryForRealPartialSuccessShapes() {
+        val primaryOnly = CaptureUiState(
+            error = CaptureError(CaptureErrorKind.SECONDARY_FRAME_FAILED),
+            savedNote = SavedNote(kinds = listOf(SavedNoteKind.PRIMARY_ONLY)),
+        )
+        val partialRaw = CaptureUiState(
+            error = CaptureError(
+                kind = CaptureErrorKind.RAW_PARTIAL_FAILED,
+                rawSavedCount = 1,
+                rawRole = com.ultracam.app.core.model.LensRole.FRONT,
+                originalIssues = mapOf(
+                    com.ultracam.app.core.model.LensRole.FRONT to OriginalIssue.SAVE_FAILED,
+                ),
+            ),
+            savedNote = SavedNote(rawFiles = 1, rawTotalKb = 384),
+        )
+        val recordingSaved = CaptureUiState(
+            error = CaptureError(CaptureErrorKind.RECORDING_FAILED),
+            recordingSaved = true,
+        )
+
+        listOf(primaryOnly, partialRaw, recordingSaved).forEach { state ->
+            val presentation = captureStatusPresentation(state)
+            assertTrue(presentation.visible)
+            assertTrue(presentation.showSavedSignal)
+            assertFalse(presentation.showErrorRail)
+            assertFalse(presentation.retryEnabled)
+        }
+    }
+
+    @Test
     fun retryPresentationRemainsVisibleButDisabledWhileBusy() {
         val presentation = captureStatusPresentation(
             CaptureUiState(

@@ -3,7 +3,7 @@
 ## Behavior
 
 - Normal sequential, degraded, HDR fallback, and `CaptureHint` states render as ordinary capture modes without a status rail.
-- Every typed `CaptureError` renders the same 48dp hairline rail with one amber status dot and one **Try again** action. The action retains the existing typed retry handler and disables while busy.
+- A typed `CaptureError` with no saved output renders the same 48dp hairline rail with one amber status dot and one **Try again** action. Any `savedNote` or `recordingSaved` state takes priority and renders only the concise Saved feedback.
 - Sequential flip/continue, recording phase/timer/silent states, and success feedback remain visible.
 - Partial photo success now presents only **Saved**; role, capability, and failure details stay out of visible text and semantics.
 
@@ -77,3 +77,37 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :feature:capture:testDebu
 Impeccable detector returned `[]` for the updated Capture screen, tests, preview source, and capture strings.
 
 Follow-up commit: `fix(capture): compact the error retry rail`.
+
+## Follow-up: saved output precedence
+
+### RED
+
+Host tests introduced the real coexisting state shapes before production changed:
+
+- `SECONDARY_FRAME_FAILED + SavedNote(PRIMARY_ONLY)`
+- `RAW_PARTIAL_FAILED + SavedNote(rawFiles = 1)`
+
+The focused capture unit run failed at `savedOutputSuppressesRetryForRealPartialSuccessShapes` because the existing projection still selected the error rail.
+
+### GREEN
+
+`captureStatusPresentation` now computes saved output first. `savedNote` or `recordingSaved` always selects the Ice Saved feedback and suppresses Amber/Retry, even when an internal typed error remains. Amber/Retry appears only when there is no successful output.
+
+The app recording lifecycle Android source tests now assert the compact retry rail for unsaved failures, reject message/dismiss tags, and assert Saved precedence for an error-plus-saved state. A repository search found no remaining runtime assertions for removed technical capture copy in app or Capture Android tests.
+
+Passed:
+
+```sh
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :feature:capture:testDebugUnitTest --tests com.ultracam.app.feature.capture.CaptureAccessibilityPresentationTest
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :feature:capture:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :feature:capture:updateDebugScreenshotTestDefaultTestSuite
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :feature:capture:testDebugUnitTest :feature:capture:testDebugScreenshotTestDefaultTestSuite :feature:capture:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin lintDebug :app:assembleDebug testDebugUnitTest
+```
+
+### Image inspection
+
+The partial-success fixture now contains both `SECONDARY_FRAME_FAILED` and `SavedNote(PRIMARY_ONLY)`. Its 412dp reference remains visually unchanged: only the Ice **已保存** feedback is visible; no retry rail or technical copy appears.
+
+Impeccable detector returned `[]` for the updated Capture screen, Capture tests/fixture, and app recording lifecycle test.
+
+Follow-up commit: `fix(capture): prioritize saved output feedback`.

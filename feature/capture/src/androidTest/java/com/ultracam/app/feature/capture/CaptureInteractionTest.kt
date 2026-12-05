@@ -300,19 +300,38 @@ class CaptureInteractionTest {
     }
 
     @Test
-    fun partialSuccessUsesOnlySavedFeedback() {
-        val partial = dualState.copy(
-            savedNote = SavedNote(
-                kinds = listOf(SavedNoteKind.PRIMARY_ONLY),
-                originalsMissing = true,
-                width = 1920,
-                height = 1440,
+    fun partialSuccessShapesUseOnlySavedFeedback() {
+        val partials = listOf(
+            dualState.copy(
+                error = CaptureError(CaptureErrorKind.SECONDARY_FRAME_FAILED),
+                savedNote = SavedNote(
+                    kinds = listOf(SavedNoteKind.PRIMARY_ONLY),
+                    originalsMissing = true,
+                    width = 1920,
+                    height = 1440,
+                ),
+            ),
+            dualState.copy(
+                error = CaptureError(
+                    kind = CaptureErrorKind.RAW_PARTIAL_FAILED,
+                    rawSavedCount = 1,
+                    rawRole = com.ultracam.app.core.model.LensRole.FRONT,
+                ),
+                savedNote = SavedNote(rawFiles = 1, rawTotalKb = 384),
             ),
         )
+        var partial by mutableStateOf(partials.first())
         render(state = { partial })
 
-        composeRule.onNodeWithTag("capture_saved")
-            .assertTextEquals(context.getString(R.string.capture_saved))
+        partials.forEach { state ->
+            composeRule.runOnIdle { partial = state }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("capture_saved")
+                .assertTextEquals(context.getString(R.string.capture_saved))
+            composeRule.onNodeWithTag("capture_error_rail").assertDoesNotExist()
+            composeRule.onNodeWithTag("capture_error_message").assertDoesNotExist()
+            composeRule.onNodeWithTag("capture_error_dismiss").assertDoesNotExist()
+        }
     }
 
     @Test

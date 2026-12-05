@@ -76,6 +76,7 @@ private val recordingState = concurrentState.copy(
 )
 
 private val partialSuccessState = concurrentState.copy(
+    error = CaptureError(CaptureErrorKind.SECONDARY_FRAME_FAILED),
     savedNote = SavedNote(
         kinds = listOf(SavedNoteKind.PRIMARY_ONLY),
         width = 1920,

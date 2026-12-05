@@ -86,6 +86,7 @@ class CaptureEnglishCopyTest {
         ),
         "hdr" to base.copy(hdrNote = HdrNotice.CAMERA_REJECTED),
         "saved photo" to base.copy(
+            error = CaptureError(CaptureErrorKind.SECONDARY_FRAME_FAILED),
             savedNote = SavedNote(
                 kinds = listOf(SavedNoteKind.HDR_ORIGINAL_KEPT, SavedNoteKind.PRIMARY_ONLY),
                 originalsMissing = true,
