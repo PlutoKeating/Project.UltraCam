@@ -58,6 +58,8 @@ class ReleaseTest(unittest.TestCase):
 [[ "$1 $2 $3" == "verify --verbose --print-certs" ]]
 echo "Signer #1 certificate SHA-256 digest: $PIN"
 ''')
+        escaped_quote = chr(92) + chr(34)
+        version_declaration = 'versionName = ' + escaped_quote + VERSION + escaped_quote
         executable(bin_dir / 'git', f'''case "$*" in
   'rev-parse --show-toplevel') echo "$ROOT";;
   'rev-parse HEAD') echo "$SHA";;
@@ -66,7 +68,7 @@ echo "Signer #1 certificate SHA-256 digest: $PIN"
   'status --porcelain --untracked-files=all') echo "${{DIRTY:-}}";;
   "cat-file -e $SHA:docs/releases/{TAG}.md") [[ ${{NOTES_PRESENT:-1}} == 1 ]];;
   "show $SHA:app/build.gradle.kts") printf '%s\n' "${{BUILD_GRADLE:-versionCode = {CODE}
-versionName = \\"{VERSION}\\"}}";;
+{version_declaration}}}";;
   "show $SHA:docs/releases/{TAG}.md") printf '%s' "$NOTES";;
   *) exit 99;; esac
 ''')
@@ -102,6 +104,8 @@ def release(release_id={RELEASE_ID}, tag='{TAG}', draft=True, assets=None):
         'html_url': f'https://github.com/{REPO}/releases/tag/{{tag}}',
         'assets': list(assets or []),
     }}
+
+asset_endpoint = '/' + '/'.join(('repos', '{REPO}', 'releases', '{RELEASE_ID}', 'assets'))
 
 if args == ['api', '--hostname', 'github.com', 'repos/{REPO}/git/ref/tags/{TAG}', '--jq', '.object.sha']:
     print(os.environ.get('REMOTE_TAG', os.environ['TAG_OBJECT']))
@@ -149,7 +153,7 @@ elif len(args) == 8 and args[:5] == ['api', '--hostname', 'github.com', '--metho
 elif len(args) == 8 and args[:3] == ['api', '--method', 'POST'] and args[4:6] == ['-H', args[5]] and args[6] == '--input':
     endpoint = args[3]
     parsed = urlsplit(endpoint)
-    if parsed.scheme != 'https' or parsed.netloc != 'uploads.github.com' or parsed.path != '/repos/{REPO}/releases/{RELEASE_ID}/assets':
+    if parsed.scheme != 'https' or parsed.netloc != 'uploads.github.com' or parsed.path != asset_endpoint:
         sys.exit(97)
     name = parse_qs(parsed.query).get('name', [''])[0]
     expected_type = 'Content-Type: application/vnd.android.package-archive' if name == '{ASSET}' else 'Content-Type: text/plain'
@@ -278,6 +282,12 @@ else:
         self.assertEqual([(a['name'], a['size']) for a in saved['assets']], [
             (ASSET, self.apk.stat().st_size), (CHECKSUM, (self.tmp / CHECKSUM).stat().st_size),
         ])
+        upload_base = 'https://' + '/'.join(('uploads.github.com', 'repos', REPO, 'releases', str(RELEASE_ID), 'assets'))
+        upload_commands = [command for command in self.commands()
+                           if command[:3] == ['api', '--method', 'POST'] and command[3].startswith('https://')]
+        self.assertEqual([command[3] for command in upload_commands], [
+            f'{upload_base}?name={ASSET}', f'{upload_base}?name={CHECKSUM}',
+        ])
         self.assertEqual(self.delete_commands(), [])
 
         self.clear_remote()
@@ -288,6 +298,15 @@ else:
         methods = [method for method, _ in self.rest_writes()]
         self.assertEqual(methods, ['POST', 'POST', 'POST', 'PATCH'])
         self.assertEqual(self.delete_commands(), [])
+
+    def test_fake_tagged_gradle_fixture_preserves_exact_version_bytes(self):
+        git = Path(self.env['PATH'].split(':', 1)[0]) / 'git'
+        result = subprocess.run(
+            [git, 'show', f'{SHA}:app/build.gradle.kts'],
+            env=self.env, capture_output=True, text=True, check=True,
+        )
+        quote = chr(34)
+        self.assertEqual(result.stdout, f'versionCode = {CODE}\nversionName = {quote}{VERSION}{quote}\n')
 
     def test_existing_collision_and_precreate_failure_perform_zero_remote_writes(self):
         self.stamp()

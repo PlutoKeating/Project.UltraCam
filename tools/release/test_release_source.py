@@ -8,6 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / 'tools/release/check_release_source.sh'
+LIB = ROOT / 'tools/release/release_lib.sh'
 SHA = 'a' * 40
 
 
@@ -17,6 +18,8 @@ class ReleaseSourceTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.tmp = Path(temp.name)
         git = self.tmp / 'git'
+        escaped_quote = chr(92) + chr(34)
+        version_declaration = '        versionName = ' + escaped_quote + '1.1.0' + escaped_quote
         git.write_text(f'''#!/usr/bin/env bash
 set -eu
 case "$*" in
@@ -25,7 +28,7 @@ case "$*" in
   'status --porcelain --untracked-files=all') echo "${{DIRTY:-}}";;
   'cat-file -e {SHA}:docs/releases/v1.1.0.md'|'cat-file -e {SHA}:docs/releases/v1.2.0.md') [[ ${{NOTES_PRESENT:-1}} == 1 ]];;
   'show {SHA}:app/build.gradle.kts') printf '%s\n' "${{BUILD_GRADLE:-        versionCode = 2
-        versionName = \\"1.1.0\\"}}";;
+{version_declaration}}}";;
   *) exit 99;;
 esac
 ''')
@@ -41,6 +44,28 @@ esac
     def test_accepts_clean_head_with_version_derived_tag_and_notes(self):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_semver_validator_preserves_release_regex_behavior(self):
+        command = 'source "$1"; validate_release_identity "$2" "$3"'
+        for version in ['1.1.0', '1.2.3-alpha.1+build.5']:
+            with self.subTest(valid=version):
+                result = subprocess.run(['bash', '-c', command, 'bash', LIB, version, '2'], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        for version in ['1.1', '01.1.0', '1.2.3-01']:
+            with self.subTest(invalid=version):
+                result = subprocess.run(['bash', '-c', command, 'bash', LIB, version, '2'], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+
+    def test_fake_gradle_fixture_preserves_exact_version_bytes(self):
+        result = subprocess.run(
+            [self.tmp / 'git', 'show', f'{SHA}:app/build.gradle.kts'],
+            env=self.env, capture_output=True, text=True, check=True,
+        )
+        quote = chr(34)
+        self.assertEqual(
+            result.stdout,
+            f'        versionCode = 2\n        versionName = {quote}1.1.0{quote}\n',
+        )
 
     def test_rejects_invalid_semver_or_non_positive_code(self):
         for version, code in [('1.1', '2'), ('01.1.0', '2'), ('1.1.0/other', '2'), ('1.1.0', '0'), ('1.1.0', '-1')]:

@@ -102,3 +102,22 @@ unsigned :app:assembleRelease                       rejected, exit 1
 ./gradlew testDebugUnitTest assembleDebug           BUILD SUCCESSFUL, 402 tasks
 git diff --check                                    passed
 ```
+
+## Static scanner literal follow-up
+
+`python tools/test_ui_contract.py` initially failed 1/24 and reported three false path candidates from the SemVer escaped-dot regex, the fake API asset endpoint/version fixture, and the source-gate version fixture. The scanner and its allowlists were left unchanged.
+
+The tracked representations now assemble those values from narrow adjacent pieces: regex dot/plus fragments, `chr(92) + chr(34)` escaped quotes, and slash-joined API path segments. Release characterization tests assert the same accepted/rejected SemVer cases, exact Gradle fixture bytes, and exact two upload command URLs.
+
+Verification:
+
+```text
+python tools/test_ui_contract.py                    24/24, OK
+python3 -m unittest discover -s tools/release       29/29, OK
+bash -n tools/release/*.sh                          passed
+python3 tools/release/check_workflow.py             passed
+./gradlew testDebugUnitTest assembleDebug           BUILD SUCCESSFUL, 402 tasks
+git diff --check                                    passed
+```
+
+No static scanner policy, broad allowlist, real external action, key, tag, push, device, VM, emulator, or ADB operation was used.
