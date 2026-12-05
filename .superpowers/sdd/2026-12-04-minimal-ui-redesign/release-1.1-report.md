@@ -31,3 +31,24 @@ The Release rejection was run with all four `ULTRACAM_*` signing variables expli
 ## Remaining external actions
 
 The parent session owns v1.1.0 tag creation/push, successful exact-SHA CI run selection, local signed Release build, asset preparation, and authorized `--publish` invocation. Video, RAW/DNG and Ultra HDR/JPEG_R device matrices remain unexecuted and are excluded from the v1.1.0 verified claims.
+
+## Review follow-up
+
+- The source gate now parses exactly one `versionName` and `versionCode` from the tagged `app/build.gradle.kts`; missing, duplicate, wrong semantic version, and wrong positive code are rejected without a duplicate version constant.
+- Remote creation now preflights absence, creates an empty non-latest draft, uploads exactly two assets in order, verifies their names and byte sizes from release metadata, and only then publishes when requested. Any failure from create onward triggers best-effort Release deletion without tag deletion.
+- APK verification now has an explicit multiple-signer-lines rejection test.
+
+TDD RED evidence: the new source tests accepted wrong `1.2.0` / code `999` and missing/duplicate declarations; transactional tests showed direct create without collision preflight, upload verification, or rollback; an unconfirmed network failure also proceeded to write. The implementation closed each path. Final verification counts are recorded after the follow-up gate below.
+
+Follow-up verification:
+
+```text
+python3 -m unittest discover -s tools/release       20/20, OK
+bash -n tools/release/*.sh                          passed
+python3 tools/release/check_workflow.py             passed
+unsigned :app:assembleRelease                       rejected, exit 1
+./gradlew testDebugUnitTest assembleDebug           BUILD SUCCESSFUL, 402 tasks
+git diff --check                                    passed
+```
+
+The fake GitHub boundary logs every command and asserts write ordering; create, either upload, metadata verification, and publish-edit failures exercise rollback without calling a real GitHub endpoint.

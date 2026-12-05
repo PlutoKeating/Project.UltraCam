@@ -32,7 +32,17 @@ gh api --hostname github.com "$run_api/attempts/$attempt/jobs" | jq -e '
   [.jobs[] | select(.name == "validation")] | length == 1 and .[0].status == "completed" and .[0].conclusion == "success"' >/dev/null || release_die 'Validation job did not pass'
 
 stage=$(mktemp -d)
-trap 'rm -rf -- "$stage"' EXIT
+rollback_release=0
+finish() {
+    rc=$?
+    trap - EXIT
+    if [[ $rollback_release == 1 ]]; then
+        gh release delete "$tag" --repo "github.com/$repo" --yes >/dev/null 2>&1 || true
+    fi
+    rm -rf -- "$stage"
+    exit "$rc"
+}
+trap finish EXIT
 git show "$head:docs/releases/$tag.md" > "$stage/notes.md"
 [[ -s $stage/notes.md ]] || release_die 'Empty release notes'
 cp -- "$assets/$asset" "$assets/$asset.sha256" "$stage/"
@@ -42,11 +52,30 @@ mapfile -t revisions < <(unzip -p "$stage/$asset" META-INF/version-control-info.
     sed -nE 's/^[[:space:]]*revision: "([0-9a-f]{40})"$/\1/p')
 [[ ${#revisions[@]} == 1 && ${revisions[0]} == "$head" ]] || release_die 'APK was not built from tagged HEAD'
 
-release_args=(release create "$tag" --repo "github.com/$repo" --verify-tag)
-if [[ $mode == --draft ]]; then
-    release_args+=(--draft --latest=false)
-else
-    release_args+=(--latest=true)
+preflight_error=$stage/release-view.err
+if gh release view "$tag" --repo "github.com/$repo" >/dev/null 2>"$preflight_error"; then
+    release_die "Release $tag already exists"
 fi
-release_args+=(--title "UltraCam $version" --notes-file "$stage/notes.md" "$stage/$asset" "$stage/$asset.sha256")
-gh "${release_args[@]}"
+grep -Fqi 'release not found' "$preflight_error" || release_die "Unable to confirm that release $tag does not exist"
+
+rollback_release=1
+gh release create "$tag" --repo "github.com/$repo" --verify-tag --draft --latest=false \
+    --title "UltraCam $version" --notes-file "$stage/notes.md"
+gh release upload "$tag" "$stage/$asset" --repo "github.com/$repo"
+gh release upload "$tag" "$stage/$asset.sha256" --repo "github.com/$repo"
+
+apk_size=$(stat -c %s "$stage/$asset")
+checksum_size=$(stat -c %s "$stage/$asset.sha256")
+release_json=$(gh release view "$tag" --repo "github.com/$repo" --json isDraft,assets)
+jq -e --arg apk "$asset" --arg checksum "$asset.sha256" \
+    --argjson apk_size "$apk_size" --argjson checksum_size "$checksum_size" '
+    .isDraft == true and
+    (.assets | length == 2) and
+    ((.assets | map({name, size}) | sort_by(.name)) ==
+      ([{name: $apk, size: $apk_size}, {name: $checksum, size: $checksum_size}] | sort_by(.name)))
+' <<< "$release_json" >/dev/null || release_die 'Uploaded release asset metadata mismatch'
+
+if [[ $mode == --publish ]]; then
+    gh release edit "$tag" --repo "github.com/$repo" --draft=false --latest
+fi
+rollback_release=0

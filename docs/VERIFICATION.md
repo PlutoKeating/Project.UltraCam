@@ -1407,9 +1407,9 @@ git diff --cached --check
 ## 24. v1.1.0 发布准备（2026-12-05）
 
 - 应用身份更新为 `versionName=1.1.0`、`versionCode=2`；Debug 构建继续不依赖发布签名配置。
-- 发布工具改为显式版本参数。`check_release_source.sh` 从版本派生标签与 notes 路径；`verify_apk.sh` 不从 APK 自推期望版本；`prepare_assets.sh` 生成版本化 APK 与摘要；`create_release.sh` 分离 `--draft` 和 `--publish`。
+- 发布工具改为显式版本参数。`check_release_source.sh` 从标签提交的 `app/build.gradle.kts` 唯一解析并核对版本名/编号；`verify_apk.sh` 不从 APK 自推期望版本；`prepare_assets.sh` 生成版本化 APK 与摘要；`create_release.sh` 用「空草稿 → 逐个上传两个资产 → metadata 名称/大小复核 → 按需公开」事务分离 `--draft` 和 `--publish`，创建后的失败会删除 Release 而不删除标签。
 - 离线测试使用 Android SDK 37.1 / Build Tools 36.0.0 生成真实 APK fixture，覆盖错误 package、versionName、versionCode、SDK、debuggable、签名、标签、CI run/job、notes、checksum 与内嵌 revision 的拒绝路径。
-- `python3 -m unittest discover -s tools/release` 为 **13/13**；`python3 tools/release/check_workflow.py` 与 `bash -n tools/release/*.sh` 通过。显式移除四个签名环境变量后，`:app:assembleRelease` 按预期拒绝构建并只报告缺少的变量名。
+- review follow-up 后 `python3 -m unittest discover -s tools/release` 为 **20/20**；`python3 tools/release/check_workflow.py` 与 `bash -n tools/release/*.sh` 通过。显式移除四个签名环境变量后，`:app:assembleRelease` 按预期拒绝构建并只报告缺少的变量名。
 - `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest assembleDebug` 为 `BUILD SUCCESSFUL`（402 tasks）；Debug APK 的真实 badging 为 `com.ultracam.app`、`versionName=1.1.0`、`versionCode=2`、minSdk 33、targetSdk 36、debuggable。
 - 本批次只准备本地提交。没有创建或修改标签，没有 push，也没有调用真实 `gh release`；既有 `v1.0.0` 标签与 Draft 保持不变。
 - v1.1.0 的已验证发布口径见 [`releases/v1.1.0.md`](releases/v1.1.0.md)：全页面极简重构、无技术能力错误文案、普通顺序拍照真机读回。视频、RAW/DNG 与 Ultra HDR/JPEG_R 扩展矩阵未执行。

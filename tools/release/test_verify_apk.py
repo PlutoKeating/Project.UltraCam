@@ -27,6 +27,7 @@ class VerifyApkTest(unittest.TestCase):
             '[[ "$1 $2 $3" == "verify --verbose --print-certs" ]]\n'
             '[[ ${SIGNATURE_VALID:-1} == 1 ]] || exit 1\n'
             'echo "Signer #1 certificate SHA-256 digest: ${SIGNER_PIN}"\n'
+            '[[ ${EXTRA_SIGNER:-0} == 0 ]] || echo "Signer #2 certificate SHA-256 digest: ${SIGNER_PIN}"\n'
         )
         apksigner.chmod(0o755)
         self.env = {
@@ -90,6 +91,11 @@ class VerifyApkTest(unittest.TestCase):
         result = self.invoke(self.build_apk(), env={**os.environ, 'ANDROID_HOME': str(REAL_SDK)})
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('signature verification', result.stderr)
+
+    def test_rejects_multiple_signer_lines(self):
+        result = self.invoke(self.build_apk(), env=self.env | {'EXTRA_SIGNER': '1'})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('signer', result.stderr)
 
 
 if __name__ == '__main__':

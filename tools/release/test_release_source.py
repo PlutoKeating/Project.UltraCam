@@ -21,9 +21,11 @@ class ReleaseSourceTest(unittest.TestCase):
 set -eu
 case "$*" in
   'rev-parse HEAD') echo '{SHA}';;
-  'rev-parse --verify refs/tags/v1.1.0^{{commit}}') echo "${{TAG_COMMIT:-{SHA}}}";;
+  'rev-parse --verify refs/tags/v1.1.0^{{commit}}'|'rev-parse --verify refs/tags/v1.2.0^{{commit}}') echo "${{TAG_COMMIT:-{SHA}}}";;
   'status --porcelain --untracked-files=all') echo "${{DIRTY:-}}";;
-  'cat-file -e {SHA}:docs/releases/v1.1.0.md') [[ ${{NOTES_PRESENT:-1}} == 1 ]];;
+  'cat-file -e {SHA}:docs/releases/v1.1.0.md'|'cat-file -e {SHA}:docs/releases/v1.2.0.md') [[ ${{NOTES_PRESENT:-1}} == 1 ]];;
+  'show {SHA}:app/build.gradle.kts') printf '%s\n' "${{BUILD_GRADLE:-        versionCode = 2
+        versionName = \\"1.1.0\\"}}";;
   *) exit 99;;
 esac
 ''')
@@ -44,6 +46,28 @@ esac
         for version, code in [('1.1', '2'), ('01.1.0', '2'), ('1.1.0/other', '2'), ('1.1.0', '0'), ('1.1.0', '-1')]:
             with self.subTest(version=version, code=code):
                 self.assertNotEqual(self.invoke(version, code).returncode, 0)
+
+    def test_rejects_valid_but_wrong_source_version_or_positive_code(self):
+        wrong_name = self.invoke(version='1.2.0')
+        self.assertNotEqual(wrong_name.returncode, 0)
+        self.assertIn('source versionName', wrong_name.stderr)
+        wrong_code = self.invoke(code='999')
+        self.assertNotEqual(wrong_code.returncode, 0)
+        self.assertIn('source versionCode', wrong_code.stderr)
+
+    def test_rejects_missing_or_duplicate_source_identity(self):
+        valid = 'versionCode = 2\nversionName = "1.1.0"'
+        cases = [
+            'versionName = "1.1.0"',
+            'versionCode = 2',
+            valid + '\nversionName = "1.1.0"',
+            valid + '\nversionCode = 2',
+        ]
+        for build_gradle in cases:
+            with self.subTest(build_gradle=build_gradle):
+                result = self.invoke(BUILD_GRADLE=build_gradle)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('exactly one', result.stderr)
 
     def test_rejects_tag_not_at_head_dirty_tree_or_missing_tagged_notes(self):
         for changes in [{'TAG_COMMIT': 'other'}, {'DIRTY': '?? file'}, {'NOTES_PRESENT': '0'}]:
