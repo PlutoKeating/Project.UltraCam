@@ -111,3 +111,28 @@ The partial-success fixture now contains both `SECONDARY_FRAME_FAILED` and `Save
 Impeccable detector returned `[]` for the updated Capture screen, Capture tests/fixture, and app recording lifecycle test.
 
 Follow-up commit: `fix(capture): prioritize saved output feedback`.
+
+## Follow-up: saved feedback expiry
+
+### RED
+
+Host tests first required the saved-feedback clear transition for `error + PRIMARY_ONLY` and partial RAW `error + savedNote`, plus preservation of an independent error. The focused ViewModel unit compile failed with the expected unresolved `clearSavedFeedback` reference.
+
+### GREEN
+
+`CaptureViewModel.clearSaved()` now records whether the current state had `savedNote` or `recordingSaved` before clearing. A companion internal error is cleared only for those successful-output states. Calling `clearSaved()` on a pure error leaves that error intact.
+
+The host sequence assertions project the cleared partial-success states back to a normal presentation with no Saved signal and no Retry rail. The real ViewModel recording projection test also verifies `recordingSaved + error → clearSaved() → recordingSaved=false, error=null`.
+
+`RecordingLifecycleTest` now expects production recording success copy, `capture_saved_to_gallery`. Search confirmed the other recordingSaved Android assertion already uses the same resource.
+
+Passed:
+
+```sh
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :feature:capture:testDebugUnitTest --tests com.ultracam.app.feature.capture.CaptureViewModelTest
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :feature:capture:testDebugUnitTest :feature:capture:testDebugScreenshotTestDefaultTestSuite :feature:capture:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin lintDebug :app:assembleDebug testDebugUnitTest
+```
+
+No connected/device/VM/ADB tests were run.
+
+Follow-up commit: `fix(capture): clear companion errors with saved feedback`.

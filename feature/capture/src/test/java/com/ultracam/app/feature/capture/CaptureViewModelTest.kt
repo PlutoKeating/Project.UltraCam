@@ -1397,7 +1397,49 @@ class CaptureViewModelTest {
             CaptureError(CaptureErrorKind.RECORDING_FAILED),
             harness.viewModel.state.value.error,
         )
+
+        harness.viewModel.clearSaved()
+        assertFalse(harness.viewModel.state.value.recordingSaved)
+        assertNull(harness.viewModel.state.value.error)
         harness.close()
+    }
+
+    @Test
+    fun clearSavedClearsCompanionErrorsForPhotoAndRawPartialSuccess() {
+        val states = listOf(
+            CaptureUiState(
+                error = CaptureError(CaptureErrorKind.SECONDARY_FRAME_FAILED),
+                savedNote = SavedNote(kinds = listOf(SavedNoteKind.PRIMARY_ONLY)),
+            ),
+            CaptureUiState(
+                error = CaptureError(
+                    kind = CaptureErrorKind.RAW_PARTIAL_FAILED,
+                    rawSavedCount = 1,
+                    rawRole = LensRole.FRONT,
+                ),
+                savedNote = SavedNote(rawFiles = 1, rawTotalKb = 384),
+            ),
+        )
+
+        states.forEach { state ->
+            val cleared = state.clearSavedFeedback()
+            assertNull(cleared.savedNote)
+            assertFalse(cleared.recordingSaved)
+            assertNull(cleared.error)
+            assertFalse(captureStatusPresentation(cleared).visible)
+        }
+    }
+
+    @Test
+    fun clearSavedKeepsIndependentErrorWhenNothingWasSaved() {
+        val error = CaptureError(CaptureErrorKind.CAPTURE_FAILED)
+
+        val cleared = CaptureUiState(error = error).clearSavedFeedback()
+
+        assertEquals(error, cleared.error)
+        assertNull(cleared.savedNote)
+        assertFalse(cleared.recordingSaved)
+        assertTrue(captureStatusPresentation(cleared).showErrorRail)
     }
 
     @Test
@@ -1405,6 +1447,12 @@ class CaptureViewModelTest {
         val harness = harness()
         harness.coordinatorState.value =
             RecordingState(RecordingPhase.FAILED, 0L, null, null)
+        assertEquals(
+            CaptureError(CaptureErrorKind.RECORDING_FAILED),
+            harness.viewModel.state.value.error,
+        )
+
+        harness.viewModel.clearSaved()
         assertEquals(
             CaptureError(CaptureErrorKind.RECORDING_FAILED),
             harness.viewModel.state.value.error,

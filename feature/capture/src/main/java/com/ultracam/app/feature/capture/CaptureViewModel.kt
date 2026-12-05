@@ -323,6 +323,15 @@ data class ThumbnailUpdate(
 fun CaptureUiState.applyThumbnailUpdate(update: ThumbnailUpdate, activeGeneration: Int): CaptureUiState =
     if (update.generation == activeGeneration) copy(thumbnails = update.thumbnails) else this
 
+internal fun CaptureUiState.clearSavedFeedback(): CaptureUiState {
+    val hadSavedOutput = savedNote != null || recordingSaved
+    return copy(
+        savedNote = null,
+        recordingSaved = false,
+        error = if (hadSavedOutput) null else error,
+    )
+}
+
 /**
  * 拍摄页状态机。
  *
@@ -895,7 +904,7 @@ class CaptureViewModel(
     }
 
     fun clearSaved() {
-        mutableState.value = mutableState.value.copy(savedNote = null, recordingSaved = false)
+        mutableState.value = mutableState.value.clearSavedFeedback()
     }
 
     // ------------------------------------------------------------------ 快门

@@ -293,7 +293,7 @@ class RecordingLifecycleTest {
         render(MutableStateFlow(partial), calls)
 
         composeRule.onNodeWithTag("capture_saved")
-            .assertTextEquals(context.getString(R.string.capture_saved))
+            .assertTextEquals(context.getString(R.string.capture_saved_to_gallery))
         composeRule.onNodeWithTag("capture_error_rail").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_error_message").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_error_dismiss").assertDoesNotExist()
