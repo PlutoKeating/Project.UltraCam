@@ -35,7 +35,7 @@ The parent session owns v1.1.0 tag creation/push, successful exact-SHA CI run se
 ## Review follow-up
 
 - The source gate now parses exactly one `versionName` and `versionCode` from the tagged `app/build.gradle.kts`; missing, duplicate, wrong semantic version, and wrong positive code are rejected without a duplicate version constant.
-- Remote creation now preflights absence, creates an empty non-latest draft, uploads exactly two assets in order, verifies their names and byte sizes from release metadata, and only then publishes when requested. Any failure from create onward triggers best-effort Release deletion without tag deletion.
+- Remote creation now establishes ownership from a validated REST release ID, performs all upload/query/PATCH/DELETE operations by that ID, and verifies ID/tag/draft/assets before retaining or publishing the release. Rollback deletes only a confirmed owned draft; public or unknown state is never blindly deleted.
 - APK verification now has an explicit multiple-signer-lines rejection test.
 
 TDD RED evidence: the new source tests accepted wrong `1.2.0` / code `999` and missing/duplicate declarations; transactional tests showed direct create without collision preflight, upload verification, or rollback; an unconfirmed network failure also proceeded to write. The implementation closed each path. Final verification counts are recorded after the follow-up gate below.
@@ -52,3 +52,30 @@ git diff --check                                    passed
 ```
 
 The fake GitHub boundary logs every command and asserts write ordering; create, either upload, metadata verification, and publish-edit failures exercise rollback without calling a real GitHub endpoint.
+
+## REST ownership re-review
+
+The tag-name rollback path was removed. Tests first failed because the script still issued `gh release create/upload/view/edit/delete` by tag, could delete a concurrently created release, silently ignored rollback deletion failures, and could not distinguish an ambiguous successful publish from a draft failure.
+
+The replacement uses GitHub REST responses as ownership evidence:
+
+- collision preflight is a tag lookup requiring an explicit 404 before create;
+- create must return a positive integer ID, exact tag and `draft=true` before rollback is armed;
+- uploads use the owned ID's `uploads.github.com/.../releases/<id>/assets` endpoints;
+- draft and public snapshots require the same ID/tag and unchanged two-asset name/size set;
+- rollback GETs the owned ID, deletes only a confirmed draft, preserves public releases, and reports status-unknown/delete-failed cleanup with dedicated exits 71/72.
+
+The stateful fake API covers an existing collision, pre-create local failure, concurrent create collision, invalid create responses, both upload failures, metadata mismatch, rollback DELETE failure, unknown rollback state, ambiguous public PATCH success, draft PATCH failure, and bad PATCH/final-GET identities. It records exact REST command order and never calls a real endpoint.
+
+Final REST ownership verification:
+
+```text
+python3 -m unittest discover -s tools/release       24/24, OK
+bash -n tools/release/*.sh                          passed
+python3 tools/release/check_workflow.py             passed
+unsigned :app:assembleRelease                       rejected, exit 1
+./gradlew testDebugUnitTest assembleDebug           BUILD SUCCESSFUL, 402 tasks
+git diff --check                                    passed
+```
+
+No real GitHub API, key, tag, push, device, VM, emulator, or ADB action was used.

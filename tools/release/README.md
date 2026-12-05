@@ -39,7 +39,9 @@ tools/release/create_release.sh --local-verified \
 
 需要 `gh`、`jq` 和 `unzip`。脚本核对远端标签对象、本地标签提交、CI 的精确 SHA、push 事件及该次尝试唯一成功的 `validation` job；从标签提交读取 notes，并复验校验值、APK 身份、唯一签名指纹及 APK 内嵌 Git revision。
 
-远端写入采用可回滚的草稿事务：先用 `gh release view` 确认同标签 Release 不存在，再创建不含资产的非 latest 草稿，分别上传 APK 和摘要，最后从 Release metadata 核对资产恰好为这两个名称和本地字节数。`--draft` 在核对后保留完整草稿；`--publish` 只在核对后执行 `gh release edit --draft=false --latest`。创建开始后的任一步失败都会 best-effort 删除该 Release，且不删除 Git 标签；碰撞或无法确认不存在时不会写远端。
+远端写入采用 REST release ID 所有权事务：先按 tag 查询并确认 Release 不存在，再 `POST` 创建不含资产的非 latest 草稿；只有响应给出正整数 ID、精确 tag 且 `draft=true` 后，脚本才拥有并记录该 ID。APK 与摘要随后分别上传到该 ID，`GET releases/<id>` 必须返回同一 ID/tag、草稿状态及恰好两个匹配本地字节数的资产。`--draft` 在核对后保留完整草稿；`--publish` 通过该 ID 执行 `PATCH`，并复核响应和后续 `GET` 都为同一份公开 Release。
+
+拥有 ID 后发生失败时，回滚先 `GET` 该 ID：仍为草稿才 `DELETE releases/<id>`；已经公开则保留；状态不明或删除失败会用专用非零退出码明确报告 ID、URL 和人工清理要求。创建响应未建立 ID 所有权时不删除任何 Release。脚本绝不按 tag 删除 Release，也不删除 Git 标签。
 
 本目录不执行标签创建、推送或发布授权。v1.0.0 的既有标签、草稿与资产不受通用脚本改造影响。
 

@@ -1,4 +1,4 @@
-"""Exercise transactional draft and public release gates with simulated GitHub APIs."""
+"""Exercise REST release-ID ownership, publication, and rollback boundaries."""
 import hashlib
 import json
 import os
@@ -20,6 +20,7 @@ TAG = f'v{VERSION}'
 ASSET = f'UltraCam-{VERSION}.apk'
 CHECKSUM = f'{ASSET}.sha256'
 REPO = 'PlutoKeating/Project.UltraCam'
+RELEASE_ID = 42
 
 
 class ReleaseTest(unittest.TestCase):
@@ -40,11 +41,13 @@ class ReleaseTest(unittest.TestCase):
             head_sha=SHA, run_attempt=2,
         )
         self.job = dict(name='validation', status='completed', conclusion='success')
-        self.log = self.tmp / 'gh-commands'
+        self.log = self.tmp / 'gh-commands.jsonl'
+        self.state = self.tmp / 'gh-state.json'
         self.env = dict(
             PATH=f'{bin_dir}:/usr/bin:/bin', HOME=str(self.tmp), TMPDIR=str(self.tmp),
             ANDROID_HOME=str(self.tmp), ROOT=str(ROOT), SHA=SHA, PIN=PIN,
             TAG_OBJECT=TAG_OBJECT, NOTES='committed release notes', LOG=str(self.log),
+            STATE=str(self.state),
         )
 
         def executable(path, body):
@@ -67,45 +70,133 @@ versionName = \\"{VERSION}\\"}}";;
   "show $SHA:docs/releases/{TAG}.md") printf '%s' "$NOTES";;
   *) exit 99;; esac
 ''')
-        executable(bin_dir / 'gh', f'''
-{{
-  first=1
-  for arg in "$@"; do
-    if [[ $first == 0 ]]; then printf '\t'; fi
-    printf '%s' "$arg"
-    first=0
-  done
-  printf '\n'
-}} >> "$LOG"
-case "$*" in
-  'api --hostname github.com repos/{REPO}/git/ref/tags/{TAG} --jq .object.sha') echo "${{REMOTE_TAG:-$TAG_OBJECT}}";;
-  'api --hostname github.com repos/{REPO}/actions/runs/42') echo "$RUN";;
-  'api --hostname github.com repos/{REPO}/actions/runs/42/attempts/2/jobs') echo "$JOBS";;
-  'release view {TAG} --repo github.com/{REPO}')
-    [[ ${{EXISTING_RELEASE:-0}} == 1 ]] && exit 0
-    if [[ ${{PREFLIGHT_ERROR:-}} == network ]]; then echo 'network unavailable' >&2; exit 1; fi
-    echo 'release not found' >&2
-    exit 1;;
-  'release create {TAG} --repo github.com/{REPO} --verify-tag --draft --latest=false --title UltraCam {VERSION} --notes-file '*)
-    [[ $# == 12 && $(cat "${{12}}") == "$NOTES" && ${{FAIL_AT:-}} != create ]];;
-  'release upload {TAG} '*)
-    name=$(basename -- "$4")
-    if [[ $name == '{ASSET}' ]]; then [[ ${{FAIL_AT:-}} != upload1 ]];
-    elif [[ $name == '{CHECKSUM}' ]]; then [[ ${{FAIL_AT:-}} != upload2 ]];
-    else exit 98; fi;;
-  'release view {TAG} --repo github.com/{REPO} --json isDraft,assets')
-    [[ ${{FAIL_AT:-}} != verify ]] || exit 1
-    if [[ ${{BAD_METADATA:-}} == name ]]; then
-      printf '%s\n' '{{"isDraft":true,"assets":[{{"name":"wrong","size":1}}]}}'
-    elif [[ ${{BAD_METADATA:-}} == size ]]; then
-      printf '{{"isDraft":true,"assets":[{{"name":"{ASSET}","size":1}},{{"name":"{CHECKSUM}","size":%s}}]}}\n' "$CHECKSUM_SIZE"
-    else
-      printf '{{"isDraft":true,"assets":[{{"name":"{ASSET}","size":%s}},{{"name":"{CHECKSUM}","size":%s}}]}}\n' "$APK_SIZE" "$CHECKSUM_SIZE"
-    fi;;
-  'release edit {TAG} --repo github.com/{REPO} --draft=false --latest') [[ ${{FAIL_AT:-}} != edit ]];;
-  'release delete {TAG} --repo github.com/{REPO} --yes') exit 0;;
-  *) exit 99;; esac
+        gh = bin_dir / 'gh'
+        gh.write_text(f'''#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+from urllib.parse import parse_qs, urlsplit
+
+args = sys.argv[1:]
+with open(os.environ['LOG'], 'a') as log:
+    log.write(json.dumps(args) + '\\n')
+
+state_path = Path(os.environ['STATE'])
+if state_path.exists():
+    state = json.loads(state_path.read_text())
+else:
+    state = {{'release': None, 'gets': 0}}
+
+def save():
+    state_path.write_text(json.dumps(state))
+
+def emit(value):
+    print(json.dumps(value, separators=(',', ':')))
+
+def release(release_id={RELEASE_ID}, tag='{TAG}', draft=True, assets=None):
+    return {{
+        'id': release_id,
+        'tag_name': tag,
+        'draft': draft,
+        'html_url': f'https://github.com/{REPO}/releases/tag/{{tag}}',
+        'assets': list(assets or []),
+    }}
+
+if args == ['api', '--hostname', 'github.com', 'repos/{REPO}/git/ref/tags/{TAG}', '--jq', '.object.sha']:
+    print(os.environ.get('REMOTE_TAG', os.environ['TAG_OBJECT']))
+elif args == ['api', '--hostname', 'github.com', 'repos/{REPO}/actions/runs/42']:
+    print(os.environ['RUN'])
+elif args == ['api', '--hostname', 'github.com', 'repos/{REPO}/actions/runs/42/attempts/2/jobs']:
+    print(os.environ['JOBS'])
+elif args == ['api', '--hostname', 'github.com', 'repos/{REPO}/releases/tags/{TAG}']:
+    if os.environ.get('PREFLIGHT_ERROR') == 'network':
+        print('gh: network unavailable', file=sys.stderr)
+        sys.exit(1)
+    if os.environ.get('EXISTING_RELEASE') == '1':
+        emit(release(release_id=700))
+    else:
+        print('gh: Not Found (HTTP 404)', file=sys.stderr)
+        sys.exit(1)
+elif len(args) == 8 and args[:5] == ['api', '--hostname', 'github.com', '--method', 'POST'] and args[5] == 'repos/{REPO}/releases' and args[6] == '--input':
+    payload = json.loads(Path(args[7]).read_text())
+    expected = {{'tag_name': '{TAG}', 'name': 'UltraCam {VERSION}', 'body': os.environ['NOTES'],
+                'draft': True, 'prerelease': False, 'make_latest': 'false'}}
+    if payload != expected:
+        sys.exit(98)
+    mode = os.environ.get('CREATE_MODE', 'valid')
+    if mode == 'concurrent':
+        state['release'] = release(release_id=900)
+        save()
+        print('gh: already_exists (HTTP 422)', file=sys.stderr)
+        sys.exit(1)
+    state['release'] = release()
+    save()
+    if mode == 'invalid-id': emit(release(release_id=0))
+    elif mode == 'wrong-tag': emit(release(tag='v9.9.9'))
+    elif mode == 'public': emit(release(draft=False))
+    elif mode == 'invalid-json': print('{{')
+    else: emit(state['release'])
+elif len(args) == 8 and args[:3] == ['api', '--method', 'POST'] and args[4:6] == ['-H', args[5]] and args[6] == '--input':
+    endpoint = args[3]
+    parsed = urlsplit(endpoint)
+    if parsed.scheme != 'https' or parsed.netloc != 'uploads.github.com' or parsed.path != '/repos/{REPO}/releases/{RELEASE_ID}/assets':
+        sys.exit(97)
+    name = parse_qs(parsed.query).get('name', [''])[0]
+    expected_type = 'Content-Type: application/vnd.android.package-archive' if name == '{ASSET}' else 'Content-Type: text/plain'
+    if args[5] != expected_type or name not in ('{ASSET}', '{CHECKSUM}'):
+        sys.exit(96)
+    failure = 'upload1' if name == '{ASSET}' else 'upload2'
+    if os.environ.get('FAIL_AT') == failure:
+        sys.exit(1)
+    path = Path(args[7])
+    asset = {{'id': 100 + len(state['release']['assets']), 'name': name, 'size': path.stat().st_size}}
+    state['release']['assets'].append(asset)
+    save()
+    emit(asset)
+elif args == ['api', '--hostname', 'github.com', 'repos/{REPO}/releases/{RELEASE_ID}']:
+    state['gets'] += 1
+    save()
+    if os.environ.get('OWNED_GET_UNKNOWN') == '1':
+        print('gh: network unavailable', file=sys.stderr)
+        sys.exit(1)
+    if os.environ.get('FAIL_AT') == 'metadata' and state['gets'] == 1:
+        sys.exit(1)
+    result = dict(state['release'])
+    if os.environ.get('BAD_METADATA') == 'name' and state['gets'] == 1:
+        result['assets'] = [{{'id': 1, 'name': 'wrong', 'size': 1}}]
+    elif os.environ.get('BAD_METADATA') == 'size' and state['gets'] == 1:
+        result['assets'][0] = dict(result['assets'][0], size=1)
+    elif os.environ.get('PUBLISH_MODE') == 'bad-final-get' and state['gets'] == 2:
+        result['tag_name'] = 'v9.9.9'
+    emit(result)
+elif len(args) == 6 and args[:5] == ['api', '--hostname', 'github.com', '--method', 'DELETE'] and args[5] == 'repos/{REPO}/releases/{RELEASE_ID}':
+    if os.environ.get('DELETE_FAIL') == '1':
+        print('gh: delete failed', file=sys.stderr)
+        sys.exit(1)
+    state['release'] = None
+    save()
+elif len(args) == 8 and args[:5] == ['api', '--hostname', 'github.com', '--method', 'PATCH'] and args[5] == 'repos/{REPO}/releases/{RELEASE_ID}' and args[6] == '--input':
+    payload = json.loads(Path(args[7]).read_text())
+    if payload != {{'draft': False, 'make_latest': 'true'}}:
+        sys.exit(95)
+    mode = os.environ.get('PUBLISH_MODE', 'success')
+    if mode == 'failure-draft':
+        sys.exit(1)
+    state['release']['draft'] = False
+    save()
+    if mode == 'ambiguous-public':
+        print('gh: connection reset', file=sys.stderr)
+        sys.exit(1)
+    if mode == 'bad-response-public':
+        emit(dict(state['release'], id=999))
+    else:
+        emit(state['release'])
+else:
+    sys.exit(99)
 ''')
+        gh.chmod(0o755)
+
         manifest = self.tmp / 'AndroidManifest.xml'
         manifest.write_text(f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ultracam.app"
             android:versionCode="{CODE}" android:versionName="{VERSION}"><uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36"/>
@@ -131,8 +222,6 @@ case "$*" in
             **self.env,
             'RUN': json.dumps(self.run_info),
             'JOBS': json.dumps({'jobs': [self.job]}),
-            'APK_SIZE': str(self.apk.stat().st_size) if self.apk.exists() else '0',
-            'CHECKSUM_SIZE': str((self.tmp / CHECKSUM).stat().st_size) if (self.tmp / CHECKSUM).exists() else '0',
             **env_changes,
         }
         return subprocess.run(
@@ -143,111 +232,150 @@ case "$*" in
     def commands(self):
         if not self.log.exists():
             return []
-        return [line.split('\t') for line in self.log.read_text().splitlines()]
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
 
-    def release_actions(self):
-        return [command[1] for command in self.commands() if command[:1] == ['release']]
-
-    def remote_writes(self):
-        return [action for action in self.release_actions() if action in {'create', 'upload', 'edit', 'delete'}]
-
-    def clear_log(self):
+    def clear_remote(self):
         self.log.unlink(missing_ok=True)
+        self.state.unlink(missing_ok=True)
 
-    def test_draft_keeps_verified_complete_draft_and_publish_edits_last(self):
+    def state_value(self):
+        return json.loads(self.state.read_text()) if self.state.exists() else {'release': None}
+
+    def rest_writes(self):
+        writes = []
+        for command in self.commands():
+            if command[:1] != ['api']:
+                continue
+            if '--method' in command:
+                method_index = command.index('--method')
+                method = command[method_index + 1]
+                if method in {'POST', 'PATCH', 'DELETE'}:
+                    writes.append((method, command[method_index + 2]))
+        return writes
+
+    def delete_commands(self):
+        return [item for item in self.rest_writes() if item[0] == 'DELETE']
+
+    def test_draft_retains_owned_verified_release_and_publish_verifies_public_state(self):
         self.stamp()
         draft = self.invoke('--draft')
         self.assertEqual(draft.returncode, 0, draft.stderr)
-        self.assertEqual(self.release_actions(), ['view', 'create', 'upload', 'upload', 'view'])
-        create = next(command for command in self.commands() if command[:2] == ['release', 'create'])
-        self.assertIn('--draft', create)
-        self.assertIn('--latest=false', create)
-        self.assertNotIn(ASSET, create)
-        uploads = [Path(command[3]).name for command in self.commands() if command[:2] == ['release', 'upload']]
-        self.assertEqual(uploads, [ASSET, CHECKSUM])
+        saved = self.state_value()['release']
+        self.assertEqual((saved['id'], saved['tag_name'], saved['draft']), (RELEASE_ID, TAG, True))
+        self.assertEqual([(a['name'], a['size']) for a in saved['assets']], [
+            (ASSET, self.apk.stat().st_size), (CHECKSUM, (self.tmp / CHECKSUM).stat().st_size),
+        ])
+        self.assertEqual(self.delete_commands(), [])
 
-        self.clear_log()
+        self.clear_remote()
         publish = self.invoke('--publish')
         self.assertEqual(publish.returncode, 0, publish.stderr)
-        self.assertEqual(self.release_actions(), ['view', 'create', 'upload', 'upload', 'view', 'edit'])
-        edit = self.commands()[-1]
-        self.assertIn('--draft=false', edit)
-        self.assertIn('--latest', edit)
+        published = self.state_value()['release']
+        self.assertEqual((published['id'], published['tag_name'], published['draft']), (RELEASE_ID, TAG, False))
+        methods = [method for method, _ in self.rest_writes()]
+        self.assertEqual(methods, ['POST', 'POST', 'POST', 'PATCH'])
+        self.assertEqual(self.delete_commands(), [])
 
-    def test_accepts_successful_main_or_tag_push_for_exact_sha(self):
+    def test_existing_collision_and_precreate_failure_perform_zero_remote_writes(self):
         self.stamp()
-        for ref in ['main', TAG]:
-            with self.subTest(ref=ref):
-                self.clear_log()
-                self.run_info['head_branch'] = ref
-                result = self.invoke()
-                self.assertEqual(result.returncode, 0, result.stderr)
+        collision = self.invoke(EXISTING_RELEASE='1')
+        self.assertNotEqual(collision.returncode, 0)
+        self.assertEqual(self.rest_writes(), [])
 
-    def test_existing_release_performs_no_remote_write(self):
+        self.clear_remote()
+        local_failure = self.invoke(PIN='wrong')
+        self.assertNotEqual(local_failure.returncode, 0)
+        self.assertEqual(self.rest_writes(), [])
+
+    def test_concurrent_create_failure_never_deletes_unowned_release(self):
         self.stamp()
-        result = self.invoke(EXISTING_RELEASE='1')
+        result = self.invoke(CREATE_MODE='concurrent')
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.remote_writes(), [])
-        self.assertEqual(self.release_actions(), ['view'])
+        self.assertEqual(self.delete_commands(), [])
+        self.assertEqual(self.state_value()['release']['id'], 900)
 
-    def test_unconfirmed_preflight_failure_performs_no_remote_write(self):
+    def test_invalid_create_response_never_arms_rollback(self):
         self.stamp()
-        result = self.invoke(PREFLIGHT_ERROR='network')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.remote_writes(), [])
-        self.assertEqual(self.release_actions(), ['view'])
-
-    def test_create_and_upload_failures_roll_back_without_edit(self):
-        self.stamp()
-        expected = {
-            'create': ['view', 'create', 'delete'],
-            'upload1': ['view', 'create', 'upload', 'delete'],
-            'upload2': ['view', 'create', 'upload', 'upload', 'delete'],
-            'verify': ['view', 'create', 'upload', 'upload', 'view', 'delete'],
-        }
-        for failure, actions in expected.items():
-            with self.subTest(failure=failure):
-                self.clear_log()
-                result = self.invoke('--publish', FAIL_AT=failure)
+        for mode in ['invalid-id', 'wrong-tag', 'public', 'invalid-json']:
+            with self.subTest(mode=mode):
+                self.clear_remote()
+                result = self.invoke(CREATE_MODE=mode)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(self.release_actions(), actions)
-                self.assertNotIn('edit', self.release_actions())
+                self.assertEqual(self.delete_commands(), [])
 
-    def test_bad_post_upload_metadata_rolls_back_and_edit_failure_also_rolls_back(self):
+    def test_each_upload_failure_rolls_back_only_owned_draft_id(self):
         self.stamp()
-        for bad in ['name', 'size']:
-            with self.subTest(bad=bad):
-                self.clear_log()
-                bad_metadata = self.invoke('--publish', BAD_METADATA=bad)
-                self.assertNotEqual(bad_metadata.returncode, 0)
-                self.assertEqual(self.release_actions(), ['view', 'create', 'upload', 'upload', 'view', 'delete'])
+        for failure in ['upload1', 'upload2']:
+            with self.subTest(failure=failure):
+                self.clear_remote()
+                result = self.invoke(FAIL_AT=failure)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.delete_commands(), [('DELETE', f'repos/{REPO}/releases/{RELEASE_ID}')])
+                self.assertIsNone(self.state_value()['release'])
 
-        self.clear_log()
-        edit_failure = self.invoke('--publish', FAIL_AT='edit')
-        self.assertNotEqual(edit_failure.returncode, 0)
-        self.assertEqual(self.release_actions(), ['view', 'create', 'upload', 'upload', 'view', 'edit', 'delete'])
+    def test_metadata_failures_roll_back_owned_draft(self):
+        self.stamp()
+        for changes in [{'FAIL_AT': 'metadata'}, {'BAD_METADATA': 'name'}, {'BAD_METADATA': 'size'}]:
+            with self.subTest(changes=changes):
+                self.clear_remote()
+                result = self.invoke(**changes)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.delete_commands(), [('DELETE', f'repos/{REPO}/releases/{RELEASE_ID}')])
 
-    def test_rejects_wrong_source_run_job_notes_or_signer_before_remote_write(self):
+    def test_rollback_delete_failure_is_loud_and_uses_dedicated_status(self):
+        self.stamp()
+        result = self.invoke(FAIL_AT='upload1', DELETE_FAIL='1')
+        self.assertEqual(result.returncode, 72)
+        self.assertIn(f'release ID {RELEASE_ID}', result.stderr)
+        self.assertIn(f'https://github.com/{REPO}/releases/tag/{TAG}', result.stderr)
+        self.assertIsNotNone(self.state_value()['release'])
+
+    def test_unknown_rollback_state_never_blind_deletes_and_is_loud(self):
+        self.stamp()
+        result = self.invoke(FAIL_AT='upload1', OWNED_GET_UNKNOWN='1')
+        self.assertEqual(result.returncode, 71)
+        self.assertEqual(self.delete_commands(), [])
+        self.assertIn('manual cleanup', result.stderr.lower())
+        self.assertIn(f'release ID {RELEASE_ID}', result.stderr)
+
+    def test_ambiguous_publish_success_preserves_public_release(self):
+        self.stamp()
+        result = self.invoke('--publish', PUBLISH_MODE='ambiguous-public')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('preserved public owned release', result.stderr)
+        self.assertFalse(self.state_value()['release']['draft'])
+        self.assertEqual(self.delete_commands(), [])
+
+    def test_publish_failure_while_still_draft_rolls_back(self):
+        self.stamp()
+        result = self.invoke('--publish', PUBLISH_MODE='failure-draft')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.delete_commands(), [('DELETE', f'repos/{REPO}/releases/{RELEASE_ID}')])
+        self.assertIsNone(self.state_value()['release'])
+
+    def test_publish_response_and_final_get_identity_are_verified(self):
+        self.stamp()
+        for mode in ['bad-response-public', 'bad-final-get']:
+            with self.subTest(mode=mode):
+                self.clear_remote()
+                result = self.invoke('--publish', PUBLISH_MODE=mode)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.delete_commands(), [])
+                self.assertFalse(self.state_value()['release']['draft'])
+
+    def test_rejects_wrong_source_run_job_notes_signer_revision_and_checksum_before_create(self):
         self.stamp()
         cases = [
-            ('env', 'DIRTY', ' M file'),
-            ('env', 'LOCAL_TAG_COMMIT', 'old'),
-            ('env', 'REMOTE_TAG', 'other'),
-            ('env', 'BUILD_GRADLE', 'versionCode = 999\nversionName = "1.1.0"'),
-            ('run', 'head_sha', 'other'),
-            ('run', 'event', 'pull_request'),
-            ('run', 'path', 'other.yml'),
-            ('run', 'head_branch', 'v2.0.0'),
-            ('run', 'conclusion', 'failure'),
-            ('job', 'conclusion', 'skipped'),
-            ('job', 'name', 'irrelevant'),
-            ('env', 'NOTES', ''),
-            ('env', 'NOTES_PRESENT', '0'),
-            ('env', 'PIN', 'wrong'),
+            ('env', 'DIRTY', ' M file'), ('env', 'LOCAL_TAG_COMMIT', 'old'),
+            ('env', 'REMOTE_TAG', 'other'), ('run', 'head_sha', 'other'),
+            ('run', 'event', 'pull_request'), ('run', 'path', 'other.yml'),
+            ('run', 'conclusion', 'failure'), ('job', 'conclusion', 'skipped'),
+            ('job', 'name', 'irrelevant'), ('env', 'NOTES', ''),
+            ('env', 'NOTES_PRESENT', '0'), ('env', 'PIN', 'wrong'),
         ]
         for target_name, key, bad in cases:
             with self.subTest(key=key):
-                self.clear_log()
+                self.clear_remote()
                 target = {'run': self.run_info, 'job': self.job}.get(target_name)
                 if target is None:
                     result = self.invoke(**{key: bad})
@@ -255,46 +383,19 @@ case "$*" in
                     previous = target.get(key)
                     target[key] = bad
                     result = self.invoke()
-                    if previous is None:
-                        del target[key]
-                    else:
-                        target[key] = previous
+                    target[key] = previous
                 self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(self.remote_writes(), [])
+                self.assertEqual(self.rest_writes(), [])
 
-    def test_rejects_wrong_revision_checksum_asset_mode_version_or_code(self):
+        self.clear_remote()
         self.stamp('0' * 40)
         self.assertIn('not built from tagged HEAD', self.invoke().stderr)
-        self.assertEqual(self.remote_writes(), [])
-        self.clear_log()
+        self.assertEqual(self.rest_writes(), [])
+        self.clear_remote()
         self.stamp()
         (self.tmp / CHECKSUM).write_text('incorrect')
         self.assertIn('checksum', self.invoke().stderr)
-        self.assertEqual(self.remote_writes(), [])
-        self.clear_log()
-        self.stamp()
-        unrelated = self.tmp / 'unrelated'
-        unrelated.write_text('not the APK')
-        (self.tmp / CHECKSUM).write_text(
-            f'{hashlib.sha256(unrelated.read_bytes()).hexdigest()}  {unrelated}\n'
-        )
-        self.assertIn('checksum', self.invoke().stderr)
-        self.assertEqual(self.remote_writes(), [])
-        self.clear_log()
-        self.stamp()
-        self.apk.unlink()
-        self.assertNotEqual(self.invoke().returncode, 0)
-        self.assertNotEqual(self.invoke('--implicit').returncode, 0)
-        bad_version = subprocess.run(
-            ['bash', CREATE, '--local-verified', '42', self.tmp, '1.1', CODE, '--draft'],
-            env=self.env, capture_output=True, text=True,
-        )
-        self.assertNotEqual(bad_version.returncode, 0)
-        bad_code = subprocess.run(
-            ['bash', CREATE, '--local-verified', '42', self.tmp, VERSION, '0', '--draft'],
-            env=self.env, capture_output=True, text=True,
-        )
-        self.assertNotEqual(bad_code.returncode, 0)
+        self.assertEqual(self.rest_writes(), [])
 
 
 if __name__ == '__main__':

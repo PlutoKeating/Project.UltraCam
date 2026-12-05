@@ -33,11 +33,36 @@ gh api --hostname github.com "$run_api/attempts/$attempt/jobs" | jq -e '
 
 stage=$(mktemp -d)
 rollback_release=0
+owned_release_id=
+release_url="https://github.com/$repo/releases/tag/$tag"
 finish() {
     rc=$?
     trap - EXIT
     if [[ $rollback_release == 1 ]]; then
-        gh release delete "$tag" --repo "github.com/$repo" --yes >/dev/null 2>&1 || true
+        rollback_error=$stage/rollback-get.err
+        if rollback_json=$(gh api --hostname github.com "repos/$repo/releases/$owned_release_id" 2>"$rollback_error"); then
+            rollback_draft=$(jq -er --argjson id "$owned_release_id" --arg tag "$tag" '
+                select(.id == $id and .tag_name == $tag and (.draft | type == "boolean")) |
+                if .draft then "true" else "false" end
+            ' <<< "$rollback_json") || {
+                printf 'ERROR: rollback state unknown for owned release ID %s (%s); manual cleanup required\n' "$owned_release_id" "$release_url" >&2
+                rm -rf -- "$stage"
+                exit 71
+            }
+            if [[ $rollback_draft == true ]]; then
+                if ! gh api --hostname github.com --method DELETE "repos/$repo/releases/$owned_release_id"; then
+                    printf 'ERROR: rollback DELETE failed for owned release ID %s (%s); manual cleanup required\n' "$owned_release_id" "$release_url" >&2
+                    rm -rf -- "$stage"
+                    exit 72
+                fi
+            else
+                printf 'Rollback preserved public owned release ID %s (%s)\n' "$owned_release_id" "$release_url" >&2
+            fi
+        else
+            printf 'ERROR: rollback state unknown for owned release ID %s (%s); manual cleanup required\n' "$owned_release_id" "$release_url" >&2
+            rm -rf -- "$stage"
+            exit 71
+        fi
     fi
     rm -rf -- "$stage"
     exit "$rc"
@@ -52,30 +77,66 @@ mapfile -t revisions < <(unzip -p "$stage/$asset" META-INF/version-control-info.
     sed -nE 's/^[[:space:]]*revision: "([0-9a-f]{40})"$/\1/p')
 [[ ${#revisions[@]} == 1 && ${revisions[0]} == "$head" ]] || release_die 'APK was not built from tagged HEAD'
 
-preflight_error=$stage/release-view.err
-if gh release view "$tag" --repo "github.com/$repo" >/dev/null 2>"$preflight_error"; then
+preflight_error=$stage/release-preflight.err
+if gh api --hostname github.com "repos/$repo/releases/tags/$tag" >"$stage/release-preflight.json" 2>"$preflight_error"; then
     release_die "Release $tag already exists"
 fi
-grep -Fqi 'release not found' "$preflight_error" || release_die "Unable to confirm that release $tag does not exist"
+grep -Eqi 'HTTP[^0-9]*404|HTTP 404' "$preflight_error" || release_die "Unable to confirm that release $tag does not exist"
 
+create_payload=$stage/create-release.json
+jq -n --arg tag "$tag" --arg name "UltraCam $version" --rawfile body "$stage/notes.md" '
+    {tag_name: $tag, name: $name, body: $body, draft: true, prerelease: false, make_latest: "false"}
+' > "$create_payload"
+create_response=$(gh api --hostname github.com --method POST "repos/$repo/releases" --input "$create_payload")
+owned_release_id=$(jq -er --arg tag "$tag" '
+    select((.id | type == "number") and .id > 0 and .id == (.id | floor)
+      and .tag_name == $tag and .draft == true) | .id
+' <<< "$create_response") || release_die "Create response did not establish an owned draft release ID; inspect $release_url"
 rollback_release=1
-gh release create "$tag" --repo "github.com/$repo" --verify-tag --draft --latest=false \
-    --title "UltraCam $version" --notes-file "$stage/notes.md"
-gh release upload "$tag" "$stage/$asset" --repo "github.com/$repo"
-gh release upload "$tag" "$stage/$asset.sha256" --repo "github.com/$repo"
+
+upload_asset() {
+    local path=$1
+    local name=$2
+    local content_type=$3
+    local size encoded response
+    size=$(stat -c %s "$path")
+    encoded=$(jq -rn --arg value "$name" '$value | @uri')
+    response=$(gh api --method POST \
+        "https://uploads.github.com/repos/$repo/releases/$owned_release_id/assets?name=$encoded" \
+        -H "Content-Type: $content_type" --input "$path")
+    jq -e --arg name "$name" --argjson size "$size" '
+        (.id | type == "number") and .id > 0 and .name == $name and .size == $size
+    ' <<< "$response" >/dev/null || release_die "Upload response mismatch for $name"
+}
+
+upload_asset "$stage/$asset" "$asset" application/vnd.android.package-archive
+upload_asset "$stage/$asset.sha256" "$asset.sha256" text/plain
 
 apk_size=$(stat -c %s "$stage/$asset")
 checksum_size=$(stat -c %s "$stage/$asset.sha256")
-release_json=$(gh release view "$tag" --repo "github.com/$repo" --json isDraft,assets)
-jq -e --arg apk "$asset" --arg checksum "$asset.sha256" \
-    --argjson apk_size "$apk_size" --argjson checksum_size "$checksum_size" '
-    .isDraft == true and
+validate_release_snapshot() {
+    local json=$1
+    local expected_draft=$2
+    jq -e --argjson id "$owned_release_id" --arg tag "$tag" --argjson draft "$expected_draft" \
+        --arg apk "$asset" --arg checksum "$asset.sha256" \
+        --argjson apk_size "$apk_size" --argjson checksum_size "$checksum_size" '
+    .id == $id and .tag_name == $tag and .draft == $draft and
     (.assets | length == 2) and
     ((.assets | map({name, size}) | sort_by(.name)) ==
       ([{name: $apk, size: $apk_size}, {name: $checksum, size: $checksum_size}] | sort_by(.name)))
-' <<< "$release_json" >/dev/null || release_die 'Uploaded release asset metadata mismatch'
+' <<< "$json" >/dev/null
+}
+
+release_json=$(gh api --hostname github.com "repos/$repo/releases/$owned_release_id")
+validate_release_snapshot "$release_json" true || release_die 'Uploaded release metadata mismatch'
 
 if [[ $mode == --publish ]]; then
-    gh release edit "$tag" --repo "github.com/$repo" --draft=false --latest
+    publish_payload=$stage/publish-release.json
+    jq -n '{draft: false, make_latest: "true"}' > "$publish_payload"
+    publish_response=$(gh api --hostname github.com --method PATCH \
+        "repos/$repo/releases/$owned_release_id" --input "$publish_payload")
+    validate_release_snapshot "$publish_response" false || release_die 'Publish response metadata mismatch'
+    published_json=$(gh api --hostname github.com "repos/$repo/releases/$owned_release_id")
+    validate_release_snapshot "$published_json" false || release_die 'Published release verification mismatch'
 fi
 rollback_release=0
