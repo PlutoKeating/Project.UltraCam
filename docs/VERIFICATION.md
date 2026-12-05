@@ -1404,6 +1404,15 @@ git diff --cached --check
 - MediaStore：新增 `_id=171`、`UltraCam_20261205_123810.jpg`，目录 `Pictures/UltraCam/`，`is_pending=0`。
 - 读回：JPEG 1536×2048、433,526 bytes；SHA-256 `51171c032beacc25360f42ed54d6f084779016090a87ed7f4be9908eaae4a8dc`；文件头、Exif 与像素解码有效。
 
+## 24. v1.1.0 公开发布（2026-12-05）
+
+- 发布提交与标签：`v1.1.0` → `7f37b3be33b9862c835d413eafbc696cb8345c4c`；`main` 已 fast-forward 合并并推送。
+- 合并后宿主门控：generator/source、UI static、release 29/29、根单测、Lint、Debug、四截图套件、四模块 Android-test compile-only、typecheck 与 standalone JVM 全部通过。
+- GitHub Actions：tag push run [`47486095197`](https://github.com/PlutoKeating/Project.UltraCam/actions/runs/47486095197)，`validation` 成功。
+- 签名 APK：`com.ultracam.app`、`versionName=1.1.0`、`versionCode=2`、minSdk 33、targetSdk 36；单一既有 RSA-2048 发布证书。
+- 资产：`UltraCam-1.1.0.apk`（36,426,838 bytes），SHA-256 `da4ae75e572ac0d09e6e558d38617fe24446aaaddd5055cf20b707fa96d0a60c`；另附 85-byte 校验文件；APK 内嵌 revision 与标签一致。
+- GitHub Release：[`v1.1.0`](https://github.com/PlutoKeating/Project.UltraCam/releases/tag/v1.1.0) 已公开，非 prerelease，设为 latest。发布事务按唯一 Release ID 创建 Draft、上传并校验两项资产后才公开；`v1.0.0` 标签与 Draft 保持不变。
+
 ## 24. v1.1.0 发布准备（2026-12-05）
 
 - 应用身份更新为 `versionName=1.1.0`、`versionCode=2`；Debug 构建继续不依赖发布签名配置。

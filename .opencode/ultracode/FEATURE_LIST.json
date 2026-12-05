@@ -219,6 +219,36 @@
         "reviewerVerdict": "APPROVE",
         "verifiedAt": "2026-12-05T04:39:13.629Z"
       }
+    },
+    {
+      "id": "release-1.1",
+      "category": "release",
+      "description": "发布UltraCam 1.1.0极简界面版本，签名资产、同SHA CI与公开Release",
+      "dependencies": [
+        "ui-redesign",
+        "capture-errorless-presentation"
+      ],
+      "ownedFiles": [
+        "app/build.gradle.kts",
+        "tools/release",
+        "docs/releases/v1.1.0.md"
+      ],
+      "status": "verified",
+      "steps": [
+        "版本与发布工具安全审查",
+        "完整主机门控",
+        "签名APK与checksum",
+        "main/tag同SHA CI",
+        "事务式公开Release"
+      ],
+      "verification": "v1.1.0/code2签名APK，exact-SHA CI success，公开latest Release含APK与sha资产",
+      "passes": true,
+      "evidence": {
+        "executedCommand": "merged main full host gate; local signed assembleRelease + prepare_assets 1.1.0/2; push main and v1.1.0; GitHub Actions run 47486095197; create_release.sh --local-verified 47486095197 build/release-assets-1.1.0 1.1.0 2 --publish; gh release view",
+        "evidenceSummary": "main/tag exact SHA 7f37b3b；CI run 47486095197 validation success；签名APK com.ultracam.app 1.1.0(code2), min33 target36, pinned single RSA signer, 36,426,838 bytes, SHA-256 da4ae75e...0a60c, embedded revision 7f37b3b。事务式Release公开成功：isDraft=false,isPrerelease=false,latest，含APK与85-byte checksum。v1.0 Draft/tag未修改。",
+        "reviewerVerdict": "APPROVE",
+        "verifiedAt": "2026-12-05T05:59:00.582Z"
+      }
     }
   ]
 }
