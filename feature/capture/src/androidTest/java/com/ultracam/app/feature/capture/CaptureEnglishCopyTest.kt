@@ -170,7 +170,7 @@ class CaptureEnglishCopyTest {
     fun englishCaptureSurfacesDoNotExposeCapabilityOrFailureLanguage() {
         assertLocaleContainsNone(
             locale = Locale.ENGLISH,
-            forbidden = Regex("not available|unavailable|unsupported|using sequential|degraded|failed|error code", RegexOption.IGNORE_CASE),
+            forbidden = Regex("action needed|not available|unavailable|unsupported|using sequential|degraded|failed|error code", RegexOption.IGNORE_CASE),
         )
     }
 

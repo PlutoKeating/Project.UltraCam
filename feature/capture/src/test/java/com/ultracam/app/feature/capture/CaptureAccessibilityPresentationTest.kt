@@ -38,7 +38,7 @@ class CaptureAccessibilityPresentationTest {
         )
 
         assertFalse(presentation.visible)
-        assertFalse(presentation.showErrorSignal)
+        assertFalse(presentation.showErrorRail)
         assertFalse(presentation.showSavedSignal)
         assertFalse(presentation.showRecordingStatus)
         assertFalse(presentation.showSilentStatus)
@@ -52,7 +52,7 @@ class CaptureAccessibilityPresentationTest {
 
         assertEquals(1, presentations.distinct().size)
         assertTrue(presentations.first().visible)
-        assertTrue(presentations.first().showErrorSignal)
+        assertTrue(presentations.first().showErrorRail)
         assertTrue(presentations.first().retryEnabled)
     }
 
@@ -66,7 +66,7 @@ class CaptureAccessibilityPresentationTest {
         )
 
         assertTrue(presentation.visible)
-        assertTrue(presentation.showErrorSignal)
+        assertTrue(presentation.showErrorRail)
         assertFalse(presentation.retryEnabled)
     }
 }

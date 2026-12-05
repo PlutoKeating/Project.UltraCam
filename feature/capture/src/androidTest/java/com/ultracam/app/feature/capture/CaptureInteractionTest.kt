@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -206,7 +207,7 @@ class CaptureInteractionTest {
     }
 
     @Test
-    fun everyErrorKindUsesOneNonTechnicalSignalAndRetryAction() {
+    fun everyErrorKindUsesOneCompactRailAndRetryAction() {
         var retries = 0
         var failed by mutableStateOf(dualState.copy(
             error = CaptureError(CaptureErrorKind.CAMERA_UNAVAILABLE),
@@ -216,11 +217,13 @@ class CaptureInteractionTest {
         CaptureErrorKind.entries.forEach { kind ->
             composeRule.runOnIdle { failed = failed.copy(error = CaptureError(kind)) }
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("capture_error_signal").assertIsDisplayed()
-            composeRule.onNodeWithText(context.getString(R.string.capture_action_needed)).assertIsDisplayed()
+            composeRule.onNodeWithTag("capture_error_rail").assertIsDisplayed()
+            composeRule.onNodeWithTag("capture_error_dot").assertIsDisplayed()
             composeRule.onNodeWithTag("capture_error_action")
                 .assertTextEquals(context.getString(R.string.action_retry))
                 .assertIsEnabled()
+            composeRule.onAllNodesWithText(context.getString(R.string.action_retry)).assertCountEquals(1)
+            composeRule.onNodeWithTag("capture_error_signal").assertDoesNotExist()
             composeRule.onNodeWithTag("capture_error_message").assertDoesNotExist()
             composeRule.onNodeWithTag("capture_error_dismiss").assertDoesNotExist()
         }
@@ -245,16 +248,17 @@ class CaptureInteractionTest {
         )
         render(state = { failed })
 
-        composeRule.onNodeWithTag("capture_error_signal").assertIsDisplayed()
-        composeRule.onNodeWithTag("capture_status_actions").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_error_rail").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_style_strip").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_tool_panel").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_mode_row").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_shutter").assertIsDisplayed()
-        val signal = composeRule.onNodeWithTag("capture_error_signal").fetchSemanticsNode().boundsInRoot
-        val actions = composeRule.onNodeWithTag("capture_status_actions").fetchSemanticsNode().boundsInRoot
+        val rail = composeRule.onNodeWithTag("capture_error_rail").fetchSemanticsNode().boundsInRoot
         val rootBottom = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.bottom
-        assertTrue("status actions must follow the signal", actions.top >= signal.bottom)
+        assertTrue(
+            "error rail must remain at or below 48dp",
+            rail.height <= 48f * context.resources.displayMetrics.density,
+        )
         assertTrue(
             "mode controls must remain inside the safe content area",
             composeRule.onNodeWithTag("capture_mode_row").fetchSemanticsNode().boundsInRoot.bottom <= rootBottom,
@@ -277,7 +281,7 @@ class CaptureInteractionTest {
 
         composeRule.onNodeWithTag("capture_status_line").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_hint").assertDoesNotExist()
-        composeRule.onNodeWithTag("capture_error_signal").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_error_rail").assertDoesNotExist()
     }
 
     @Test

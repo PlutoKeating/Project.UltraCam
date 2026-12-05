@@ -28,7 +28,6 @@
     <!-- Capture -->
     <string name="capture_saved">Saved</string>
     <string name="capture_saved_to_gallery">Saved to gallery</string>
-    <string name="capture_action_needed">Action needed</string>
     <string name="capture_silent">Silent recording</string>
     <string name="capture_recording_starting">Starting recording</string>
     <string name="capture_recording_active">Recording</string>

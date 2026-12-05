@@ -87,8 +87,6 @@ import com.ultracam.app.ui.components.SegmentedRow
 import com.ultracam.app.ui.components.ShutterButton
 import com.ultracam.app.ui.components.SliderRow
 import com.ultracam.app.ui.components.StyleStrip
-import com.ultracam.app.ui.components.StatusSignal
-import com.ultracam.app.ui.components.StatusTone
 import com.ultracam.app.ui.components.minimumTouchTarget
 import com.ultracam.app.ui.usesChineseResources
 import com.ultracam.app.ui.theme.Qz
@@ -133,21 +131,21 @@ internal fun toolsA11yState(panel: CaptureToolPanel): ToolsA11yState = when (pan
 }
 
 internal data class CaptureStatusPresentation(
-    val showErrorSignal: Boolean = false,
+    val showErrorRail: Boolean = false,
     val retryEnabled: Boolean = false,
     val showSavedSignal: Boolean = false,
     val showRecordingStatus: Boolean = false,
     val showSilentStatus: Boolean = false,
 ) {
     val visible: Boolean
-        get() = showErrorSignal || showSavedSignal || showRecordingStatus || showSilentStatus
+        get() = showErrorRail || showSavedSignal || showRecordingStatus || showSilentStatus
 }
 
 /** Projects typed capture state into the small set of status elements the photographer needs. */
 internal fun captureStatusPresentation(state: CaptureUiState): CaptureStatusPresentation {
     val hasError = state.error != null
     return CaptureStatusPresentation(
-        showErrorSignal = hasError,
+        showErrorRail = hasError,
         retryEnabled = hasError && !state.busy,
         showSavedSignal = !hasError && (state.savedNote != null || state.recordingSaved),
         showRecordingStatus = state.recording.phase in setOf(
@@ -516,6 +514,13 @@ private fun StatusLine(
 ) {
     val presentation = captureStatusPresentation(state)
     if (!presentation.visible) return
+    if (presentation.showErrorRail) {
+        CaptureErrorRail(
+            retryEnabled = presentation.retryEnabled,
+            onRetry = onRetry,
+        )
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -555,32 +560,35 @@ private fun StatusLine(
                 modifier = Modifier.testTag("capture_saved"),
             )
         }
-        if (presentation.showErrorSignal) {
-            StatusSignal(
-                label = stringResource(R.string.capture_action_needed),
-                tone = StatusTone.NEEDS_HUMAN,
-                modifier = Modifier
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .testTag("capture_error_signal"),
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("capture_status_actions"),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Mono(
-                    text = stringResource(R.string.action_retry),
-                    color = if (presentation.retryEnabled) Qz.statusAutomatic else Qz.contentDisabled,
-                    modifier = Modifier
-                        .minimumTouchTarget()
-                        .clickable(enabled = presentation.retryEnabled, role = Role.Button) { onRetry() }
-                        .padding(horizontal = Qz.Space.xs)
-                        .testTag("capture_error_action"),
-                )
-            }
-        }
+    }
+}
+
+@Composable
+private fun CaptureErrorRail(
+    retryEnabled: Boolean,
+    onRetry: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .padding(horizontal = Qz.Space.md)
+            .testTag("capture_error_rail"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Led(
+            color = Qz.statusNeedsHuman,
+            modifier = Modifier.testTag("capture_error_dot"),
+        )
+        Mono(
+            text = stringResource(R.string.action_retry),
+            color = if (retryEnabled) Qz.statusAutomatic else Qz.contentDisabled,
+            modifier = Modifier
+                .minimumTouchTarget()
+                .clickable(enabled = retryEnabled, role = Role.Button) { onRetry() }
+                .testTag("capture_error_action"),
+        )
     }
 }
 
