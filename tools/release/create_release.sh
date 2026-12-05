@@ -87,7 +87,40 @@ create_payload=$stage/create-release.json
 jq -n --arg tag "$tag" --arg name "UltraCam $version" --rawfile body "$stage/notes.md" '
     {tag_name: $tag, name: $name, body: $body, draft: true, prerelease: false, make_latest: "false"}
 ' > "$create_payload"
-create_response=$(gh api --hostname github.com --method POST "repos/$repo/releases" --input "$create_payload")
+create_error=$stage/create-release.err
+set +e
+create_response=$(gh api --hostname github.com --method POST "repos/$repo/releases" --input "$create_payload" 2>"$create_error")
+create_rc=$?
+set -e
+if [[ $create_rc != 0 ]]; then
+    diagnostic_error=$stage/create-diagnostic.err
+    set +e
+    diagnostic_json=$(gh api --hostname github.com "repos/$repo/releases/tags/$tag" 2>"$diagnostic_error")
+    diagnostic_rc=$?
+    set -e
+    if [[ $diagnostic_rc == 0 ]]; then
+        diagnostic_fields=$(jq -er --arg tag "$tag" '
+            select((.id | type == "number") and .id > 0 and .id == (.id | floor)
+              and .tag_name == $tag and (.html_url | type == "string") and (.html_url | length > 0)
+              and (.draft | type == "boolean")) |
+            [.id, .html_url, (if .draft then "draft" else "public" end)] | @tsv
+        ' <<< "$diagnostic_json") || {
+            printf 'ERROR: ambiguous create outcome for %s; exact-tag diagnostic response was invalid; manual verification required\n' "$tag" >&2
+            exit 73
+        }
+        IFS=$'\t' read -r diagnostic_id diagnostic_url diagnostic_state <<< "$diagnostic_fields"
+        printf 'ERROR: ambiguous create outcome: release ID %s (%s) is %s; manual cleanup required\n' \
+            "$diagnostic_id" "$diagnostic_url" "$diagnostic_state" >&2
+        exit 73
+    fi
+    if grep -Eqi 'HTTP[^0-9]*404|HTTP 404' "$diagnostic_error"; then
+        cat "$create_error" >&2
+        printf 'Create request failed with exit %s; diagnostic confirmed no release found for %s\n' "$create_rc" "$tag" >&2
+        exit "$create_rc"
+    fi
+    printf 'ERROR: ambiguous create outcome for %s; release state unknown; manual verification required\n' "$tag" >&2
+    exit 73
+fi
 owned_release_id=$(jq -er --arg tag "$tag" '
     select((.id | type == "number") and .id > 0 and .id == (.id | floor)
       and .tag_name == $tag and .draft == true) | .id

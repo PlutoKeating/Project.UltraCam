@@ -79,3 +79,26 @@ git diff --check                                    passed
 ```
 
 No real GitHub API, key, tag, push, device, VM, emulator, or ADB action was used.
+
+## Ambiguous create final review
+
+The create call previously relied on `set -e`: a transport failure after GitHub had created the draft exited without identifying the remote object. The new RED tests created server state and then failed the POST response; the old script returned exit 1 without an exact-tag diagnostic.
+
+The create boundary now captures the POST result before ownership is armed. A failed POST immediately GETs the exact tag:
+
+- a valid observed release returns exit 73 and reports `ambiguous create outcome`, ID, URL, draft/public state and `manual cleanup required`;
+- an explicit 404 returns the original create failure and reports that no Release was found;
+- an unknown or malformed diagnostic returns exit 73 with `manual verification required`.
+
+None of these paths uploads, PATCHes or DELETEs a Release. The fake REST producer covers both draft/public ambiguous outcomes, confirmed not-found, unknown status and wrong-tag diagnostic data.
+
+Final verification:
+
+```text
+python3 -m unittest discover -s tools/release       26/26, OK
+bash -n tools/release/*.sh                          passed
+python3 tools/release/check_workflow.py             passed
+unsigned :app:assembleRelease                       rejected, exit 1
+./gradlew testDebugUnitTest assembleDebug           BUILD SUCCESSFUL, 402 tasks
+git diff --check                                    passed
+```

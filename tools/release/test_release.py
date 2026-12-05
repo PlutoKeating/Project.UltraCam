@@ -86,7 +86,7 @@ state_path = Path(os.environ['STATE'])
 if state_path.exists():
     state = json.loads(state_path.read_text())
 else:
-    state = {{'release': None, 'gets': 0}}
+    state = {{'release': None, 'gets': 0, 'tag_gets': 0}}
 
 def save():
     state_path.write_text(json.dumps(state))
@@ -110,11 +110,15 @@ elif args == ['api', '--hostname', 'github.com', 'repos/{REPO}/actions/runs/42']
 elif args == ['api', '--hostname', 'github.com', 'repos/{REPO}/actions/runs/42/attempts/2/jobs']:
     print(os.environ['JOBS'])
 elif args == ['api', '--hostname', 'github.com', 'repos/{REPO}/releases/tags/{TAG}']:
-    if os.environ.get('PREFLIGHT_ERROR') == 'network':
+    state['tag_gets'] += 1
+    save()
+    if os.environ.get('PREFLIGHT_ERROR') == 'network' or (os.environ.get('CREATE_DIAGNOSTIC_UNKNOWN') == '1' and state['tag_gets'] > 1):
         print('gh: network unavailable', file=sys.stderr)
         sys.exit(1)
-    if os.environ.get('EXISTING_RELEASE') == '1':
+    if os.environ.get('EXISTING_RELEASE') == '1' and state['release'] is None:
         emit(release(release_id=700))
+    elif state['release'] is not None:
+        emit(state['release'])
     else:
         print('gh: Not Found (HTTP 404)', file=sys.stderr)
         sys.exit(1)
@@ -125,10 +129,15 @@ elif len(args) == 8 and args[:5] == ['api', '--hostname', 'github.com', '--metho
     if payload != expected:
         sys.exit(98)
     mode = os.environ.get('CREATE_MODE', 'valid')
-    if mode == 'concurrent':
+    if mode in ('ambiguous-draft', 'ambiguous-public', 'ambiguous-wrong-tag'):
         state['release'] = release(release_id=900)
+        if mode == 'ambiguous-public': state['release']['draft'] = False
+        if mode == 'ambiguous-wrong-tag': state['release']['tag_name'] = 'v9.9.9'
         save()
-        print('gh: already_exists (HTTP 422)', file=sys.stderr)
+        print('gh: connection reset', file=sys.stderr)
+        sys.exit(1)
+    if mode == 'failure-notfound':
+        print('gh: service unavailable', file=sys.stderr)
         sys.exit(1)
     state['release'] = release()
     save()
@@ -256,6 +265,10 @@ else:
     def delete_commands(self):
         return [item for item in self.rest_writes() if item[0] == 'DELETE']
 
+    def post_create_mutations(self):
+        return [item for item in self.rest_writes()
+                if item[0] in {'PATCH', 'DELETE'} or item[1].startswith('https://uploads.github.com/')]
+
     def test_draft_retains_owned_verified_release_and_publish_verifies_public_state(self):
         self.stamp()
         draft = self.invoke('--draft')
@@ -287,12 +300,44 @@ else:
         self.assertNotEqual(local_failure.returncode, 0)
         self.assertEqual(self.rest_writes(), [])
 
-    def test_concurrent_create_failure_never_deletes_unowned_release(self):
+    def test_ambiguous_create_failure_reports_observed_release_without_claiming_ownership(self):
         self.stamp()
-        result = self.invoke(CREATE_MODE='concurrent')
-        self.assertNotEqual(result.returncode, 0)
+        for mode, state_name in [('ambiguous-draft', 'draft'), ('ambiguous-public', 'public')]:
+            with self.subTest(mode=mode):
+                self.clear_remote()
+                result = self.invoke(CREATE_MODE=mode)
+                self.assertEqual(result.returncode, 73)
+                self.assertIn('ambiguous create outcome', result.stderr)
+                self.assertIn('release ID 900', result.stderr)
+                self.assertIn(f'https://github.com/{REPO}/releases/tag/{TAG}', result.stderr)
+                self.assertIn(state_name, result.stderr)
+                self.assertIn('manual cleanup required', result.stderr)
+                self.assertEqual(self.post_create_mutations(), [])
+                self.assertEqual(self.rest_writes(), [('POST', f'repos/{REPO}/releases')])
+                self.assertEqual(self.state_value()['release']['id'], 900)
+
+    def test_failed_create_confirmed_not_found_returns_original_failure_without_followup_write(self):
+        self.stamp()
+        result = self.invoke(CREATE_MODE='failure-notfound')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('no release found', result.stderr.lower())
+        self.assertEqual(self.post_create_mutations(), [])
+        self.assertEqual(self.rest_writes(), [('POST', f'repos/{REPO}/releases')])
+        self.assertIsNone(self.state_value()['release'])
+
+    def test_failed_create_unknown_or_wrong_tag_diagnostic_requires_manual_verification(self):
+        self.stamp()
+        for changes in [
+            {'CREATE_MODE': 'failure-notfound', 'CREATE_DIAGNOSTIC_UNKNOWN': '1'},
+            {'CREATE_MODE': 'ambiguous-wrong-tag'},
+        ]:
+            with self.subTest(changes=changes):
+                self.clear_remote()
+                result = self.invoke(**changes)
+                self.assertEqual(result.returncode, 73)
+                self.assertIn('manual verification required', result.stderr)
+                self.assertEqual(self.post_create_mutations(), [])
         self.assertEqual(self.delete_commands(), [])
-        self.assertEqual(self.state_value()['release']['id'], 900)
 
     def test_invalid_create_response_never_arms_rollback(self):
         self.stamp()
