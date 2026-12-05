@@ -132,4 +132,4 @@ Tools、只读详情、确认对话框等高风险状态，实际计数见 [VERI
 
 仓库根目录的 `.github/workflows/android.yml` 对 `main` 推送、目标为 `main` 的 PR 和 `v*` 标签运行单测、Lint、Debug 构建与截图校验，上传 APK 及测试报告。工作流没有发布密钥，只读访问仓库。`docs/ci/android.yml` 是同份配置的镜像。
 
-正式 APK 由维护者在本机签名。[发布工具说明](../tools/release/README.md)列出了环境变量、证书和提交验证步骤，以及如何把通过验证的 APK 和摘要上传到 GitHub 草稿。开发和 Debug 安装无需发布密钥。
+正式 APK 由维护者在本机签名。[发布工具说明](../tools/release/README.md)列出了环境变量、证书和提交验证步骤。发布脚本显式接收版本与 `versionCode`，可按授权创建非 latest 草稿或公开 latest Release；开发和 Debug 安装无需发布密钥。
