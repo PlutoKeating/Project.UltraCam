@@ -1394,3 +1394,12 @@ git diff --cached --check
 - 读回：JPEG 1536×2048、473,295 bytes；SHA-256 `31994530fddefb02f770e75a5a85f6a6cad01d3a89ee50b2ec4f5b6ff75cdcf5`；文件头、Exif 与像素解码有效。
 
 本节只证明 UI 重构没有破坏普通拍照主路径；不声明 TalkBack 实际朗读、单手可达、取景叠层对比度或其他硬件媒体格式。
+
+### 23.3 无技术提示拍摄页真机复查（2026-12-05）
+
+- 候选：生产代码提交 `e24d2ef` 的 Debug APK，以既有 UltraCam Release 证书重签后增量安装；APK SHA-256 `378733921c2c4cc9cd010000ed6bae5e86bfe9ac3d341ab1c07b48899a67485a`。
+- 设备：Xiaomi 2201123G，Android API 36，物理序列号 `e3832d36`；没有启动模拟器或虚拟机。
+- 常态取景：顶部仅 Flash / Settings，底部最近照片 / Shutter / Tools；没有 `not available`、`unsupported`、`using sequential` 或对应中文能力说明。
+- 行为：后置快门 → Flipped, continue → 前置快门，完成一次普通顺序双摄照片；没有执行录像、RAW/HDR、错误注入或压力场景。
+- MediaStore：新增 `_id=171`、`UltraCam_20261205_123810.jpg`，目录 `Pictures/UltraCam/`，`is_pending=0`。
+- 读回：JPEG 1536×2048、433,526 bytes；SHA-256 `51171c032beacc25360f42ed54d6f084779016090a87ed7f4be9908eaae4a8dc`；文件头、Exif 与像素解码有效。

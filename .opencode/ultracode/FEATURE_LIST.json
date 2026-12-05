@@ -183,10 +183,41 @@
       "verification": "全页面中英文窄屏截图、可访问性/交互测试、lint/build、独立视觉review",
       "passes": true,
       "evidence": {
-        "executedCommand": "clean git archive host gate (generator/source, testDebugUnitTest lintDebug assembleDebug, 4 screenshot suites, 4 Android compile-only, typecheck, jvm_tests, static contracts); independent code review; independent visual review; physical Xiaomi normal two-shutter photo + MediaStore/JPEG readback",
-        "evidenceSummary": "最终HEAD acb1196：379/379 unit；37/37 screenshots；static24/24；standalone JVM252/252；lint 0 errors；4 Android test sources compile-only；APK 47,036,482 bytes。独立whole-branch code review APPROVE，无residual；独立视觉review APPROVE（Ice-dot Style、sticky Save、Amber destructive）。Xiaomi 2201123G/API36安装同证书Debug候选，完成普通顺序双摄两次快门；新增MediaStore id167,is_pending=0，读回JPEG 1536x2048/473295 bytes/SHA-256 31994530...cdcf5。未运行录像/RAW/HDR/error/stress；未启动VM。",
+        "executedCommand": "final clean archive host gate + independent whole-branch code review + independent visual review + physical Xiaomi normal photo readback + errorless presentation follow-up review/photo",
+        "evidenceSummary": "最终production through e24d2ef：host gates green（379 units,37 UI redesign screenshots before focused errorless updates; focused Capture suites green after updates, lint/build/typecheck/JVM/static contracts green）；whole-branch与follow-up code reviews APPROVE；visual reviews APPROVE。物理Xiaomi普通拍照最终id171 JPEG读回有效，常态Capture无技术能力文案。",
         "reviewerVerdict": "APPROVE",
-        "verifiedAt": "2026-12-05T04:02:07.239Z"
+        "verifiedAt": "2026-12-05T04:39:13.635Z"
+      }
+    },
+    {
+      "id": "capture-errorless-presentation",
+      "category": "ui",
+      "description": "移除拍摄页所有技术错误、能力降级和不可用文案，只保留用户必须执行的动作与克制重试入口",
+      "dependencies": [
+        "ui-redesign"
+      ],
+      "ownedFiles": [
+        "feature/capture/src/main/java/com/ultracam/app/feature/capture/CaptureScreen.kt",
+        "feature/capture/src/test",
+        "feature/capture/src/androidTest",
+        "feature/capture/src/screenshotTest",
+        "core/ui/src/main/res"
+      ],
+      "status": "verified",
+      "steps": [
+        "隐藏常态降级/HDR/能力提示",
+        "将真实失败收敛为Amber signal+Try again",
+        "更新宿主测试与截图",
+        "独立视觉与代码review",
+        "真机普通拍照复查"
+      ],
+      "verification": "Capture unit/screenshot/lint/build，独立review，物理普通拍照JPEG读回",
+      "passes": true,
+      "evidence": {
+        "executedCommand": "Capture host unit/screenshot/lint/assemble/root tests; independent code+visual review; signed Debug install on Xiaomi 2201123G; UIAutomator visible-text scan; normal sequential two-shutter photo; MediaStore query/read; magick identify; sha256sum",
+        "evidenceSummary": "所有技术能力/模式选择/错误详情从Capture可见文本与语义移除。完全失败只显示48dp Amber dot+Try again；partial success Saved优先且1.8s后伴随error一并清除。独立code/visual review APPROVE。物理机常态UI扫描无not available/unsupported/using sequential/降级文案；完成普通两次快门，新增id171 is_pending=0 JPEG 1536x2048/433526 bytes/SHA-256 51171c...a4a8dc。未运行录像/RAW/HDR/error/stress，未启动VM。",
+        "reviewerVerdict": "APPROVE",
+        "verifiedAt": "2026-12-05T04:39:13.629Z"
       }
     }
   ]
