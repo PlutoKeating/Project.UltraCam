@@ -45,6 +45,6 @@ tools/release/create_release.sh --local-verified \
 
 若 create 请求返回失败、无法取得已验证 ID，脚本会立即按精确 tag 做只读诊断：发现 Release 时以 exit 73 报告 ambiguous create outcome、ID、URL 和 draft/public 状态并要求人工清理；确认 404 时保留原 create 退出码并说明没有发现 Release；查询状态不明时同样要求人工核验。所有这些分支都不上传、不 PATCH、不 DELETE，也不建立回滚所有权。
 
-本目录不执行标签创建、推送或发布授权。v1.0.0 的既有标签、草稿与资产不受通用脚本改造影响。
+本目录不执行标签创建、推送或发布授权。`v1.0.0` Git 标签保留；其未公开 Draft 与旧资产已在 `v1.1.0` 公开后清理。
 
 **离线检查**：`python3 tools/release/check_workflow.py`（需要 PyYAML）；`python3 -m unittest discover -s tools/release`（使用真实 Android SDK 生成 APK fixture，并模拟 GitHub 外部接口；不创建密钥）。
